@@ -37,11 +37,15 @@ fn redraw(cx: &mut VisualTestContext) {
 }
 
 #[test]
-fn new_document_command_replaces_the_new_window_entry() {
+fn new_document_and_new_window_are_separate_commands() {
     let commands = crate::commands::commands();
-    assert!(
-        commands.iter().all(|command| command.id != "new_window"),
-        "移除新建窗口命令"
+    let window_command = commands
+        .iter()
+        .find(|command| command.id == "new_window")
+        .expect("新建窗口命令");
+    assert_eq!(
+        window_command.label(&crate::i18n::I18nStrings::zh_cn()),
+        "新建窗口"
     );
     let command = commands
         .iter()

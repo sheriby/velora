@@ -858,6 +858,15 @@ async fn a_recent_workspace_entry_switches_the_workspace(cx: &mut TestAppContext
             cx,
         )
     });
+    // 最近工作区与「打开文件夹」同规：先弹出去向选择，选「当前窗口」才换根。
+    assert_eq!(
+        editor.read_with(cx, |editor, _| editor.pending_folder_choice.clone()),
+        Some(crate::file_url::canonical_path(&root_b)),
+        "点最近工作区应当先让使用者选去向"
+    );
+    editor.update_in(cx, |editor, window, cx| {
+        editor.on_folder_choice_replace(&ClickEvent::default(), window, cx)
+    });
     editor.update(cx, |editor, cx| { editor.ensure_workspace_files_walk(cx); });
     cx.run_until_parked();
 
@@ -865,7 +874,7 @@ async fn a_recent_workspace_entry_switches_the_workspace(cx: &mut TestAppContext
         assert_eq!(
             editor.workspace.root,
             Some(crate::file_url::canonical_path(&root_b)),
-            "点最近工作区应当就地换根"
+            "选当前窗口后应当换根"
         );
         assert!(
             !editor.workspace_text_files().is_empty(),

@@ -82,6 +82,8 @@ pub struct I18nStrings {
     pub menu_add_theme_config: String,
     /// File menu item for opening a new window.
     pub menu_new_document: String,
+    /// File menu item for opening an empty editor window.
+    pub menu_new_window: String,
     /// File menu item for closing the current window.
     pub split_editor_left: String,
     pub split_editor_right: String,

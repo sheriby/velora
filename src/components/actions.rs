@@ -82,6 +82,7 @@ actions!(
         SaveDocument,
         FormatDocument,
         NewDocument,
+        NewWindow,
         OpenFile,
         OpenFolder,
         OpenPreferences,
@@ -254,6 +255,7 @@ pub(crate) enum ShortcutCommand {
     FileHistory,
     PrintDocument,
     NewDocument,
+    NewWindow,
     OpenFile,
     QuitApplication,
     CloseTab,
@@ -823,6 +825,13 @@ const SHORTCUT_DEFINITIONS: &[ShortcutDefinition] = &[
         context: None,
     },
     ShortcutDefinition {
+        command: ShortcutCommand::NewWindow,
+        id: "new_window",
+        category: ShortcutCategory::File,
+        default_keys: &["cmd-shift-n", "ctrl-shift-n"],
+        context: None,
+    },
+    ShortcutDefinition {
         command: ShortcutCommand::OpenFile,
         id: "open_file",
         category: ShortcutCategory::File,
@@ -1025,7 +1034,6 @@ fn default_keys(definition: ShortcutDefinition) -> Vec<String> {
 fn legacy_shortcut_ids(definition: ShortcutDefinition) -> &'static [&'static str] {
     match definition.command {
         ShortcutCommand::SelectAll => LEGACY_SELECT_ALL_IDS,
-        ShortcutCommand::NewDocument => &["new_window"],
         _ => &[],
     }
 }
@@ -1226,6 +1234,7 @@ fn key_binding_for(
         ShortcutCommand::FileHistory => KeyBinding::new(key, FileHistory, context),
         ShortcutCommand::PrintDocument => KeyBinding::new(key, PrintDocument, context),
         ShortcutCommand::NewDocument => KeyBinding::new(key, NewDocument, context),
+        ShortcutCommand::NewWindow => KeyBinding::new(key, NewWindow, context),
         ShortcutCommand::OpenFile => KeyBinding::new(key, OpenFile, context),
         ShortcutCommand::QuitApplication => KeyBinding::new(key, QuitApplication, context),
         ShortcutCommand::SplitEditorLeft => KeyBinding::new(key, SplitEditorLeft, context),

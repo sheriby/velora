@@ -323,8 +323,9 @@ mod tests {
 
         // 新建文档领文件菜单，关闭标签页与关闭窗口紧跟其后。
         assert_eq!(command_slot(file_menu, "new_document"), 0);
-        assert_eq!(command_slot(file_menu, "close_tab"), 1);
-        assert_eq!(command_slot(file_menu, "close_window"), 2);
+        assert_eq!(command_slot(file_menu, "new_window"), 1);
+        assert_eq!(command_slot(file_menu, "close_tab"), 2);
+        assert_eq!(command_slot(file_menu, "close_window"), 3);
         assert_eq!(command_label(file_menu, "new_document"), "New Document");
         assert_eq!(command_label(file_menu, "close_tab"), "Close Tab");
         assert_eq!(command_label(file_menu, "close_window"), "Close Window");
@@ -439,8 +440,9 @@ mod tests {
         );
 
         assert_eq!(command_slot(file_menu, "new_document"), 0);
-        assert_eq!(command_slot(file_menu, "close_tab"), 1);
-        assert_eq!(command_slot(file_menu, "close_window"), 2);
+        assert_eq!(command_slot(file_menu, "new_window"), 1);
+        assert_eq!(command_slot(file_menu, "close_tab"), 2);
+        assert_eq!(command_slot(file_menu, "close_window"), 3);
         assert_eq!(command_label(file_menu, "new_document"), "新建文档");
         assert_eq!(command_label(file_menu, "close_tab"), "关闭标签页");
         assert_eq!(command_label(file_menu, "close_window"), "关闭窗口");

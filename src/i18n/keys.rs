@@ -43,6 +43,7 @@ pub(crate) const I18N_STRING_KEYS: &[&str] = &[
     "menu_add_language_config",
     "menu_add_theme_config",
     "menu_new_document",
+    "menu_new_window",
     "split_editor_left",
     "split_editor_right",
     "split_editor_up",

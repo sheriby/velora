@@ -101,6 +101,7 @@ impl I18nStringsDe {
                 .menu_add_theme_config
                 .unwrap_or(defaults.menu_add_theme_config),
             menu_new_document: self.menu_new_document.unwrap_or(defaults.menu_new_document),
+            menu_new_window: self.menu_new_window.unwrap_or(defaults.menu_new_window),
             split_editor_left: self.split_editor_left.unwrap_or(defaults.split_editor_left),
             split_editor_right: self.split_editor_right.unwrap_or(defaults.split_editor_right),
             split_editor_up: self.split_editor_up.unwrap_or(defaults.split_editor_up),

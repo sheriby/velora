@@ -17,7 +17,7 @@ pub(super) use crate::components::{
     AddLanguageConfig, AddThemeConfig, BoldSelection, CheckForUpdates, CloseTab, CloseWindow,
     ExportHtml, ExportPdf,
     ExportPng, FindInDocument, FindNextMatch, FindPreviousMatch, InstallCliTool, NoRecentFiles,
-    NewDocument, OpenCommandPalette, OpenFile, OpenFolder, OpenPreferences, OpenRecentFile, PrintDocument,
+    NewDocument, NewWindow, OpenCommandPalette, OpenFile, OpenFolder, OpenPreferences, OpenRecentFile, PrintDocument,
     FormatDocument, QuitApplication, SaveDocument,
     FileHistory,
     SaveDocumentAs,
@@ -773,7 +773,7 @@ pub(crate) fn open_recent_path_in_editor(
     window: &mut Window,
 ) {
     if path.is_dir() {
-        if let Err(error) = editor.update(cx, |editor, cx| editor.set_workspace_root(path, cx)) {
+        if let Err(error) = editor.update(cx, |editor, cx| editor.request_folder_destination(path, cx)) {
             eprintln!("无法切换到最近的工作区：{error}");
         }
         return;
@@ -814,12 +814,10 @@ fn missing_recent_path_message(cx: &App, path: &Path) -> (String, String) {
 }
 
 fn open_recent_folder(cx: &mut App, path: PathBuf, error_window: Option<AnyWindowHandle>) {
-    // 打开最近 replaces the focused window's working set outright — no
-    // confirmation dialog. A fresh window is only spawned when none exists.
+    // 与「打开文件夹」同规：由使用者在应用内对话框里选「当前窗口 / 新窗口」，
+    // 不再默默替换当前窗口的工作区。没有编辑器窗口时才直接开新窗口。
     if let Some(handle) = editor_window_for_folder_open(cx) {
-        let _ = handle.update(cx, |editor, _window, cx| {
-            editor.set_workspace_root(path, cx);
-        });
+        prompt_folder_destination(cx, handle, path);
         return;
     }
     if let Err(err) = open_workspace_window(cx, path) {
@@ -898,6 +896,7 @@ fn is_editor_scoped_menu_action(action: &dyn Action) -> bool {
 
 pub(crate) fn is_window_context_menu_action(action: &dyn Action) -> bool {
     action.as_any().is::<NewDocument>()
+        || action.as_any().is::<NewWindow>()
         || action.as_any().is::<OpenFile>()
         || action.as_any().is::<OpenFolder>()
         || action.as_any().is::<OpenPreferences>()
@@ -1030,7 +1029,9 @@ fn dispatch_menu_action_after_event(action: &dyn Action, cx: &mut App) {
         }
         return;
     }
-    if action.as_any().is::<OpenFile>() {
+    if action.as_any().is::<NewWindow>() {
+        open_editor_window(cx, String::new(), None);
+    } else if action.as_any().is::<OpenFile>() {
         prompt_and_open_files(cx);
     } else if action.as_any().is::<OpenFolder>() {
         prompt_and_open_folder(cx);

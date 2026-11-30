@@ -233,6 +233,12 @@ impl Editor {
         self.open_workspace_file(path, window, cx);
     }
 
+    /// 文件夹落点要由使用者选（当前窗口 / 新窗口）：只登记待选项，浮层负责渲染。
+    pub(crate) fn request_folder_destination(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        self.pending_folder_choice = Some(folder);
+        cx.notify();
+    }
+
     pub(crate) fn open_recent_entry(
         &mut self,
         path: &Path,
@@ -240,7 +246,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         if path.is_dir() {
-            self.set_workspace_root(path.to_path_buf(), cx);
+            self.request_folder_destination(path.to_path_buf(), cx);
         } else {
             self.open_workspace_file(path.to_path_buf(), window, cx);
         }

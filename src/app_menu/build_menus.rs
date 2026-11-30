@@ -211,7 +211,7 @@ pub(super) fn editor_window_for_folder_open(cx: &App) -> Option<crate::ui::Conte
 
 /// Opens the in-app folder-destination dialog on the target window; the
 /// overlay itself renders from `Editor::pending_folder_choice`.
-fn prompt_folder_destination(cx: &mut App, target: crate::ui::ContentWindowHandle<Editor>, folder: PathBuf) {
+pub(super) fn prompt_folder_destination(cx: &mut App, target: crate::ui::ContentWindowHandle<Editor>, folder: PathBuf) {
     let _ = target.update(cx, |editor, _window, cx| {
         editor.pending_folder_choice = Some(folder);
         cx.notify();
@@ -480,6 +480,9 @@ pub(crate) fn init(cx: &mut App) {
     });
     cx.on_action(|_: &NewDocument, cx| {
         dispatch_menu_action(&NewDocument, cx);
+    });
+    cx.on_action(|_: &NewWindow, cx| {
+        dispatch_menu_action(&NewWindow, cx);
     });
     cx.on_action(|_: &OpenFile, cx| {
         dispatch_menu_action(&OpenFile, cx);

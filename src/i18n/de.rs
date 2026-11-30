@@ -46,6 +46,7 @@ pub(crate) struct I18nStringsDe {
     pub(crate) menu_add_language_config: Option<String>,
     pub(crate) menu_add_theme_config: Option<String>,
     pub(crate) menu_new_document: Option<String>,
+    pub(crate) menu_new_window: Option<String>,
     pub(crate) split_editor_left: Option<String>,
     pub(crate) split_editor_right: Option<String>,
     pub(crate) split_editor_up: Option<String>,
