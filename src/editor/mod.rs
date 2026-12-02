@@ -6,6 +6,9 @@
 //! order metadata.
 
 use std::collections::{HashMap, HashSet};
+
+#[cfg(test)]
+thread_local! { static SOURCE_SPAN_BLOCK_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -924,7 +927,7 @@ impl Editor {
                 block.set_source_language("markdown");
             });
             let roots = vec![block];
-            if let Some(spans) = Self::source_slice_span_ranges(&buffer, &roots, cx) {
+            if let Some(spans) = Self::source_slice_span_ranges(&buffer, &roots, 0, cx) {
                 initial_spans.extend(roots.iter().map(|block| block.entity_id()).zip(spans));
             }
             roots
@@ -1345,7 +1348,11 @@ impl Editor {
             .unwrap_or(BlockKind::Paragraph);
         let mut roots = Vec::new();
         let mut offset = tail.next_byte;
-        let mut line_start = tail.next_line + 1;
+        // 已经显示的前缀可以在两批之间被编辑，续建坐标须取当前缓冲区。
+        let append_start = self.document.root_blocks().last()
+            .and_then(|root| self.document.source_span_of(root.entity_id()))
+            .map(|span| span.end.saturating_add(1));
+        let mut line_start = append_start.map_or(tail.next_line + 1, |start| self.buffer.line_of(start) + 1);
         for _ in 0..Self::CODE_CHUNKS_PER_STEP {
             match file_drop::scan_chunk_end(
                 tail.source.as_bytes(),
@@ -1397,11 +1404,14 @@ impl Editor {
                 }
             }
         }
+        let attached = append_start.is_some_and(|start| {
+            self.attach_source_slice_spans_from(&roots, start, cx)
+        });
         self.document.append_roots(roots, cx);
-        // 区间按**整棵根序列**重挂：这一片是接在已物化的那些片之后的，只按新块自己
-        // 从 0 数会把第二片排到第一片身上（区间重叠，写回就把字节写到别的块里）。
-        self.reattach_source_document_spans(cx);
-        self.refresh_source_line_starts(cx);
+        if !attached {
+            self.reattach_source_document_spans(cx);
+            self.refresh_source_line_starts(cx);
+        }
 
         if offset < tail.source.len() {
             tail.next_byte = offset;
@@ -1541,12 +1551,14 @@ impl Editor {
     pub(crate) fn source_slice_span_ranges(
         buffer: &buffer::TextBuffer,
         roots: &[Entity<Block>],
+        mut offset: usize,
         cx: &App,
     ) -> Option<Vec<std::ops::Range<usize>>> {
         let total = buffer.byte_len();
         let mut spans = Vec::with_capacity(roots.len());
-        let mut offset = 0usize;
         for block in roots {
+            #[cfg(test)]
+            SOURCE_SPAN_BLOCK_VISITS.set(SOURCE_SPAN_BLOCK_VISITS.get() + 1);
             let len = block.read(cx).display_text().len();
             if offset + len > total {
                 return None;
@@ -1558,8 +1570,17 @@ impl Editor {
     }
 
     pub(crate) fn attach_source_slice_spans(&mut self, roots: &[Entity<Block>], cx: &mut App) {
-        let Some(spans) = Self::source_slice_span_ranges(&self.buffer, roots, cx) else {
-            return;
+        self.attach_source_slice_spans_from(roots, 0, cx);
+    }
+
+    fn attach_source_slice_spans_from(
+        &mut self,
+        roots: &[Entity<Block>],
+        start: usize,
+        cx: &mut App,
+    ) -> bool {
+        let Some(spans) = Self::source_slice_span_ranges(&self.buffer, roots, start, cx) else {
+            return false;
         };
         for (block, span) in roots.iter().zip(spans) {
             self.document.set_source_span(block.entity_id(), span);
@@ -1574,6 +1595,7 @@ impl Editor {
                 block.set_source_line_gutter_basis(basis);
             });
         }
+        true
     }
 
     /// 树里已经有一批源码文档的根块：按上面的口径把区间全部重挂一遍。

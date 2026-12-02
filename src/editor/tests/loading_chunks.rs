@@ -551,3 +551,28 @@ fn audit_source_tail_keeps_one_allocation_across_batches(cx: &mut TestAppContext
         editor
     });
 }
+
+#[gpui::test]
+fn audit_source_append_visits_only_new_roots_after_prefix_edit(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    cx.new(|cx| {
+        let text = "标记abc\n".repeat(12000);
+        let editor = Editor::from_file_source(cx, text, Some("append.txt".into()));
+        let first = editor.document.first_root().unwrap().clone();
+        first.update(cx, |block, cx| block.replace_text_in_visible_range(0..0, "新", None, false, cx));
+        editor
+    }).update(cx, |editor, cx| {
+        assert!(editor.buffer.text().starts_with("新标记"));
+        while editor.document.pending_source().is_some() {
+            let prior = editor.document.root_count();
+            crate::editor::SOURCE_SPAN_BLOCK_VISITS.set(0);
+            editor.materialize_next_pending_chunk(cx);
+            assert_eq!(crate::editor::SOURCE_SPAN_BLOCK_VISITS.get(), editor.document.root_count() - prior, "续建只应给新增根安装区间");
+        }
+        for block in editor.document.root_blocks() {
+            let span = editor.document.source_span_of(block.entity_id()).unwrap();
+            assert_eq!(editor.buffer.slice(span.clone()), block.read(cx).display_text());
+            assert_eq!(block.read(cx).source_line_start(), 1 + editor.buffer.line_of(span.start));
+        }
+    });
+}
