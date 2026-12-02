@@ -15,7 +15,7 @@ use gpui::*;
 use self::context_menu::{ContextMenuState, TableInsertDialogState};
 use self::selection::{NormalizedCrossBlockSelection, TableTextPosition, TableTextSelection};
 use self::document::ChunkCursor;
-use self::tree::{DocumentTree, PendingSourceTail, PendingTail};
+use self::tree::{DocumentTree, PendingTail};
 use crate::components::{
     Block, BlockKind, BlockRecord, FootnoteDefinitionBinding, FootnoteReferenceLocation,
     FootnoteRegistry, FootnoteResolvedOccurrence, ImageReferenceDefinitions, InlineTextTree,
@@ -1344,7 +1344,7 @@ impl Editor {
             .map(|block| block.read(cx).kind())
             .unwrap_or(BlockKind::Paragraph);
         let mut roots = Vec::new();
-        let mut offset = 0usize;
+        let mut offset = tail.next_byte;
         let mut line_start = tail.next_line + 1;
         for _ in 0..Self::CODE_CHUNKS_PER_STEP {
             match file_drop::scan_chunk_end(
@@ -1404,12 +1404,9 @@ impl Editor {
         self.refresh_source_line_starts(cx);
 
         if offset < tail.source.len() {
-            let rest = tail.source.split_off(offset);
-            self.document.set_pending_source(Some(PendingSourceTail {
-                source: rest,
-                next_line: line_start - 1,
-                language: tail.language,
-            }));
+            tail.next_byte = offset;
+            tail.next_line = line_start - 1;
+            self.document.set_pending_source(Some(tail));
             cx.notify();
             return true;
         }

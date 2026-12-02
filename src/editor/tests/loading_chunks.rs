@@ -539,3 +539,15 @@ async fn audit_code_status_counts_unbuilt_tail_and_final_newline(cx: &mut TestAp
         editor
     });
 }
+
+#[gpui::test]
+fn audit_source_tail_keeps_one_allocation_across_batches(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    cx.new(|cx| {
+        let mut editor = Editor::from_file_source(cx, "abc\n".repeat(8000), Some("large.txt".into()));
+        let before = editor.document.pending_source().unwrap().source.as_ptr();
+        assert!(editor.materialize_next_pending_chunk(cx));
+        assert_eq!(editor.document.pending_source().unwrap().source.as_ptr(), before);
+        editor
+    });
+}

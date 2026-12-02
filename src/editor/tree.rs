@@ -88,6 +88,7 @@ pub(super) struct PendingTail {
 #[derive(Clone)]
 pub(super) struct PendingSourceTail {
     pub source: String,
+    pub next_byte: usize,
     pub next_line: usize,
     /// 续建块要挂的源码高亮语言：代码文件由 kind 自带，markdown 源码回退
     /// 需要显式带回 `"markdown"`，否则续建的分块不参与源码高亮。
@@ -862,7 +863,7 @@ impl DocumentTree {
             }
         }
         if let Some(tail) = &self.pending_source {
-            capacity += tail.source.len();
+            capacity += tail.source.len() - tail.next_byte;
         }
         let mut out = String::with_capacity(capacity);
         for visible in &self.snapshot.visible {
@@ -877,7 +878,7 @@ impl DocumentTree {
         }
         if let Some(tail) = &self.pending_source {
             // source 以边界换行开头，逐字拼接即还原原文。
-            out.push_str(&tail.source);
+            out.push_str(&tail.source[tail.next_byte..]);
         } else if !out.is_empty() {
             out.pop();
         }
@@ -1109,7 +1110,7 @@ impl DocumentTree {
             .map(|block| block.read(cx).kind())
             .unwrap_or(crate::components::BlockKind::Paragraph);
         let chunk_lines = super::file_drop::SOURCE_DOCUMENT_CHUNK_LINES;
-        let mut offset = 0usize;
+        let mut offset = tail.next_byte;
         let mut line_start = tail.next_line + 1;
         let mut roots = Vec::new();
         loop {

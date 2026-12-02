@@ -353,6 +353,7 @@ impl Editor {
                 Some(end) if end < normalized.len() => {
                     pending_code_tail = Some(PendingSourceTail {
                         source: normalized[end..].to_string(),
+                        next_byte: 0,
                         next_line: SOURCE_DOCUMENT_CHUNK_LINES,
                         language: chunk_language.map(str::to_string),
                     });
@@ -384,6 +385,7 @@ impl Editor {
                 Some(end) if end < normalized.len() => {
                     pending_code_tail = Some(PendingSourceTail {
                         source: normalized[end..].to_string(),
+                        next_byte: 0,
                         next_line: SOURCE_DOCUMENT_CHUNK_LINES,
                         language: Some("markdown".to_string()),
                     });
