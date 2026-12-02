@@ -422,3 +422,17 @@ async fn audit_open_workspace_first_draw_can_edit_before_tail_is_ready(cx: &mut 
     });
     fs::remove_file(path).unwrap();
 }
+
+#[gpui::test]
+fn audit_tail_mapping_uses_indexed_root_location(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let text = (0..512).map(|index| format!("段{index}\n\n")).collect::<String>();
+    let editor = cx.new(|cx| Editor::from_markdown_with_chunk_budget(cx, text, None, usize::MAX));
+    editor.read_with(cx, |editor, cx| {
+        let root = editor.document.root_blocks().iter().rev().find(|root| root.read(cx).display_text() == "段511").unwrap();
+        crate::editor::tree::ROOT_LOOKUP_VISITS.set(0);
+        let mapping = editor.source_mapping_for_entity(root.entity_id(), cx).unwrap();
+        assert_eq!(mapping.entity.entity_id(), root.entity_id());
+        assert!(crate::editor::tree::ROOT_LOOKUP_VISITS.get() <= 2);
+    });
+}

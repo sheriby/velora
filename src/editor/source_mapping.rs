@@ -2091,16 +2091,8 @@ impl Editor {    /// 读取侧（搜索、大纲、状态栏、跳转）看到�
         let roots = self.document.root_blocks();
         // 只要某一根的映射时，前面那些根块不必走查：锚点就是它自己的区间，
         // 走查它没有意义，而这一跳正是「打字 = O(这一块)」的关键。
-        let start_index = match target {
-            Some(id) => self
-                .document
-                .root_ancestor_of(id)
-                .and_then(|root| {
-                    roots.iter().position(|block| block.entity_id() == root.entity_id())
-                })
-                .unwrap_or(0),
-            None => 0,
-        };
+        let target_root = target.and_then(|id| self.document.root_ancestor_of(id)).map(|root| root.entity_id());
+        let start_index = target_root.and_then(|id| self.document.root_index(id)).unwrap_or(0);
         if start_index > 0 {
             next_anchor = self
                 .document
@@ -2111,11 +2103,6 @@ impl Editor {    /// 读取侧（搜索、大纲、状态栏、跳转）看到�
         }
         // 目标所在的根块走完就停。不能等「映射里出现 target」：表格只推格子映射、
         // 分隔线与空根段落不推文本映射，那样判会从目标起把后面整篇都走一遍。
-        let target_root = target.and_then(|id| {
-            self.document
-                .root_ancestor_of(id)
-                .map(|root| root.entity_id())
-        });
         for block in roots.iter().skip(start_index) {
             self.source_mapping_roots_walked
                 .set(self.source_mapping_roots_walked.get() + 1);

@@ -766,14 +766,24 @@ impl DocumentTree {
     }
 
     /// 某块所在根块的句柄（块树里父链的顶端；它自己就是根块时返回自己）。
+    pub(super) fn root_index(&self, entity_id: EntityId) -> Option<usize> {
+        if let Some(location) = self.find_block_location(entity_id)
+            && location.parent.is_none()
+            && self.roots.get(location.index).is_some_and(|root| root.entity_id() == entity_id)
+        {
+            return Some(location.index);
+        }
+        self.roots.iter().position(|root| {
+            #[cfg(test)]
+            ROOT_LOOKUP_VISITS.set(ROOT_LOOKUP_VISITS.get() + 1);
+            root.entity_id() == entity_id
+        })
+    }
+
     pub(crate) fn root_ancestor_of(&self, entity_id: EntityId) -> Option<Entity<Block>> {
         let location = self.find_block_location(entity_id)?;
         let Some(parent) = location.parent else {
-            return self
-                .roots
-                .iter()
-                .find(|block| block.entity_id() == entity_id)
-                .cloned();
+            return self.root_index(entity_id).and_then(|index| self.roots.get(index)).cloned();
         };
         let mut current = parent;
         while let Some(parent) = self
@@ -2054,3 +2064,6 @@ impl DocumentTree {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+thread_local! { pub(super) static ROOT_LOOKUP_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
