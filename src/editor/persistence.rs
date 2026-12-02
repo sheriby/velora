@@ -898,7 +898,6 @@ impl Editor {
         self.pending_window_title_refresh = true;
         self.pending_close_after_save = false;
         self.close_dialog_restore_focus = None;
-        self.autosave_task = None;
         if let Err(error) = crate::config::remove_recovery_snapshot(self.recovery_id) {
             eprintln!("failed to remove saved document recovery snapshot: {error}");
         }

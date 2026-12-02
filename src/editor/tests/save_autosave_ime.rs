@@ -1601,3 +1601,129 @@ async fn workspace_rescan_rechecks_open_clean_documents(cx: &mut TestAppContext)
         );
     });
 }
+
+fn replace_open_document_for_close_probe(
+    editor: &mut Editor,
+    text: &str,
+    cx: &mut gpui::Context<Editor>,
+) {
+    let block = editor.document.first_root().unwrap().clone();
+    block.update(cx, |block, _| {
+        block.record.set_title(InlineTextTree::plain(text));
+        block.sync_render_cache();
+    });
+    editor.mark_dirty(cx);
+}
+
+#[gpui::test]
+async fn audit_persist_cached_tab_close_keeps_edits_made_after_confirmation(
+    cx: &mut TestAppContext,
+) {
+    init_editor_test_app(cx);
+    let root =
+        std::env::temp_dir().join(format!("velora-audit-close-race-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let root = crate::file_url::canonical_path(root);
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let control = root.join("control.md");
+    let path = root.join("note.md");
+    let other = root.join("other.md");
+    for path in [&control, &path, &other] {
+        fs::write(path, "磁盘初稿").unwrap();
+    }
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(control.clone(), window, cx);
+        replace_open_document_for_close_probe(editor, "普通关闭保存", cx);
+        editor.open_workspace_file(other.clone(), window, cx);
+        editor.close_workspace_tabs(std::slice::from_ref(&control), window, cx);
+        assert!(editor.modal_is_open());
+        editor.dismiss_modal(0, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&control).unwrap(), "普通关闭保存");
+    assert!(!editor.read_with(cx, |editor, _| {
+        editor.workspace_open_document_paths().contains(&control)
+    }));
+
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(path.clone(), window, cx);
+        replace_open_document_for_close_probe(editor, "确认时的草稿", cx);
+        editor.open_workspace_file(other.clone(), window, cx);
+        editor.close_workspace_tabs(std::slice::from_ref(&path), window, cx);
+        assert!(editor.modal_is_open());
+        editor.dismiss_modal(0, window, cx);
+        // 暂存任务尚未回到前台，模拟用户立即切回仍留在栏中的标签并继续输入。
+        editor.open_workspace_file(path.clone(), window, cx);
+        replace_open_document_for_close_probe(editor, "确认后的新输入", cx);
+        assert_eq!(editor.buffer.text(), "确认后的新输入");
+        assert!(editor.document_dirty);
+    });
+    cx.run_until_parked();
+    let disk = fs::read_to_string(&path).unwrap();
+    let (still_open, latest_draft) = editor.read_with(cx, |editor, _| {
+        (
+            editor.workspace_open_document_paths().contains(&path),
+            editor.buffer.text(),
+        )
+    });
+    eprintln!("旧快照完成后磁盘：{disk:?}，标签仍开：{still_open}，活动缓冲区：{latest_draft:?}");
+    fs::remove_dir_all(root).unwrap();
+    assert!(disk == "确认后的新输入" || (still_open && latest_draft == "确认后的新输入"));
+}
+
+#[gpui::test]
+async fn audit_persist_manual_save_does_not_stop_other_tabs_autosave(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root =
+        std::env::temp_dir().join(format!("velora-audit-reschedule-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let root = crate::file_url::canonical_path(root);
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let control = root.join("control.md");
+    let path = root.join("background.md");
+    let foreground = root.join("foreground.md");
+    for path in [&control, &path, &foreground] {
+        fs::write(path, "磁盘初稿").unwrap();
+    }
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(control.clone(), window, cx);
+        replace_open_document_for_close_probe(editor, "后台正常自动保存", cx);
+        editor.open_workspace_file(foreground.clone(), window, cx);
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&control).unwrap(), "后台正常自动保存");
+
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(path.clone(), window, cx);
+        replace_open_document_for_close_probe(editor, "尚待自动保存的后台编辑", cx);
+        editor.open_workspace_file(foreground.clone(), window, cx);
+        replace_open_document_for_close_probe(editor, "当前手动保存的编辑", cx);
+        assert!(editor.save_to_existing_path(&foreground, window, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        fs::read_to_string(&foreground).unwrap(),
+        "当前手动保存的编辑"
+    );
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    let disk = fs::read_to_string(&path).unwrap();
+    let snapshot_exists = crate::config::read_recovery_snapshots()
+        .unwrap()
+        .iter()
+        .any(|snapshot| snapshot.source_path.as_ref() == Some(&path));
+    let still_dirty = editor.read_with(cx, |editor, _| {
+        editor.workspace_tab_state_for_test(&path).unwrap().0
+    });
+    eprintln!("另页手动保存后后台磁盘：{disk:?}，恢复快照：{snapshot_exists}，仍脏：{still_dirty}");
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(disk, "尚待自动保存的后台编辑");
+    assert!(!still_dirty);
+    assert!(!snapshot_exists);
+}

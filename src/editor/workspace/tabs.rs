@@ -1252,6 +1252,10 @@ impl Editor {
                     }
                 }
                 for (tab, write, bytes) in staged {
+                    if !editor.workspace_save_snapshot_is_current(tab.recovery_id, &tab.path, &tab.markdown) {
+                        failed = true;
+                        continue;
+                    }
                     if let Err(error) = write.commit_checked(&tab.path, tab.file_version) {
                         failed = true;
                         editor.workspace.file_error = Some(error.to_string());
@@ -1294,7 +1298,16 @@ impl Editor {
                 window_handle,
                 move |_view: AnyView, window: &mut Window, cx: &mut App| {
                     if let Err(error) = editor.update(cx, |editor, cx| {
-                        editor.finish_close_workspace_tabs(&closing, false, window, cx);
+                        let can_close = closing.iter().all(|requested| {
+                            editor.workspace.open_documents.iter().any(|tab| {
+                                tab.path == requested.path && tab.recovery_id == requested.recovery_id
+                                    && (!tab.dirty || editor.shared_tab_has_other_view(&tab.path, cx))
+                            }) && (editor.file_path.as_ref() != Some(&requested.path) || !editor.document_dirty
+                                || editor.shared_tab_has_other_view(&requested.path, cx))
+                        });
+                        if can_close {
+                            editor.finish_close_workspace_tabs(&closing, false, window, cx);
+                        }
                     }) {
                         eprintln!("批量保存后关闭标签失败：{error}");
                     }
