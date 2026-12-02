@@ -1,0 +1,149 @@
+{
+  "commit": "834c6ddc03d518362a7e359e1a0a3a48a215fae6",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "profile": "release",
+  "mode": "fuzzy",
+  "limits": {
+    "timeout_s": 30,
+    "max_rss_mib": 1536
+  },
+  "results": [
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 6766592,
+      "cpu_user_s": 0.001931,
+      "cpu_system_s": 0.001929,
+      "wall_s": 0.5847897492349148,
+      "case": "512",
+      "chars": 512,
+      "samples": {
+        "fuzzy_no_match": [
+          41292,
+          4125,
+          1708,
+          1167,
+          1167,
+          875,
+          1125,
+          1125,
+          1125,
+          1125,
+          1125
+        ]
+      },
+      "summary": {
+        "fuzzy_no_match": {
+          "mean": 5087.181818181818,
+          "p50": 1125,
+          "p95": 41292,
+          "p99": 41292,
+          "n": 11
+        }
+      }
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 6766592,
+      "cpu_user_s": 0.00197,
+      "cpu_system_s": 0.001421,
+      "wall_s": 0.03285341523587704,
+      "case": "1024",
+      "chars": 1024,
+      "samples": {
+        "fuzzy_no_match": [
+          9000,
+          3834,
+          2292,
+          2084,
+          2084,
+          2000,
+          2000,
+          2000,
+          2000,
+          2000,
+          1958
+        ]
+      },
+      "summary": {
+        "fuzzy_no_match": {
+          "mean": 2841.090909090909,
+          "p50": 2000,
+          "p95": 9000,
+          "p99": 9000,
+          "n": 11
+        }
+      }
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 6832128,
+      "cpu_user_s": 0.001865,
+      "cpu_system_s": 0.001364,
+      "wall_s": 0.03280062414705753,
+      "case": "2048",
+      "chars": 2048,
+      "samples": {
+        "fuzzy_no_match": [
+          15208,
+          7958,
+          4500,
+          4250,
+          4125,
+          4167,
+          4167,
+          4083,
+          4042,
+          4000,
+          4083
+        ]
+      },
+      "summary": {
+        "fuzzy_no_match": {
+          "mean": 5507.545454545455,
+          "p50": 4167,
+          "p95": 15208,
+          "p99": 15208,
+          "n": 11
+        }
+      }
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 6848512,
+      "cpu_user_s": 0.001919,
+      "cpu_system_s": 0.0013139999999999998,
+      "wall_s": 0.032716332003474236,
+      "case": "4096",
+      "chars": 4096,
+      "samples": {
+        "fuzzy_no_match": [
+          18584,
+          11125,
+          7666,
+          7417,
+          7333,
+          7333,
+          7375,
+          7250,
+          7291,
+          7292,
+          7291
+        ]
+      },
+      "summary": {
+        "fuzzy_no_match": {
+          "mean": 8723.363636363636,
+          "p50": 7333,
+          "p95": 18584,
+          "p99": 18584,
+          "n": 11
+        }
+      }
+    }
+  ]
+}
