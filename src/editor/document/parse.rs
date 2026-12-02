@@ -332,6 +332,9 @@ pub(crate) fn parse_list_marker(line: &str) -> Option<ListMarker> {
     if let Some(marker) = rest.chars().next()
         && matches!(marker, '-' | '*' | '+')
     {
+        if BlockKind::parse_separator_line(line) {
+            return None;
+        }
         let after_marker = &rest[marker.len_utf8()..];
         // 记号后没有空白也可以是列表项：CommonMark 允许空项（记号直接到行尾，
         // 如单独一行 `-`）。记号后跟着别的内容而没有空白时仍是普通文本。

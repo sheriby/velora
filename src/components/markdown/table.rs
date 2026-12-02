@@ -869,6 +869,9 @@ pub fn is_table_row_candidate(line: &str) -> bool {
 /// Collects a contiguous table-candidate region in the current container
 /// scope.
 pub fn collect_table_candidate_region(lines: &[String], start: usize) -> usize {
+    if let Some(end) = valid_table_end(lines, start, 1) {
+        return end;
+    }
     let mut index = start + 1;
     while index < lines.len() && is_table_candidate_line(&lines[index]) {
         index += 1;
@@ -945,8 +948,12 @@ thread_local! {
 pub fn collect_pipeless_table_region(lines: &[String], start: usize) -> Option<usize> {
     #[cfg(test)]
     PIPELESS_TABLE_PROBES.with(|probes| probes.set(probes.get() + 1));
+    valid_table_end(lines, start, 2)
+}
+
+fn valid_table_end(lines: &[String], start: usize, min_columns: usize) -> Option<usize> {
     let header = split_table_cells(lines.get(start)?)?;
-    if header.len() < 2 {
+    if header.len() < min_columns {
         return None;
     }
     if !is_delimiter_row(lines.get(start + 1)?, header.len()) {

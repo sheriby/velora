@@ -447,7 +447,7 @@ mod tests {
             "paragraph".to_string(),
         ];
         assert!(is_root_table_candidate_line(&lines[0]));
-        assert_eq!(collect_root_table_candidate_region(&lines, 0), 3);
+        assert_eq!(collect_root_table_candidate_region(&lines, 0), 4);
     }
 
     #[test]

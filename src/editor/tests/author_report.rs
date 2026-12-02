@@ -924,3 +924,43 @@ fn item03_multiline_tail_does_not_absorb_the_following_paragraph(cx: &mut TestAp
         );
     });
 }
+
+#[gpui::test]
+async fn audit_md_01_thematic_break_beats_a_list_marker(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "* * *\n";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    editor.read_with(cx, |editor, cx| {
+        let first = editor.document.first_root().unwrap().read(cx);
+        assert_eq!(first.kind(), BlockKind::Separator);
+        assert_eq!(editor.buffer.text(), source);
+    });
+}
+
+#[gpui::test]
+async fn audit_md_02_non_one_ordered_marker_cannot_interrupt_a_paragraph(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "这是正文。\n2. 中文续行\n";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    editor.read_with(cx, |editor, cx| {
+        let first = editor.document.first_root().unwrap().read(cx);
+        assert_eq!(first.kind(), BlockKind::Paragraph);
+        assert!(first.display_text().contains("2. 中文续行"), "{}", first.display_text());
+        assert_eq!(editor.buffer.text(), source);
+    });
+}
+
+#[gpui::test]
+async fn audit_md_03_gfm_table_accepts_a_body_row_without_any_pipe(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "| 名称 | 内容 |\n| --- | --- |\n| 例子 | 有两格 |\n只有一格\n";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    editor.read_with(cx, |editor, cx| {
+        let first = editor.document.first_root().unwrap().read(cx);
+        let table = first.record.table.as_ref().unwrap();
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[1][0].visible_text(), "只有一格");
+        assert!(table.rows[1][1].visible_text().is_empty());
+        assert_eq!(editor.buffer.text(), source);
+    });
+}

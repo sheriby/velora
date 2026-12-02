@@ -35,7 +35,8 @@ impl Editor {
             let continues_paragraph = (strip_indented_code_prefix(line).is_some()
                 && !is_display_math_start_at_any_indent(line))
                 || parse_list_marker(line).is_some_and(|marker| {
-                    marker.text.is_empty() && marker.style.task_box.is_none()
+                    (marker.text.is_empty() && marker.style.task_box.is_none())
+                        || marker.numbered_start.is_some_and(|start| start != 1)
                 });
             // setext 内容可以连续多行（CommonMark）：段落开着时，「这一行 + 下一行
             // 是下划线」不算根块起点，整段连同下划线在循环出口并成一个标题。
