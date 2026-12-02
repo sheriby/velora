@@ -485,3 +485,26 @@ fn saving_an_untitled_document_renames_the_tab_and_keeps_other_drafts(cx: &mut T
         );
     });
 }
+
+#[gpui::test]
+fn audit_recovery_preserves_external_file_and_each_legacy_draft(cx: &mut TestAppContext) {
+    fixture(cx, |_, view, path| {
+        for text in ["崩溃前第一份", "崩溃前第二份"] {
+            let snapshot = serde_json::from_value(serde_json::json!({
+                "id": uuid::Uuid::new_v4(), "source_path": path, "markdown": text
+            })).unwrap();
+            crate::config::save_recovery_snapshot(&snapshot).unwrap();
+        }
+        view.cx.update(|cx| crate::restore_recovery_windows(cx, &Default::default()));
+        view.run_until_parked();
+        view.executor().advance_clock(std::time::Duration::from_secs(3));
+        view.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "原文\n");
+        let mut texts = view.cx.update(|cx| cx.windows().into_iter().filter_map(|window| {
+            let editor = crate::ui::window_content::<Editor>(window, cx)?;
+            editor.update(cx, |editor, _, _| Some(editor.buffer.text()).filter(|_| editor.is_recovered_document && editor.file_path.is_none())).ok().flatten()
+        }).collect::<Vec<_>>());
+        texts.sort();
+        assert_eq!(texts, ["崩溃前第一份", "崩溃前第二份"]);
+    });
+}

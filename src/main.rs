@@ -158,8 +158,8 @@ fn restore_recovery_windows(cx: &mut App, restored: &AtomicBool) {
         }
         // 会话里已打开同一文件时，把未保存内容合并进该标签而不是另开窗口
         // （roadmap E10）。
-        if let Some(path) = snapshot.source_path.clone()
-            && merge_snapshot_into_open_session(cx, &path, &snapshot.markdown, snapshot.id)
+        if let (Some(path), Some(base_version)) = (&snapshot.source_path, snapshot.base_version)
+            && merge_snapshot_into_open_session(cx, path, &snapshot.markdown, snapshot.id, base_version)
         {
             continue;
         }
@@ -197,6 +197,7 @@ fn merge_snapshot_into_open_session(
     path: &std::path::Path,
     markdown: &str,
     recovery_id: uuid::Uuid,
+    base_version: u64,
 ) -> bool {
     for handle in cx.windows() {
         let Some(editor) = crate::ui::window_content::<components::Editor>(handle, cx) else {
@@ -208,7 +209,7 @@ fn merge_snapshot_into_open_session(
                     .workspace_open_document_paths()
                     .iter()
                     .any(|open| open == path)
-                    && editor.merge_recovery_snapshot(path, markdown, recovery_id, window, cx)
+                    && editor.merge_recovery_snapshot(path, markdown, recovery_id, base_version, window, cx)
             })
             .unwrap_or(false);
         if merged {

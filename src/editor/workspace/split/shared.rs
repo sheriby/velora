@@ -278,6 +278,7 @@ impl Editor {
                 snapshots.insert(
                     tab.recovery_id,
                     crate::config::RecoverySnapshot {
+                        base_version: None,
                         id: tab.recovery_id,
                         source_path: None,
                         markdown,
@@ -292,6 +293,7 @@ impl Editor {
                 snapshots.insert(
                     editor.recovery_id,
                     crate::config::RecoverySnapshot {
+                        base_version: None,
                         id: editor.recovery_id,
                         source_path: editor.recovery_source_path.clone(),
                         markdown: editor.buffer.text(),

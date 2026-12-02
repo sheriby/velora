@@ -1258,6 +1258,7 @@ mod tests {
 
         // 2) 恢复快照（未保存正文全文）。
         let snapshot = crate::config::RecoverySnapshot {
+            base_version: None,
             id: uuid::Uuid::new_v4(),
             source_path: None,
             markdown: "未保存的正文".to_string(),

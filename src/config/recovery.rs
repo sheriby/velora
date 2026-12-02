@@ -10,6 +10,8 @@ use super::VeloraConfigDirs;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) struct RecoverySnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) base_version: Option<u64>,
     pub(crate) id: Uuid,
     pub(crate) source_path: Option<PathBuf>,
     pub(crate) markdown: String,
@@ -139,6 +141,7 @@ mod tests {
 
     fn test_snapshot() -> RecoverySnapshot {
         RecoverySnapshot {
+            base_version: None,
             id: uuid::Uuid::new_v4(),
             source_path: Some(Path::new("/notes/draft.md").to_path_buf()),
             markdown: "# 恢复内容".to_string(),

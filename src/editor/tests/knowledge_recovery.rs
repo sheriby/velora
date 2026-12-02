@@ -161,6 +161,7 @@ async fn crash_recovery_drill_snapshot_restore_save(cx: &mut TestAppContext) {
         editor.mark_dirty(cx);
     });
     crate::config::save_recovery_snapshot(&crate::config::RecoverySnapshot {
+        base_version: None,
         id: recovery_id,
         source_path: Some(source_path.clone()),
         markdown: unsaved.into(),
@@ -186,6 +187,7 @@ async fn crash_recovery_drill_snapshot_restore_save(cx: &mut TestAppContext) {
             Editor::from_recovery(
                 cx,
                 crate::config::RecoverySnapshot {
+                    base_version: None,
                     id: recovery_id,
                     source_path: Some(snapshot_path),
                     markdown: unsaved.into(),

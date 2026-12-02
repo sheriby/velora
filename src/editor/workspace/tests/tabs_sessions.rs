@@ -575,7 +575,7 @@ async fn review_recovery_merge_preserves_utf16_file_shape(cx: &mut TestAppContex
     let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
     cx.update(|window, cx| editor.update(cx, |editor, cx| {
         editor.open_workspace_file(path.clone(), window, cx);
-        assert!(editor.merge_recovery_snapshot(&path, "恢复\n", uuid::Uuid::new_v4(), window, cx));
+        assert!(editor.merge_recovery_snapshot(&path, "恢复\n", uuid::Uuid::new_v4(), crate::editor::persistence::file_content_version("原文\n"), window, cx));
         assert_eq!(editor.buffer.file_bytes(), utf16_le_with_bom("恢复\r\n"));
     }));
 }

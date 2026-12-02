@@ -526,6 +526,7 @@ impl Editor {
             (tab.markdown.clone(), tab.recovery_id)
         };
         let snapshot = crate::config::RecoverySnapshot {
+            base_version: None,
             id,
             source_path: Some(path.to_path_buf()),
             markdown,

@@ -362,6 +362,7 @@ impl Editor {
                             .into_iter()
                             .map(|document| PendingAutosaveDocument {
                                 recovery: crate::config::RecoverySnapshot {
+                                    base_version: Some(document.file_version),
                                     id: document.recovery_id,
                                     source_path: Some(document.path.clone()),
                                     markdown: document.markdown,
@@ -375,6 +376,7 @@ impl Editor {
                         if editor.document_dirty && editor.file_path.is_none() && editor.active_document_path().is_none() {
                             documents.push(PendingAutosaveDocument {
                                 recovery: crate::config::RecoverySnapshot {
+                                    base_version: None,
                                     id: editor.recovery_id,
                                     source_path: editor.recovery_source_path.clone(),
                                     markdown: editor.document_text_for_save(),
@@ -655,6 +657,7 @@ impl Editor {
                     let mut prepared = Vec::new();
                     for document in documents_for_write {
                         crate::config::save_recovery_snapshot(&crate::config::RecoverySnapshot {
+                            base_version: Some(document.file_version),
                             id: document.recovery_id,
                             source_path: Some(document.path.clone()),
                             markdown: document.markdown.clone(),

@@ -106,6 +106,7 @@ impl Editor {
         path: &Path,
         markdown: &str,
         recovery_id: uuid::Uuid,
+        base_version: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -113,7 +114,8 @@ impl Editor {
             .workspace
             .open_documents
             .iter()
-            .any(|tab| tab.path == path)
+            .any(|tab| tab.path == path && tab.file_version == base_version && !tab.dirty)
+            || (self.file_path.as_deref() == Some(path) && self.document_dirty)
         {
             return false;
         }
@@ -124,6 +126,8 @@ impl Editor {
             return false;
         }
         self.replace_document_from_markdown(markdown.to_string(), Some(path.to_path_buf()), cx);
+        self.file_version = Some(base_version);
+        self.pending_file_version_text = None;
         self.recovery_id = recovery_id;
         self.mark_dirty(cx);
         if let Some(tab) = self

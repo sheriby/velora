@@ -871,6 +871,7 @@ async fn recovered_document_is_opened_as_a_dirty_copy(cx: &mut TestAppContext) {
             Editor::from_recovery(
                 cx,
                 crate::config::RecoverySnapshot {
+                    base_version: None,
                     id: recovery_id,
                     source_path: Some(source_path),
                     markdown: "recovered text".to_string(),
