@@ -605,6 +605,7 @@ impl Editor {
         let Some(hits) = self.document_matches(cx) else { return 0 };
         let ranges = replacement_ranges(&hits).collect::<Vec<_>>();
         self.apply_document_replacements(&ranges, cx);
+        self.workspace.document_active_range = None;
         ranges.len()
     }
 
@@ -643,7 +644,6 @@ impl Editor {
         }
         self.mark_dirty_written_back(cx);
         self.finalize_pending_undo_capture(cx);
-        self.workspace.document_active_range = None;
     }
 
     pub(crate) fn request_replace_all_matches(&mut self, cx: &mut Context<Self>) {
