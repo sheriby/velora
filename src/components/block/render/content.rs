@@ -1,3 +1,4 @@
+use crate::components::document_image::document_image;
 use super::*;
 
 impl Block {
@@ -24,7 +25,7 @@ impl Block {
                 .items_center()
                 .h(px(math_size * 1.65))
                 .child(
-                    img(rendered.path)
+                    document_image(rendered.path)
                         .max_h(px(math_size * 1.65))
                         .object_fit(ObjectFit::Contain),
                 )
@@ -60,8 +61,8 @@ impl Block {
         let runtime_for_loading = runtime.clone();
 
         let image = match source {
-            ImageResolvedSource::Local(path) => img(path),
-            ImageResolvedSource::Remote(uri) => img(uri),
+            ImageResolvedSource::Local(path) => document_image(path),
+            ImageResolvedSource::Remote(uri) => document_image(uri),
         }
         .debug_selector(|| "image-content".to_string())
         .max_w(max_width)

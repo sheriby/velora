@@ -260,6 +260,7 @@ impl Editor {
     ) {
         if crate::components::Block::has_supported_image_extension(path) {
             // 正文 img(path) 与独立预览使用不同的加载器，缓存必须分别失效。
+            crate::components::document_image::invalidate_document_image(&Resource::Path(path.into()), cx);
             gpui::ImageSource::from(path).remove_asset(cx);
             cx.remove_asset::<ImageAssetLoader>(&Resource::Path(path.to_path_buf().into()));
             if self

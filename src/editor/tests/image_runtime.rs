@@ -1951,3 +1951,45 @@ fn audit_image_placeholders_share_theme_and_translations(cx: &mut TestAppContext
         drop(element);
     });
 }
+
+#[gpui::test]
+async fn audit_closed_document_releases_its_body_image_from_the_app_cache(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root = image_preview_fixture_root(cx);
+    let picture = root.join("picture.png");
+    let note = root.join("note.md");
+    fs::write(&picture, PNG_PREVIEW_BYTES).expect("写入独立图片夹具");
+    fs::write(&note, "段落\n\n![图片](./picture.png)\n").expect("写入独立 Markdown 夹具");
+    let resource = gpui::Resource::Path(picture.clone().into());
+    let source = gpui::ImageSource::from(picture);
+    let mut other_app = cx.clone();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| editor.open_workspace_file(note.clone(), window, cx));
+    });
+    redraw(cx);
+    assert!(cx.debug_bounds("image-content").is_some(), "正文图片没有挂载");
+    let decoded = cx.update(|_, cx| {
+        let image = crate::components::document_image::decoded_document_image(&resource, cx).expect("挂载的图片应已解码");
+        assert!(image.as_bytes(0).is_some_and(|bytes| !bytes.is_empty()));
+        std::sync::Arc::downgrade(&image)
+    });
+    let (second, other) = other_app.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    second.update_in(other, |editor, window, cx| editor.open_workspace_file(note.clone(), window, cx));
+    redraw(other);
+    other.update(|_, cx| {
+        let image = crate::components::document_image::decoded_document_image(&resource, cx).unwrap();
+        assert!(std::sync::Weak::ptr_eq(&decoded, &std::sync::Arc::downgrade(&image)));
+    });
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| editor.close_workspace_document(&note, window, cx));
+    });
+    redraw(cx);
+    assert!(decoded.upgrade().is_some(), "第二个窗口仍在显示该图");
+    second.update_in(other, |editor, window, cx| editor.close_workspace_document(&note, window, cx));
+    redraw(other);
+    cx.update(|_, cx| {
+        assert!(!source.is_asset_cached(cx), "关闭最后一个使用者后正文图片仍在 App 资产缓存");
+        assert!(decoded.upgrade().is_none(), "最后一个使用者关闭后还持有解码图");
+    });
+}

@@ -2,6 +2,7 @@
 //! Esc 关闭。会话结构与 [[ 补全同构：锚定在某个块的某个反斜杠之后，随编辑
 //! 实时刷新。
 
+use crate::components::document_image::document_image;
 use gpui::*;
 use gpui_kit::component::{Selectable as _, button::Button};
 
@@ -274,7 +275,7 @@ impl Editor {
                     preview_color,
                     preview_size,
                 ) {
-                    Ok(rendered) => img(rendered.path)
+                    Ok(rendered) => document_image(rendered.path)
                         .max_h(px(preview_size * 1.65))
                         .object_fit(ObjectFit::Contain)
                         .into_any_element(),

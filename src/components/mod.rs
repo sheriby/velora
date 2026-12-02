@@ -15,6 +15,7 @@ pub(crate) const LONG_LINE_DISPLAY_CHARS: usize = 10_000;
 
 mod actions;
 mod block;
+pub(crate) mod document_image;
 pub(crate) mod latex;
 pub(crate) mod menu;
 pub(crate) mod markdown;

@@ -1,3 +1,4 @@
+use crate::components::document_image::document_image;
 use super::*;
 use crate::components::latex::{
     DisplayMathSource, MathLayout, latex_cache_key, render_display_math_svg, render_inline_math_svg,
@@ -243,7 +244,7 @@ impl MarkdownPlugin for MathPlugin {
                         .max_w(px(image.width))
                         .aspect_ratio(image.width / image.height)
                         .max_h(rems(24.0))
-                        .child(img(image.path).size_full().object_fit(ObjectFit::Contain)),
+                        .child(document_image(image.path).size_full().object_fit(ObjectFit::Contain)),
                 )
                 .into_any_element(),
             None => div()
@@ -264,7 +265,7 @@ impl MarkdownPlugin for MathPlugin {
         let baseline = px((image.height + f32::from(context.font_size()) * 0.5) * 0.5);
         Some(
             InlineElement::new(
-                img(image.path)
+                document_image(image.path)
                     .debug_selector(|| "ai-math-inline".into())
                     .w(px(image.width))
                     .h(px(image.height))
@@ -345,7 +346,7 @@ impl MarkdownPlugin for DiagramPlugin {
                         .overflow_hidden()
                         .aspect_ratio(rendered.display_width / rendered.display_height.max(1.0))
                         .child(
-                            img(rendered.path.clone())
+                            document_image(rendered.path.clone())
                                 .size_full()
                                 .object_fit(ObjectFit::Contain),
                         ),

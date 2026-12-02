@@ -1,3 +1,4 @@
+use crate::components::document_image::document_image;
 use super::*;
 
 impl Block {
@@ -56,8 +57,8 @@ impl Block {
         let runtime_for_loading = runtime.clone();
 
         let image = match source {
-            ImageResolvedSource::Local(path) => img(path),
-            ImageResolvedSource::Remote(uri) => img(uri),
+            ImageResolvedSource::Local(path) => document_image(path),
+            ImageResolvedSource::Remote(uri) => document_image(uri),
         }
         .debug_selector(|| "image-content".to_string())
         .when(fit_container_width, |this| this.w_full())
@@ -276,7 +277,7 @@ impl Block {
                                 .flex()
                                 .justify_center()
                                 .child(
-                                    img(source)
+                                    document_image(source)
                                         .debug_selector(|| {
                                             "math-block-rendered-formula".to_string()
                                         })
@@ -382,7 +383,7 @@ impl Block {
                 let display_width = rendered.display_width.max(1.0);
                 let display_height = rendered.display_height.max(1.0);
                 let markdown = source.raw.clone();
-                let image = img(rendered.path)
+                let image = document_image(rendered.path)
                     .debug_selector(|| "mermaid-diagram-image".to_string())
                     .w(px(display_width))
                     .h(px(display_height))

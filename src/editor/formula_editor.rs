@@ -8,6 +8,7 @@
 //! 为什么是草稿而不是直接改块：弹窗是独立编辑现场，取消必须能干净丢弃；
 //! 直接改块会把中间状态泄进 undo 栈与自动保存。
 
+use crate::components::document_image::document_image;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -1583,7 +1584,7 @@ impl Editor {
 
         // ===== 预览区 =====
         let preview_element: AnyElement = if let Some(path) = &state.preview_path {
-            img(path.clone())
+            document_image(path.clone())
                 .max_h(px(PREVIEW_HEIGHT - 16.0))
                 .max_w(px(PANEL_WIDTH - 48.0))
                 .object_fit(ObjectFit::Contain)
@@ -1833,7 +1834,7 @@ impl Editor {
                 preview_color,
                 preview_size,
             ) {
-                Ok(rendered) => img(rendered.path)
+                Ok(rendered) => document_image(rendered.path)
                     .flex_shrink_0()
                     .max_h(px(CELL * 0.72))
                     .max_w(px(cell_width * 0.9))
@@ -1872,7 +1873,7 @@ impl Editor {
                             preview_color,
                             preview_size,
                         ) {
-                            Ok(rendered) => img(rendered.path)
+                            Ok(rendered) => document_image(rendered.path)
                                 .max_h(px(20.0))
                                 .max_w(px(72.0))
                                 .object_fit(ObjectFit::Contain)

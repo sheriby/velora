@@ -1,3 +1,4 @@
+use crate::components::document_image::document_image;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -395,7 +396,7 @@ impl Editor {
                 }),
             )
             .child(
-                img(path)
+                document_image(path)
                     .debug_selector(|| "mermaid-preview-image".into())
                     .absolute()
                     .left(origin.x)
