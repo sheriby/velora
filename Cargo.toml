@@ -227,6 +227,7 @@ serde = { opt-level = 3 }
 serde_json = { opt-level = 3 }
 
 [patch.crates-io]
+block = { path = "vendor/block" }
 gpui-pre = { path = "vendor/gpui/crates/gpui" }
 gpui-pre-macos = { path = "vendor/gpui/crates/gpui_macos" }
 gpui-pre-apple = { path = "vendor/gpui/crates/gpui_apple" }
