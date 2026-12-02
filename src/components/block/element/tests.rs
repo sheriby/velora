@@ -209,9 +209,9 @@
         let mut lines = shaped_lines(text, px(130.0), cx);
         let indices: Vec<_> = lines[0].runs().iter().flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index)).collect();
         let spacing = super::prose_spacing(text, &[], px(0.3), px(4.0), px(4.0), None);
-        lines[0].add_horizontal_spacing(&spacing);
+        std::sync::Arc::get_mut(&mut lines[0]).unwrap().add_horizontal_spacing(&spacing);
         let emergency: Vec<_> = text.grapheme_indices(true).map(|(index, _)| index).collect();
-        lines[0].wrap_at_boundaries(&super::prose_line_breaks(text), &emergency);
+        std::sync::Arc::get_mut(&mut lines[0]).unwrap().wrap_at_boundaries(&super::prose_line_breaks(text), &emergency);
         assert_eq!(lines[0].text.as_ref(), text, "排版不应写入空格");
         assert_eq!(indices, lines[0].runs().iter().flat_map(|run| run.glyphs.iter().map(|glyph| glyph.index)).collect::<Vec<_>>());
         for index in indices {
@@ -225,7 +225,7 @@
         text: &str,
         width: gpui::Pixels,
         cx: &mut VisualTestContext,
-    ) -> Vec<gpui::WrappedLine> {
+    ) -> Vec<std::sync::Arc<gpui::WrappedLine>> {
         cx.update(|window, _app| {
             window
                 .text_system()
@@ -244,7 +244,7 @@
                     None,
                 )
                 .expect("text should shape")
-                .into_vec()
+                .into_iter().map(std::sync::Arc::new).collect()
         })
     }
 
@@ -1402,4 +1402,46 @@ async fn highlighted_span_paints_a_background_quad(cx: &mut TestAppContext) {
             f32::from(block.last_line_height)
         );
     });
+}
+
+#[gpui::test]
+fn audit_txt_edits_only_shape_the_changed_hard_line(cx: &mut TestAppContext) {
+    let (block, view) = plain_multiline_window(cx);
+    super::probe::SHAPED_LINES.set(0);
+    block.update(view, |block, cx| {
+        block.replace_text_in_visible_range(0..0, "字", None, false, cx);
+    });
+    view.update(|window, cx| window.draw(cx).clear(cx));
+    let shaped = super::probe::SHAPED_LINES.get();
+    assert!((1..=3).contains(&shaped), "局部改字后提交 {shaped} 条硬行排版");
+    assert!(block.read_with(view, |block, _| block.display_text().starts_with("字正文")));
+}
+
+#[gpui::test]
+fn audit_txt_paint_skips_hard_lines_below_viewport(cx: &mut TestAppContext) {
+    let (_, view) = plain_multiline_window(cx);
+    super::probe::PAINTED_LINES.set(0);
+    view.update(|window, cx| window.draw(cx).clear(cx));
+    let painted = super::probe::PAINTED_LINES.get();
+    assert!((1..100).contains(&painted), "一屏绘制了 {painted} 条硬行");
+}
+
+fn plain_multiline_window(cx: &mut TestAppContext) -> (gpui::Entity<Block>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        crate::i18n::I18nManager::init(cx);
+        crate::theme::ThemeManager::init(cx);
+        crate::ui::init(cx);
+    });
+    let (block, view) = cx.add_window_view(|_, cx| {
+        let mut block = Block::with_record(cx, BlockRecord::with_plain_text(
+            BlockKind::CodeBlock { language: Some("text".into()) }, &"正文\n".repeat(512),
+        ));
+        block.set_source_document_mode();
+        block
+    });
+    for _ in 0..2 {
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        view.run_until_parked();
+    }
+    (block, view)
 }

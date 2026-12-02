@@ -24,7 +24,6 @@ impl Block {
         let next_cache = self.record.title.render_cache();
         if next_cache.spans() != self.render_cache.spans() {
             self.render_generation = self.render_generation.wrapping_add(1);
-            self.shape_memo = None;
         }
         self.render_cache = next_cache;
         self.sync_code_highlight();

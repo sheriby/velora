@@ -226,7 +226,7 @@ pub struct Block {
     pub(crate) document_selection_active: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     pub(crate) reading_mode: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     pub marked_range: Option<Range<usize>>,
-    pub last_layout: Option<std::sync::Arc<Vec<WrappedLine>>>,
+    pub last_layout: Option<Arc<Vec<Arc<WrappedLine>>>>,
     pub last_bounds: Option<Bounds<Pixels>>,
     pub last_line_height: Pixels,
     pub render_depth: usize,
@@ -713,7 +713,6 @@ impl Block {
         if self.cached_display_text.as_ref() != current {
             self.cached_display_text = SharedString::from(current.to_string());
             self.display_generation = self.display_generation.wrapping_add(1);
-            self.shape_memo = None;
         }
     }
 
@@ -989,7 +988,8 @@ pub(crate) struct ColumnLayoutMemo {
 #[derive(Clone)]
 pub(crate) struct ShapeMemoEntry {
     pub key: ShapeMemoKey,
-    pub lines: std::sync::Arc<Vec<gpui::WrappedLine>>,
+    pub lines: Arc<Vec<Arc<WrappedLine>>>,
+    pub uniform_style: Option<gpui::TextRun>,
 }
 
 /// 行号槽整形的缓存键：标签内容、字号、字体与主题（占位色烘焙在 run 里）。

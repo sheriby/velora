@@ -10,7 +10,7 @@ use gpui::{
     TestAppContext, point, px,
 };
 
-fn approximate_geometry_line(text: &str) -> gpui::WrappedLine {
+fn approximate_geometry_line(text: &str) -> std::sync::Arc<gpui::WrappedLine> {
     // 模拟几何层返回字符内部的近似字节偏移，只验证边界收敛。
     let mut line = gpui::WrappedLine::default();
     *std::ops::DerefMut::deref_mut(&mut line) = std::sync::Arc::new(gpui::WrappedLineLayout {
@@ -19,7 +19,7 @@ fn approximate_geometry_line(text: &str) -> gpui::WrappedLine {
         wrap_width: None,
     });
     line.text = text.to_owned().into();
-    line
+    std::sync::Arc::new(line)
 }
 
 #[gpui::test]

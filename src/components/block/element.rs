@@ -198,7 +198,7 @@ pub(crate) fn source_text_bounds(bounds: Bounds<Pixels>, gutter_width: Pixels) -
     )
 }
 
-pub(crate) fn source_line_number_tops(lines: &[WrappedLine], line_height: Pixels) -> Vec<Pixels> {
+pub(crate) fn source_line_number_tops(lines: &[std::sync::Arc<WrappedLine>], line_height: Pixels) -> Vec<Pixels> {
     let mut tops = Vec::with_capacity(lines.len());
     let mut y = Pixels::default();
     for line in lines {
@@ -471,6 +471,8 @@ mod probe {
     use super::Pixels;
     use std::cell::Cell;
     thread_local! {
+        pub(super) static SHAPED_LINES: Cell<usize> = const { Cell::new(0) };
+        pub(super) static PAINTED_LINES: Cell<usize> = const { Cell::new(0) };
         static HARD_LINE_RANGE_BUILDS: Cell<u64> = const { Cell::new(0) };
         static TEXT_RUNS_BUILDS: Cell<u64> = const { Cell::new(0) };
         static INLINE_CODE_SIZE: Cell<Option<Pixels>> = const { Cell::new(None) };
@@ -662,7 +664,7 @@ pub(crate) fn wrapped_line_height(line: &WrappedLine, line_height: Pixels) -> Pi
 }
 
 pub(super) fn wrapped_line_top(
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     line_height: Pixels,
     line_idx: usize,
 ) -> Pixels {
@@ -672,7 +674,7 @@ pub(super) fn wrapped_line_top(
 }
 
 pub(super) fn wrapped_line_for_y(
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     line_height: Pixels,
     relative_y: Pixels,
 ) -> Option<(usize, Pixels)> {
@@ -793,7 +795,7 @@ pub(super) fn position_for_offset(
 }
 
 pub(super) fn cursor_bounds_for_offset(
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     bounds: Bounds<Pixels>,
     line_height: Pixels,
     hard_ranges: &[Range<usize>],
@@ -813,7 +815,7 @@ pub(super) fn cursor_bounds_for_offset(
 }
 
 pub(super) fn range_bounds(
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     bounds: Bounds<Pixels>,
     line_height: Pixels,
     hard_ranges: &[Range<usize>],
@@ -857,7 +859,7 @@ pub(super) fn range_bounds(
 }
 
 fn range_segment_bounds_for_hard_line(
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     bounds: Bounds<Pixels>,
     line_height: Pixels,
     line_idx: usize,
@@ -899,7 +901,7 @@ fn range_segment_bounds_for_hard_line(
 /// （命中测试、一帧 prepaint 的选区/行内代码/搜索高亮）只造一张表，多个
 /// span 共用，不再每个 span 重建整块行表。
 pub(super) fn range_segment_bounds(
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     bounds: Bounds<Pixels>,
     line_height: Pixels,
     hard_ranges: &[Range<usize>],
@@ -949,7 +951,7 @@ fn point_inside_bounds(bounds: Bounds<Pixels>, position: Point<Pixels>) -> bool 
 
 pub(crate) fn link_at_position<'a>(
     input: &'a Block,
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     bounds: Bounds<Pixels>,
     line_height: Pixels,
     position: Point<Pixels>,
@@ -994,7 +996,7 @@ pub(crate) fn link_at_position<'a>(
 
 pub(crate) fn footnote_at_position<'a>(
     input: &'a Block,
-    lines: &[WrappedLine],
+    lines: &[std::sync::Arc<WrappedLine>],
     bounds: Bounds<Pixels>,
     line_height: Pixels,
     position: Point<Pixels>,

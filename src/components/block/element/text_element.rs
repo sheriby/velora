@@ -27,7 +27,7 @@ impl BlockTextElement {
 
 /// Prepared text layout and paint geometry for one `BlockTextElement` frame.
 pub struct PrepaintState {
-    lines: std::sync::Arc<Vec<WrappedLine>>,
+    lines: std::sync::Arc<Vec<std::sync::Arc<WrappedLine>>>,
     source_line_numbers: std::sync::Arc<Vec<ShapedLine>>,
     source_line_number_gutter_width: Pixels,
     /// (源行下标, 是否展开)：paint 时按行顶画指示符。
@@ -57,7 +57,7 @@ impl IntoElement for BlockTextElement {
 }
 
 impl Element for BlockTextElement {
-    type RequestLayoutState = Rc<RefCell<Option<std::sync::Arc<Vec<WrappedLine>>>>>;
+    type RequestLayoutState = Rc<RefCell<Option<std::sync::Arc<Vec<std::sync::Arc<WrappedLine>>>>>>;
     type PrepaintState = PrepaintState;
 
     fn id(&self) -> Option<ElementId> {
@@ -202,7 +202,7 @@ impl Element for BlockTextElement {
             None
         };
 
-        let shared_lines: Rc<RefCell<Option<std::sync::Arc<Vec<WrappedLine>>>>> =
+        let shared_lines: Rc<RefCell<Option<std::sync::Arc<Vec<std::sync::Arc<WrappedLine>>>>>> =
             Rc::new(RefCell::new(None));
         let shared_lines_clone = shared_lines.clone();
 
@@ -290,141 +290,169 @@ impl Element for BlockTextElement {
                 // WrappedLine 条目，块高度不再爆炸，超出部分裁切显示），
                 // 其余行照常按容器宽换行。没有超长行时保持整块一次 shape
                 // 的原路径。
-                let mut lines: Vec<WrappedLine> = if let Some(plan) = long_line_plan
-                    .as_ref()
-                    .filter(|plan| !plan.long_lines.is_empty())
-                {
-                    let expanded = input_entity.update(closure_cx, |block, _block_cx| {
-                        block.expanded_long_lines.clone()
-                    });
-                    let mut all_lines = Vec::with_capacity(plan.ranges.len());
-                    for (line_idx, range) in plan.ranges.iter().enumerate() {
-                        let line_src = &display_text[range.clone()];
-                        let collapsed_long =
-                            plan.is_long(line_idx) && !expanded.contains(&line_idx);
-                        let (shaped_text, line_runs, line_wrap_width) = if collapsed_long {
-                            let char_count = line_src.chars().count();
-                            let cut_end = if char_count > crate::components::LONG_LINE_DISPLAY_CHARS
-                            {
-                                line_src
-                                    .char_indices()
-                                    .nth(crate::components::LONG_LINE_DISPLAY_CHARS)
-                                    .map(|(offset, _)| offset)
-                                    .unwrap_or(line_src.len())
+                let uniform_style = match runs.as_slice() {
+                    [run] if !space_prose && !wrap_prose && !is_placeholder_block
+                        && marked_range.is_none() && run.font_size.is_none()
+                        && long_line_plan.as_ref().is_none_or(|plan| plan.long_lines.is_empty())
+                        && display_text.contains('\n') => {
+                            let mut style = run.run.clone();
+                            style.len = 0;
+                            Some(style)
+                        }
+                    _ => None,
+                };
+                let reused = uniform_style.as_ref().and_then(|style| {
+                    let memo = cached_memo.as_ref()?;
+                    if memo.uniform_style.as_ref() != Some(style) || memo.key.wrap_width != key.wrap_width
+                        || memo.key.font_size != key.font_size || memo.key.theme_fingerprint != key.theme_fingerprint {
+                        return None;
+                    }
+                    reshape_uniform_lines(&display_text, style, &memo.lines, font_size, text_wrap_width, window)
+                });
+                let lines = if let Some(lines) = reused {
+                    lines
+                } else {
+                    let mut lines: Vec<WrappedLine> = if let Some(plan) = long_line_plan
+                        .as_ref()
+                        .filter(|plan| !plan.long_lines.is_empty())
+                    {
+                        let expanded = input_entity.update(closure_cx, |block, _block_cx| {
+                            block.expanded_long_lines.clone()
+                        });
+                        let mut all_lines = Vec::with_capacity(plan.ranges.len());
+                        for (line_idx, range) in plan.ranges.iter().enumerate() {
+                            let line_src = &display_text[range.clone()];
+                            let collapsed_long =
+                                plan.is_long(line_idx) && !expanded.contains(&line_idx);
+                            let (shaped_text, line_runs, line_wrap_width) = if collapsed_long {
+                                let char_count = line_src.chars().count();
+                                let cut_end = if char_count > crate::components::LONG_LINE_DISPLAY_CHARS
+                                {
+                                    line_src
+                                        .char_indices()
+                                        .nth(crate::components::LONG_LINE_DISPLAY_CHARS)
+                                        .map(|(offset, _)| offset)
+                                        .unwrap_or(line_src.len())
+                                } else {
+                                    line_src.len()
+                                };
+                                let mut line_runs =
+                                    slice_runs_for_range(&runs, range.start..range.start + cut_end);
+                                let shaped_text = if cut_end < line_src.len() {
+                                    let marker =
+                                        format!(" ⋯⋯（本行共 {char_count} 字符，已截断；点行号展开）");
+                                    // 截断提示沿用行尾样式，保证 marker 字节有 run 覆盖，
+                                    // 否则 shape_text 会把没有 run 的尾部直接丢掉。
+                                    if let Some(last) = line_runs.last() {
+                                        let mut marker_run = last.clone();
+                                        marker_run.len = marker.len();
+                                        line_runs.push(marker_run);
+                                    }
+                                    format!("{}{marker}", &line_src[..cut_end])
+                                } else {
+                                    line_src.to_string()
+                                };
+                                (shaped_text, line_runs, None)
                             } else {
-                                line_src.len()
+                                (
+                                    line_src.to_string(),
+                                    slice_runs_for_range(&runs, range.clone()),
+                                    text_wrap_width,
+                                )
                             };
-                            let mut line_runs =
-                                slice_runs_for_range(&runs, range.start..range.start + cut_end);
-                            let shaped_text = if cut_end < line_src.len() {
-                                let marker =
-                                    format!(" ⋯⋯（本行共 {char_count} 字符，已截断；点行号展开）");
-                                // 截断提示沿用行尾样式，保证 marker 字节有 run 覆盖，
-                                // 否则 shape_text 会把没有 run 的尾部直接丢掉。
-                                if let Some(last) = line_runs.last() {
-                                    let mut marker_run = last.clone();
-                                    marker_run.len = marker.len();
-                                    line_runs.push(marker_run);
+                            // 空源行 shape 不出条目会破坏「layout 行 ↔ 源行」
+                            // 一一对应，用单个空格兜底（宽度贡献可忽略，索引
+                            // 映射走原始行范围表，不受影响）。
+                            let shaped_text = if shaped_text.is_empty() {
+                                " ".to_string()
+                            } else {
+                                shaped_text
+                            };
+                            match window.text_system().shape_text_with_font_sizes(
+                                shaped_text.into(),
+                                font_size,
+                                &line_runs,
+                                line_wrap_width,
+                                None,
+                            ) {
+                                Ok(line) => {
+                                    debug_assert!(
+                                        line.len() <= 1,
+                                        "按行 shape 每个源行应恰好产出一条 WrappedLine"
+                                    );
+                                    all_lines.extend(line);
                                 }
-                                format!("{}{marker}", &line_src[..cut_end])
-                            } else {
-                                line_src.to_string()
-                            };
-                            (shaped_text, line_runs, None)
-                        } else {
-                            (
-                                line_src.to_string(),
-                                slice_runs_for_range(&runs, range.clone()),
-                                text_wrap_width,
-                            )
-                        };
-                        // 空源行 shape 不出条目会破坏「layout 行 ↔ 源行」
-                        // 一一对应，用单个空格兜底（宽度贡献可忽略，索引
-                        // 映射走原始行范围表，不受影响）。
-                        let shaped_text = if shaped_text.is_empty() {
-                            " ".to_string()
-                        } else {
-                            shaped_text
-                        };
+                                Err(error) => {
+                                    eprintln!(
+                                        "按行排版失败（第 {line_idx} 行，{} 字节）：{error}",
+                                        line_src.len()
+                                    );
+                                    let estimate_lines = plan.ranges.len().max(1) as f32;
+                                    return Size::new(
+                                        px(1.0),
+                                        px(estimate_lines * f32::from(line_height)),
+                                    );
+                                }
+                            }
+                        }
+                        all_lines
+                    } else {
                         match window.text_system().shape_text_with_font_sizes(
-                            shaped_text.into(),
+                            display_text.clone(),
                             font_size,
-                            &line_runs,
-                            line_wrap_width,
+                            &runs,
+                            text_wrap_width,
                             None,
                         ) {
-                            Ok(line) => {
-                                debug_assert!(
-                                    line.len() <= 1,
-                                    "按行 shape 每个源行应恰好产出一条 WrappedLine"
-                                );
-                                all_lines.extend(line);
+                            Ok(lines) => {
+                                #[cfg(test)]
+                                probe::SHAPED_LINES.set(probe::SHAPED_LINES.get() + lines.len());
+                                lines.into_vec()
                             }
                             Err(error) => {
                                 eprintln!(
-                                    "按行排版失败（第 {line_idx} 行，{} 字节）：{error}",
-                                    line_src.len()
+                                    "整块排版失败（{} 字节，换行宽 {wrap_width:?}）：{error}",
+                                    display_text.len()
                                 );
-                                let estimate_lines = plan.ranges.len().max(1) as f32;
+                                let estimate_lines = display_text.split('\n').count().max(1) as f32;
                                 return Size::new(
                                     px(1.0),
                                     px(estimate_lines * f32::from(line_height)),
                                 );
                             }
                         }
+                    };
+                    if space_prose {
+                        add_render_spacing(
+                            &mut lines,
+                            &code_ranges,
+                            letter_spacing,
+                            code_gap,
+                            font_size,
+                            marked_range.as_ref(),
+                        );
                     }
-                    all_lines
-                } else {
-                    match window.text_system().shape_text_with_font_sizes(
-                        display_text.clone(),
-                        font_size,
-                        &runs,
-                        text_wrap_width,
-                        None,
-                    ) {
-                        Ok(lines) => lines.into_vec(),
-                        Err(error) => {
-                            eprintln!(
-                                "整块排版失败（{} 字节，换行宽 {wrap_width:?}）：{error}",
-                                display_text.len()
-                            );
-                            let estimate_lines = display_text.split('\n').count().max(1) as f32;
-                            return Size::new(
-                                px(1.0),
-                                px(estimate_lines * f32::from(line_height)),
-                            );
+                    for line in lines.iter_mut() {
+                        if wrap_prose || space_prose {
+                            if line
+                                .wrap_width
+                                .is_some_and(|width| line.unwrapped_layout.width > width)
+                            {
+                                use unicode_segmentation::UnicodeSegmentation;
+                                let emergency_breaks: Vec<_> = line
+                                    .text
+                                    .grapheme_indices(true)
+                                    .map(|(index, _)| index)
+                                    .collect();
+                                line.wrap_at_boundaries(
+                                    &prose_line_breaks(&line.text),
+                                    &emergency_breaks,
+                                );
+                            }
                         }
                     }
+                    lines.into_iter().map(std::sync::Arc::new).collect()
                 };
-                if space_prose {
-                    add_render_spacing(
-                        &mut lines,
-                        &code_ranges,
-                        letter_spacing,
-                        code_gap,
-                        font_size,
-                        marked_range.as_ref(),
-                    );
-                }
-                for line in lines.iter_mut() {
-                    if wrap_prose || space_prose {
-                        if line
-                            .wrap_width
-                            .is_some_and(|width| line.unwrapped_layout.width > width)
-                        {
-                            use unicode_segmentation::UnicodeSegmentation;
-                            let emergency_breaks: Vec<_> = line
-                                .text
-                                .grapheme_indices(true)
-                                .map(|(index, _)| index)
-                                .collect();
-                            line.wrap_at_boundaries(
-                                &prose_line_breaks(&line.text),
-                                &emergency_breaks,
-                            );
-                        }
-                    }
-                }
                 let mut total_size: Size<Pixels> = Size::default();
                 for line in lines.iter() {
                     let ls = line.size(line_height);
@@ -438,6 +466,7 @@ impl Element for BlockTextElement {
                 input_entity.update(closure_cx, |block, _block_cx| {
                     block.set_shape_memo(ShapeMemoEntry {
                         key,
+                        uniform_style,
                         lines: lines.clone(),
                     });
                 });
@@ -961,11 +990,19 @@ impl Element for BlockTextElement {
         let lines = std::mem::take(&mut prepaint.lines);
         let text_align = self.input.read(cx).text_align();
         let text_bounds = source_text_bounds(bounds, prepaint.source_line_number_gutter_width);
-        let line_number_tops = source_line_number_tops(&lines, line_height);
+        let line_number_tops = if prepaint.source_line_numbers.is_empty() && prepaint.long_line_markers.is_empty() {
+            Vec::new()
+        } else {
+            source_line_number_tops(&lines, line_height)
+        };
+        let clip = window.content_mask().bounds;
         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
         let (number_right, marker_left) = source_gutter_columns(text_bounds.left(), font_size);
         let line_numbers = prepaint.source_line_numbers.clone();
         for (line_number, y_offset) in line_numbers.iter().zip(line_number_tops.iter()) {
+            let top = bounds.top() + *y_offset;
+            if top > clip.bottom() + line_height { break; }
+            if top + line_height < clip.top() - line_height { continue; }
             let line_number_width = line_number.x_for_index(line_number.len());
             line_number
                 .paint(
@@ -1019,8 +1056,14 @@ impl Element for BlockTextElement {
 
         let mut y_offset = Pixels::default();
         for line in lines.iter() {
+            let top = text_bounds.top() + y_offset;
+            if top > clip.bottom() + line_height { break; }
+            y_offset += wrapped_line_height(line, line_height);
+            if text_bounds.top() + y_offset < clip.top() - line_height { continue; }
+            #[cfg(test)]
+            probe::PAINTED_LINES.set(probe::PAINTED_LINES.get() + 1);
             line.paint(
-                point(text_bounds.left(), text_bounds.origin.y + y_offset),
+                point(text_bounds.left(), top),
                 line_height,
                 text_align,
                 Some(text_bounds),
@@ -1028,7 +1071,6 @@ impl Element for BlockTextElement {
                 cx,
             )
             .ok();
-            y_offset += wrapped_line_height(line, line_height);
         }
 
         if focus_handle.is_focused(window)
@@ -1050,4 +1092,40 @@ impl Element for BlockTextElement {
             window.set_cursor_style(CursorStyle::PointingHand, &prepaint.hitbox);
         }
     }
+}
+
+
+/// 每条硬行独立换行。前缀和后缀用实际文本核对，换行插入和合并也能保留未改行的几何。
+fn reshape_uniform_lines(
+    text: &str,
+    style: &gpui::TextRun,
+    previous: &[std::sync::Arc<WrappedLine>],
+    font_size: Pixels,
+    wrap_width: Option<Pixels>,
+    window: &Window,
+) -> Option<Vec<std::sync::Arc<WrappedLine>>> {
+    let current: Vec<_> = text.split('\n').collect();
+    let prefix = current.iter().zip(previous).take_while(|(line, old)| **line == old.text.as_ref()).count();
+    let suffix = current[prefix..].iter().rev().zip(previous[prefix..].iter().rev())
+        .take_while(|(line, old)| **line == old.text.as_ref()).count();
+    let mut lines = Vec::with_capacity(current.len());
+    lines.extend_from_slice(&previous[..prefix]);
+    let changed = &current[prefix..current.len() - suffix];
+    if !changed.is_empty() {
+        let changed = changed.join("\n");
+        let mut run = style.clone();
+        run.len = changed.len();
+        let shaped = match window.text_system().shape_text(changed.into(), font_size, &[run], wrap_width, None) {
+            Ok(shaped) => shaped,
+            Err(error) => {
+                eprintln!("局部排版失败，重新整块排版：{error}");
+                return None;
+            }
+        };
+        #[cfg(test)]
+        probe::SHAPED_LINES.set(probe::SHAPED_LINES.get() + shaped.len());
+        lines.extend(shaped.into_iter().map(std::sync::Arc::new));
+    }
+    lines.extend_from_slice(&previous[previous.len() - suffix..]);
+    Some(lines)
 }
