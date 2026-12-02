@@ -130,10 +130,16 @@ async fn audit_daily_txt_typing_session(outer: &mut TestAppContext) {
             let (editor, view) =
                 cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
             redraw(view);
+            let open_start = Instant::now();
             editor.update_in(view, |editor, window, cx| {
                 editor.open_workspace_file(path.clone(), window, cx)
             });
+            let routed = open_start.elapsed().as_nanos();
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            let first_scene = open_start.elapsed().as_nanos();
+            assert!(editor.read_with(view, |editor, cx| editor.document.first_root().unwrap().read(cx).last_bounds.is_some()));
             view.run_until_parked();
+            println!("txt-open\t{size_kib}\t{run}\t{routed}\t{first_scene}\t{}", open_start.elapsed().as_nanos());
             let first = editor.read_with(view, |editor, _| {
                 assert!(matches!(editor.view_mode, ViewMode::Source));
                 assert!(editor.workspace.search_query.is_empty());
@@ -536,13 +542,20 @@ async fn audit_daily_new_workspace_open_ab(outer: &mut TestAppContext) {
             let (_, has_pending) = open_new_tab(&editor, view, &path);
             view.update(|window, cx| window.draw(cx).clear(cx));
             assert!(has_pending);
-            let key_start = Instant::now();
             editor.update(view, |editor, cx| {
-                assert!(editor.document.pending_tail().is_some());
                 let first = editor.document.first_root().unwrap().clone();
-                first.update(cx, |block, cx| {
-                    block.replace_text_in_visible_range(0..0, "先", None, false, cx)
-                });
+                first.update(cx, |block, cx| block.move_to(0, cx));
+                editor.focus_block(first.entity_id());
+            });
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            view.update(|window, cx| {
+                let editor = editor.read(cx);
+                assert!(editor.document.pending_tail().is_some());
+                assert!(editor.document.first_root().unwrap().read(cx).focus_handle.is_focused(window));
+            });
+            let key_start = Instant::now();
+            view.update(|window, cx| {
+                assert!(window.dispatch_keystroke(gpui::Keystroke::parse("先").unwrap(), cx));
             });
             view.update(|window, cx| window.draw(cx).clear(cx));
             println!(
