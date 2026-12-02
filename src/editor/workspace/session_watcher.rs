@@ -4,6 +4,13 @@ use crate::config::{SidebarOpenPreference, SidebarPanelPreference};
 
 
 
+#[derive(Default)]
+struct SessionWrites {
+    issued: u64,
+    order: std::sync::Arc<crate::config::SessionWriteOrder>,
+}
+impl gpui::Global for SessionWrites {}
+
 impl Editor {
     /// write runs on the background executor: on Windows a synchronous small
     /// write in a click handler stalls the interaction (Defender 实时扫描放大
@@ -49,13 +56,21 @@ impl Editor {
             sidebar_open: Some(self.workspace.is_open),
             editor_groups: self.split_session_layout(cx),
         };
-        let background = cx.background_executor().clone();
-        background
+        let writes = cx.default_global::<SessionWrites>();
+        writes.issued += 1;
+        let revision = writes.issued;
+        let order = writes.order.clone();
+        let dirs = match crate::config::VeloraConfigDirs::from_system() {
+            Ok(dirs) => dirs,
+            Err(error) => {
+                eprintln!("无法定位会话目录：{error}");
+                return;
+            }
+        };
+        cx.background_executor()
             .spawn(async move {
-                static SESSION_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-                let _guard = SESSION_WRITE_LOCK.lock().ok();
-                if let Err(error) = crate::config::save_session(&session) {
-                    eprintln!("failed to save session: {error}");
+                if let Err(error) = order.write(revision, &session, &dirs) {
+                    eprintln!("保存会话失败：{error}");
                 }
             })
             .detach();

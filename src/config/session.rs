@@ -67,10 +67,28 @@ impl SessionState {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct SessionWriteOrder {
+    completed: std::sync::Mutex<u64>,
+}
+
+impl SessionWriteOrder {
+    pub(crate) fn write(&self, revision: u64, session: &SessionState, dirs: &VeloraConfigDirs) -> anyhow::Result<()> {
+        let mut completed = self.completed.lock().map_err(|_| anyhow::anyhow!("会话写锁不可用"))?;
+        if revision <= *completed {
+            return Ok(());
+        }
+        save_session_with_dirs(session, dirs)?;
+        *completed = revision;
+        Ok(())
+    }
+}
+
 pub(crate) fn read_session() -> anyhow::Result<SessionState> {
     read_session_with_dirs(&VeloraConfigDirs::from_system()?)
 }
 
+#[cfg(test)]
 pub(crate) fn save_session(session: &SessionState) -> anyhow::Result<()> {
     save_session_with_dirs(session, &VeloraConfigDirs::from_system()?)
 }
@@ -114,6 +132,18 @@ fn session_file(dirs: &VeloraConfigDirs) -> std::path::PathBuf {
 mod tests {
     use super::{SessionState, read_session_with_dirs, save_session_with_dirs};
     use crate::config::VeloraConfigDirs;
+
+    #[test]
+    fn audit_session_late_old_write_preserves_newest_snapshot() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dirs = VeloraConfigDirs::from_root(&root);
+        let order = super::SessionWriteOrder::default();
+        let state = |name: &str| SessionState { active: Some(name.to_string()), ..Default::default() };
+        order.write(2, &state("新标签"), &dirs).unwrap();
+        order.write(1, &state("旧标签"), &dirs).unwrap();
+        assert_eq!(read_session_with_dirs(&dirs).unwrap().active.as_deref(), Some("新标签"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     /// 老会话里的 `\\?\` 前缀（Windows 上 canonicalize 写的）读回来就要是正常写法：
     /// 侧栏宽度记忆按根路径字符串比对，形态不一致就找不回。
