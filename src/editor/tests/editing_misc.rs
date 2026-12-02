@@ -1188,3 +1188,178 @@ async fn stale_row_plan_during_drag_requests_a_redraw(cx: &mut TestAppContext) {
     );
 }
 
+
+#[gpui::test]
+async fn audit_persist_history_corruption_does_not_block_document_save(
+    cx: &mut TestAppContext,
+) {
+    use crate::config::file_history::{
+        HistoryPolicy, HistorySource, list_versions, record_snapshot_at,
+    };
+    use std::time::SystemTime;
+    init_editor_test_app(cx);
+    let root = std::env::temp_dir().join(format!(
+        "velora-audit-history-fault-{}",
+        uuid::Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let control = root.join("control.md");
+    let path = root.join("with-history.md");
+    fs::write(&control, "盘上初稿\n").unwrap();
+    fs::write(&path, "盘上初稿\n").unwrap();
+
+    let policy = HistoryPolicy::default();
+    let now = SystemTime::now();
+    record_snapshot_at(
+        &path,
+        "盘上初稿\n".as_bytes(),
+        HistorySource::Manual,
+        policy,
+        now,
+    )
+    .unwrap();
+    let version = list_versions(&path, policy, now).unwrap().pop().unwrap();
+    fs::write(version.path.with_extension("json"), b"{").unwrap();
+
+    crate::editor::persistence::write_atomic(&control, "控制文件更新\n".as_bytes()).unwrap();
+    assert_eq!(fs::read_to_string(&control).unwrap(), "控制文件更新\n");
+    let attempt =
+        crate::editor::persistence::write_atomic(&path, "用户要求保存的正文\n".as_bytes());
+    let on_disk = fs::read_to_string(&path).unwrap();
+    eprintln!("历史元数据故障时写盘：{attempt:?}，正文：{on_disk:?}");
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(on_disk, "用户要求保存的正文\n");
+}
+
+#[gpui::test]
+async fn audit_persist_retained_history_keeps_a_stable_reference_after_pruning(
+    _cx: &mut TestAppContext,
+) {
+    use crate::config::file_history::{
+        HistoryPolicy, HistorySource, list_versions, read_snapshot_bytes, record_snapshot_at,
+    };
+    use std::time::SystemTime;
+    let root = std::env::temp_dir().join(format!(
+        "velora-audit-history-prune-{}",
+        uuid::Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let path = root.join("note.md");
+    let policy = HistoryPolicy {
+        max_entries: 2,
+        ..Default::default()
+    };
+    let start = SystemTime::now() - Duration::from_secs(20);
+    let initial = "原稿\n".repeat(1000);
+    let retained = format!("{initial}版本乙\n");
+    let latest = format!("{retained}版本丙\n");
+    for (index, source) in [&initial, &retained].into_iter().enumerate() {
+        record_snapshot_at(
+            &path,
+            source.as_bytes(),
+            HistorySource::Manual,
+            policy,
+            start + Duration::from_secs(index as u64),
+        )
+        .unwrap();
+    }
+    let reference = list_versions(&path, policy, start + Duration::from_secs(2))
+        .unwrap()
+        .remove(0);
+    assert_eq!(
+        reference
+            .path
+            .extension()
+            .and_then(|extension| extension.to_str()),
+        Some("delta")
+    );
+    assert_eq!(
+        read_snapshot_bytes(&reference.path).unwrap(),
+        retained.as_bytes()
+    );
+    record_snapshot_at(
+        &path,
+        latest.as_bytes(),
+        HistorySource::Manual,
+        policy,
+        start + Duration::from_secs(3),
+    )
+    .unwrap();
+    let still_retained = list_versions(&path, policy, start + Duration::from_secs(4))
+        .unwrap()
+        .into_iter()
+        .find(|version| version.path.file_stem() == reference.path.file_stem())
+        .unwrap();
+    assert_eq!(
+        still_retained
+            .path
+            .extension()
+            .and_then(|extension| extension.to_str()),
+        Some("md")
+    );
+    assert_eq!(
+        read_snapshot_bytes(&still_retained.path).unwrap(),
+        retained.as_bytes()
+    );
+    let old_reference = read_snapshot_bytes(&reference.path);
+    eprintln!(
+        "保留版本换表示后，旧引用结果：{:?}",
+        old_reference.as_ref().map(Vec::len)
+    );
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        old_reference
+            .as_deref()
+            .is_ok_and(|bytes| bytes == retained.as_bytes()),
+        "旧引用仍需读取被保留的版本：{old_reference:?}"
+    );
+}
+
+#[gpui::test]
+#[cfg(unix)]
+async fn audit_persist_clean_tab_reloads_events_for_a_symlink_target(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root = std::env::temp_dir().join(format!(
+        "velora-audit-reload-alias-{}",
+        uuid::Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let root = crate::file_url::canonical_path(root);
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let target = root.join("actual.md");
+    let alias = root.join("shortcut.md");
+    let base = "原始文件\n";
+    let latest = "外部修改\n";
+    fs::write(&target, base).unwrap();
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    assert_eq!(
+        crate::file_url::canonical_path(&target),
+        crate::file_url::canonical_path(&alias)
+    );
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(alias.clone(), window, cx)
+    });
+    assert_eq!(
+        editor.read_with(cx, |editor, _| editor.file_path.as_ref().unwrap().clone()),
+        alias
+    );
+    fs::write(&target, latest).unwrap();
+    editor.update(cx, |editor, cx| {
+        editor.reload_externally_changed_document(&target, cx)
+    });
+    cx.run_until_parked();
+    let via_target = editor.read_with(cx, |editor, _| editor.buffer.text());
+    editor.update(cx, |editor, cx| {
+        editor.reload_externally_changed_document(&alias, cx)
+    });
+    cx.run_until_parked();
+    let via_alias = editor.read_with(cx, |editor, _| editor.buffer.text());
+    eprintln!("目标路径事件正文：{via_target:?}，标签路径事件正文：{via_alias:?}");
+    assert_eq!(via_alias, latest, "相同路径拼写的基本重载是正控");
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(via_target, latest);
+}
+

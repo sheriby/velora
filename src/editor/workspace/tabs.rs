@@ -323,6 +323,11 @@ impl Editor {
         may_recheck: bool,
         cx: &mut Context<Self>,
     ) {
+        let target = crate::file_url::canonical_path(&path);
+        let Some(path) = self.file_path.iter().chain(self.workspace.open_documents.iter().map(|tab| &tab.path))
+            .find(|open| crate::file_url::canonical_path(open) == target).cloned() else {
+            return;
+        };
         let Some((cached_markdown, dirty)) = self.cached_tab_content_for_path(&path, cx) else {
             return;
         };
