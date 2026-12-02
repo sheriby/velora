@@ -169,6 +169,24 @@ mod tests {
     }
 
     #[test]
+    fn audit_utf16_first_character_survives_edit_and_save() {
+        let path = std::env::temp_dir().join(format!("velora-utf16-{}.md", uuid::Uuid::new_v4()));
+        for encode in [utf16_le, utf16_be] {
+            for first in ['\u{feff}', '\u{fffe}'] {
+                let text = format!("{first}中文😀\r\n");
+                std::fs::write(&path, encode(&text, true)).unwrap();
+                let document = load_document(&path).unwrap();
+                let mut buffer = crate::editor::buffer::TextBuffer::from_text(&normalize_document_text(&document.text));
+                buffer.set_file_origin(document.raw.clone(), FileShape::detect(&document.raw));
+                let end = buffer.byte_len();
+                buffer.edit(end..end, "尾");
+                assert_eq!(buffer.file_bytes(), encode(&format!("{text}尾"), true));
+            }
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn utf16_le_with_bom_decodes_to_the_users_text() {
         // 报修 1：UTF-16 必须真解码。以前这里走 `from_utf8_lossy`，用户的中文
         // 原文在打开那一刻就被换成替换字符，保存再按 UTF-8 写回去——文件没了。
