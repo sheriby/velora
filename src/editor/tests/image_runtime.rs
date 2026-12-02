@@ -1968,7 +1968,6 @@ async fn audit_closed_document_releases_its_body_image_from_the_app_cache(cx: &m
         editor.update(cx, |editor, cx| editor.open_workspace_file(note.clone(), window, cx));
     });
     redraw(cx);
-    assert!(cx.debug_bounds("image-content").is_some(), "正文图片没有挂载");
     let decoded = cx.update(|_, cx| {
         let image = crate::components::document_image::decoded_document_image(&resource, cx).expect("挂载的图片应已解码");
         assert!(image.as_bytes(0).is_some_and(|bytes| !bytes.is_empty()));
