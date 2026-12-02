@@ -1320,6 +1320,9 @@ impl Editor {
         self.refresh_rendered_quote_metadata_if_needed(&block, cx);
         let needs_reference_refresh = !should_normalize_quote
             && self.changed_block_needs_runtime_context_refresh(&block, cx);
+        // 只有这一根的字节写回成功、前后都没有定义且引用次序相同，才可沿用全局编号。
+        let stable_footnotes = needs_reference_refresh && !kind_changed && !structure_mutated
+            && !should_normalize_quote && self.can_reuse_paragraph_footnotes(&block, cx);
         if should_normalize_quote {
             self.normalize_rendered_quote_structure(&block, cx);
             structure_mutated = true;
@@ -1334,13 +1337,11 @@ impl Editor {
         // 再写回一遍」——本块的区间塌成零宽，紧随的结构写回就没区间可用，只能
         // 整篇重投影。留着区间，那一步才只改这一段。
         let splitting = block.read(cx).split_truncation_pending();
-        if splitting {
-            self.mark_dirty_written_back(cx);
-        } else if structure_unchanged
+        let local_write = !splitting && structure_unchanged
             && ((kind_changed && self.write_back_changed_block_kind(&block, cx))
                 || (!kind_changed && self.write_back_visible_insertion(&block, cx))
-                || self.write_back_block_source(&block, cx))
-        {
+                || self.write_back_block_source(&block, cx));
+        if splitting || local_write {
             self.mark_dirty_written_back(cx);
         } else {
             self.mark_dirty(cx);
@@ -1362,7 +1363,14 @@ impl Editor {
             || (!should_normalize_quote
                 && self.changed_block_needs_runtime_context_refresh(&block, cx))
         {
-            self.rebuild_image_runtimes(cx);
+            if stable_footnotes && local_write && self.can_reuse_paragraph_footnotes(&block, cx) {
+                block.update(cx, |block, cx| {
+                    block.sync_footnote_registry(self.footnote_registry.clone());
+                    cx.notify();
+                });
+            } else {
+                self.rebuild_image_runtimes(cx);
+            }
         }
         self.request_active_block_scroll_into_view(cx);
         self.finalize_pending_undo_capture_at_end_of_batch(cx);

@@ -1875,3 +1875,63 @@ async fn image_preview_can_pan_after_zooming_in(cx: &mut TestAppContext) {
         after
     );
 }
+
+
+#[gpui::test]
+async fn audit_daily_footnote_registry_controls(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "原句[^audit]\n\n[^audit]: 参考\n\n[^other]: 备用\n";
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    let paragraph = editor.read_with(view, |editor, _| editor.document.first_root().unwrap().clone());
+    editor.update(view, |editor, _| editor.focus_block(paragraph.entity_id()));
+    paragraph.update(view, |block, cx| block.move_to(0, cx));
+    redraw(view);
+    let rebuilds = |view: &VisualTestContext| {
+        editor.read_with(view, |editor, _| editor.reference_registry_rebuilds.get())
+    };
+    let before = rebuilds(view);
+    view.simulate_input("写");
+    assert_eq!(rebuilds(view), before, "同一已绑定脚注应复用");
+    editor.read_with(view, |editor, cx| {
+        assert_eq!(editor.buffer.text(), format!("写{source}"));
+        assert_eq!(paragraph.read(cx).display_text(), "写原句¹");
+        assert_eq!(paragraph.read(cx).cursor_offset(), "写".len());
+    });
+
+    // 这次打在段尾，并改变脚注 ID。输入必须重新配号，不能保留旧绑定。
+    let before = rebuilds(view);
+    paragraph.update(view, |block, cx| {
+        let length = block.visible_len();
+        block.replace_text_in_visible_range(0..length, "写原句[^other]", None, false, cx);
+    });
+    view.run_until_parked();
+    assert_eq!(rebuilds(view), before + 1, "脚注 ID 变化应走全量路径");
+    paragraph.update(view, |block, cx| block.move_to(0, cx));
+    redraw(view);
+    editor.read_with(view, |editor, cx| {
+        assert_eq!(editor.buffer.text(), "写原句[^other]\n\n[^audit]: 参考\n\n[^other]: 备用\n");
+        assert_eq!(editor.footnote_registry.ordinal("audit"), None);
+        assert_eq!(editor.footnote_registry.ordinal("other"), Some(1));
+        assert_eq!(paragraph.read(cx).display_text(), "写原句¹");
+    });
+
+    let definition = editor.read_with(view, |editor, _| {
+        editor.footnote_registry.binding("other").unwrap().definition_entity_id
+    });
+    let before = rebuilds(view);
+    editor.read_with(view, |editor, cx| {
+        editor.document.block_entity_at_location(definition, cx).unwrap()
+    }).update(view, |block, cx| {
+        block.record.set_title(InlineTextTree::plain("changed"));
+        block.sync_render_cache();
+        cx.emit(BlockEvent::Changed);
+    });
+    view.run_until_parked();
+    assert!(rebuilds(view) > before, "脚注定义变更应走全量路径");
+    editor.read_with(view, |editor, cx| {
+        assert!(editor.footnote_registry.binding("other").is_none());
+        assert!(editor.footnote_registry.binding("changed").is_some());
+        assert!(editor.buffer.text().contains("[^changed]: 备用"));
+        assert_eq!(paragraph.read(cx).display_text(), "写原句[^other]");
+    });
+}

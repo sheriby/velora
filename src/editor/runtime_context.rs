@@ -83,6 +83,27 @@ impl Editor {
         contains_reference_definition_marker(&source)
     }
 
+    pub(super) fn can_reuse_paragraph_footnotes(&self, entity: &Entity<Block>, cx: &App) -> bool {
+        let block = entity.read(cx);
+        if self.view_mode != ViewMode::Rendered || block.kind() != BlockKind::Paragraph
+            || block.marked_range.is_some()
+            || !self.document.find_block_location(entity.entity_id()).is_some_and(|location| location.parent.is_none())
+        {
+            return false;
+        }
+        let Some(span) = self.document.source_span_of(entity.entity_id())
+            .filter(|span| self.buffer.span_is_trustworthy(span)) else { return false };
+        let Some(known) = self.footnote_registry.occurrences_for_block(block.record.id) else { return false };
+        let source = self.buffer.slice(span);
+        // 定义可跨行，改动含换行、定义起始或源码容器的段落仍走整篇解析。
+        if source.contains([ '\n', '\r' ]) || source.contains("]:")
+            || !source.chars().next().is_some_and(char::is_alphabetic) {
+            return false;
+        }
+        block.record.title.fragments.iter().filter_map(|fragment| fragment.footnote.as_ref())
+            .map(|footnote| &footnote.id).eq(known.iter().map(|occurrence| &occurrence.id))
+    }
+
     pub(super) fn changed_block_needs_runtime_context_refresh(
         &self,
         block: &Entity<Block>,
