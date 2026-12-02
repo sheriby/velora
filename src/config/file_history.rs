@@ -77,7 +77,14 @@ fn lock_history() -> std::io::Result<(std::sync::MutexGuard<'static, ()>, std::f
 
 pub(crate) fn read_snapshot_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     let _guard = lock_history()?;
-    read_snapshot_with_depth(path, 0).map(|(bytes, _)| bytes)
+    // 剪枝会在同一序号写出完整快照后移除增量。锁内选用现有表示，避免读取途中转换。
+    let full = path.with_extension("md");
+    let current = if path.extension().is_some_and(|extension| extension == "delta") && full.try_exists()? {
+        full.as_path()
+    } else {
+        path
+    };
+    read_snapshot_with_depth(current, 0).map(|(bytes, _)| bytes)
 }
 
 fn read_limited(path: &Path) -> std::io::Result<Vec<u8>> {
@@ -224,7 +231,10 @@ fn load_and_prune(
         };
         let metadata = match std::fs::read(path.with_extension("json")) {
             Ok(bytes) => {
-                serde_json::from_slice::<Metadata>(&bytes).map_err(std::io::Error::other)?
+                serde_json::from_slice::<Metadata>(&bytes).unwrap_or_else(|error| {
+                    eprintln!("历史元数据无法解析（{}）：{error}", path.display());
+                    Metadata { timestamp_nanos: stamp, source: HistorySource::Legacy }
+                })
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Metadata {
                 timestamp_nanos: stamp,
