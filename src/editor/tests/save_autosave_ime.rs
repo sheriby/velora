@@ -1762,3 +1762,22 @@ fn audit_background_close_cannot_close_a_reopened_path(cx: &mut TestAppContext) 
         assert_eq!(editor.buffer.text(), "相同文本");
     });
 }
+
+#[test]
+fn audit_staged_save_detects_byte_only_changes_to_disk() {
+    use crate::editor::persistence::{StagedDocumentWrite, file_content_version, is_external_change};
+    let root = std::env::temp_dir().join(format!("velora-byte-conflict-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let path = root.join("document.txt");
+    let original = b"alpha\n";
+    fs::write(&path, original).unwrap();
+    let staged = StagedDocumentWrite::prepare_with_baseline(&path, b"draft\n", Some(original)).unwrap();
+    let external = b"\xef\xbb\xbfalpha\r\n";
+    fs::write(&path, external).unwrap();
+    let result = staged.commit_checked(&path, file_content_version("alpha\n"));
+    let disk = fs::read(&path).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(disk, external, "相同正文的外部 BOM 和 CRLF 必须保留");
+    assert!(result.is_err_and(|error| is_external_change(&error)));
+}

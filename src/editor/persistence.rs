@@ -71,6 +71,7 @@ pub(super) fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> 
 pub(super) struct StagedDocumentWrite {
     target: PathBuf,
     temporary: PathBuf,
+    baseline_digest: Option<sha2::digest::Output<sha2::Sha256>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -112,7 +113,12 @@ impl StagedDocumentWrite {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
-        let staged = Self { temporary: autosave_temp_path(&target), target };
+        use sha2::Digest;
+        let staged = Self {
+            temporary: autosave_temp_path(&target),
+            target,
+            baseline_digest: baseline.map(sha2::Sha256::digest),
+        };
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -159,7 +165,11 @@ impl StagedDocumentWrite {
                 path: path.to_path_buf(), reason: Some("文件目标已变化".into()),
             }.into());
         }
-        verify_file_version(path, expected_version)?;
+        let raw = verify_file_version(path, expected_version)?;
+        use sha2::Digest;
+        if self.baseline_digest.is_some_and(|expected| expected != sha2::Sha256::digest(&raw)) {
+            return Err(ExternalChange { path: path.to_owned(), reason: None }.into());
+        }
         Ok(self.commit()?)
     }
 }
@@ -686,7 +696,7 @@ impl Editor {
                             Some(bytes) => bytes.to_vec(),
                             None => encoded_with_disk_shape(&document.markdown, &disk_raw),
                         };
-                        let staged = StagedDocumentWrite::prepare(&document.path, &payload).with_context(|| {
+                        let staged = StagedDocumentWrite::prepare_with_baseline(&document.path, &payload, Some(&disk_raw)).with_context(|| {
                             format!("failed to stage '{}'", document.path.display())
                         })?;
                         verify_file_version(&document.path, document.file_version)?;
