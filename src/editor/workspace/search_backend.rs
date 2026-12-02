@@ -169,6 +169,7 @@ const SEARCH_CACHE_MAX_BYTES: usize = 128 * 1024 * 1024;
 const SEARCH_CACHE_MAX_FILE_BYTES: u64 = 20_000_000;
 
 pub(crate) struct SearchContentCacheEntry {
+    sequence: u128,
     mtime: std::time::SystemTime,
     /// 文件长度：mtime 粒度可能粗到秒，同秒内的改写只能靠长度变
     /// 化发现（两个都同就认了，属于极端情况）。
@@ -176,20 +177,13 @@ pub(crate) struct SearchContentCacheEntry {
     contents: std::sync::Arc<str>,
 }
 
-/// 工作区内容缓存：条目按路径查，驱逐按插入序，总字节数即时记账。
-///
-/// 改前的写法是每次插入都把整表求和一遍、超限再线性找最久未用的条目——2000
-/// 文件 / 约 140 MB 语料顶穿 128 MB 预算后，每插一条都要走一遍全表，热跑比冷跑
-/// 慢 45%（缺陷 #8）。这里把这两处都换成 O(1)。
-///
-/// 驱逐顺序与改前实际一致：命中路径从不更新 `last_used`，所以那套「LRU」本来就
-/// 等价于插入序，`order` 队列只是把这件事写明并省去全表扫描。
+/// 命中不移动条目，同一路径再次写入时获得新的驱逐顺序。
 pub(crate) struct SearchContentCache {
     entries: HashMap<PathBuf, SearchContentCacheEntry>,
-    /// 插入序队列，元素是 (路径, 那次插入记账的字节数)。同一路径被覆盖插入时，
-    /// 旧队列项弹出时对不上当前条目的字节数，跳过即可——`total_bytes` 始终等于
-    /// 表内条目字节之和，不会漂。
-    order: std::collections::VecDeque<(PathBuf, usize)>,
+    order: std::collections::BTreeMap<u128, PathBuf>,
+    sequence: u128,
+    #[cfg(test)]
+    eviction_candidates: usize,
     total_bytes: usize,
     max_bytes: usize,
 }
@@ -198,7 +192,10 @@ impl SearchContentCache {
     fn new(max_bytes: usize) -> Self {
         Self {
             entries: HashMap::new(),
-            order: std::collections::VecDeque::new(),
+            order: std::collections::BTreeMap::new(),
+            sequence: 0,
+            #[cfg(test)]
+            eviction_candidates: 0,
             total_bytes: 0,
             max_bytes,
         }
@@ -211,26 +208,29 @@ impl SearchContentCache {
     /// 收下这个条目；超单条预算就拒收，否则按插入序逐出最早的条目直到放得下。
     fn insert(&mut self, path: &Path, mtime: std::time::SystemTime, len: u64, contents: std::sync::Arc<str>) {
         let bytes = contents.len();
+        if let Some(previous) = self.entries.remove(path) {
+            self.order.remove(&previous.sequence);
+            self.total_bytes -= previous.contents.len();
+        }
         if bytes > self.max_bytes {
             return;
         }
-        while self.total_bytes + bytes > self.max_bytes {
-            let Some((key, accounted)) = self.order.pop_front() else {
-                return;
-            };
-            if self.entries.get(&key).map(|entry| entry.contents.len()) == Some(accounted) {
-                self.entries.remove(&key);
-                self.total_bytes -= accounted;
+        // 空文件也占用路径与索引，单靠正文字节预算无法限制这部分。
+        const MAX_ENTRIES: usize = 4096;
+        while self.total_bytes > self.max_bytes - bytes || self.entries.len() >= MAX_ENTRIES {
+            let Some((_, oldest)) = self.order.pop_first() else { break };
+            #[cfg(test)]
+            { self.eviction_candidates += 1; }
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes -= removed.contents.len();
             }
         }
-        if let Some(previous) = self.entries.insert(
-            path.to_path_buf(),
-            SearchContentCacheEntry { mtime, len, contents },
-        ) {
-            self.total_bytes -= previous.contents.len();
-        }
+        self.sequence += 1;
+        self.entries.insert(path.to_owned(), SearchContentCacheEntry {
+            mtime, len, contents, sequence: self.sequence,
+        });
+        self.order.insert(self.sequence, path.to_owned());
         self.total_bytes += bytes;
-        self.order.push_back((path.to_path_buf(), bytes));
     }
 }
 
@@ -614,10 +614,9 @@ mod tests {
     // 不写 `use super::*`：父模块 glob 了 `gpui::*`，其中的 `test` 属性宏会把内建
     // 的 `#[test]` 顶掉（展开成 gpui 的测试脚手架，直接撞编译递归上限）。
     use super::SearchContentCache;
-    use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::time::{Duration, Instant, SystemTime};
+    use std::time::SystemTime;
 
     fn contents(bytes: usize) -> Arc<str> {
         Arc::from("x".repeat(bytes))
@@ -681,68 +680,28 @@ mod tests {
         assert_eq!(cache.total_bytes, 0);
     }
 
-    /// 缺陷 #8 的账单：旧写法每插一条都要把整表求和一遍、超限再线性找最久未用，
-    /// 条目数一多开销按平方长；新写法只从队头弹，按线性长。这里在同一进程里
-    /// 把旧写法照抄一遍做 A/B，钉住这条不再退步。
+    #[test]
+    fn audit_search_cache_bounds_versions_and_empty_files() {
+        let mut cache = SearchContentCache::new(1024);
+        for _ in 0..10_000 {
+            cache.insert(&path_at(0), SystemTime::now(), 1, contents(1));
+        }
+        assert_eq!(cache.order.len(), 1);
+        for index in 1..20_000 {
+            cache.insert(&path_at(index), SystemTime::now(), 0, contents(0));
+        }
+        assert!(cache.entries.len() < 20_000);
+        assert_eq!(cache.order.len(), cache.entries.len());
+    }
+
     #[test]
     fn eviction_does_not_walk_the_whole_table_on_every_insert() {
-        const ENTRIES: usize = 1_200;
-        const ENTRY_BYTES: usize = 100;
-        const BUDGET: usize = ENTRY_BYTES * 300;
-
-        let mut best = Duration::MAX;
-        for _ in 0..3 {
-            let started = Instant::now();
-            let mut cache = SearchContentCache::new(BUDGET);
-            for index in 0..ENTRIES {
-                cache.insert(&path_at(index), SystemTime::now(), 1, contents(ENTRY_BYTES));
-            }
-            let elapsed = started.elapsed();
-            best = best.min(elapsed);
+        let mut cache = SearchContentCache::new(30_000);
+        for index in 0..1200 {
+            cache.insert(&path_at(index), SystemTime::now(), 100, contents(100));
         }
-        let new = best;
-
-        struct OldEntry {
-            contents: Arc<str>,
-            last_used: Instant,
-        }
-        let started = Instant::now();
-        let mut old: HashMap<PathBuf, OldEntry> = HashMap::new();
-        for index in 0..ENTRIES {
-            let contents = contents(ENTRY_BYTES);
-            let inserted = contents.len();
-            while old.len() * 4 > BUDGET
-                || old.values()
-                    .map(|entry| entry.contents.len())
-                    .sum::<usize>()
-                    > BUDGET - inserted
-            {
-                let oldest = old
-                    .iter()
-                    .min_by_key(|(_, entry)| entry.last_used)
-                    .map(|(key, _)| key.clone());
-                match oldest {
-                    Some(key) => {
-                        old.remove(&key);
-                    }
-                    None => break,
-                }
-            }
-            old.insert(
-                path_at(index),
-                OldEntry {
-                    contents,
-                    last_used: Instant::now(),
-                },
-            );
-        }
-        let old = started.elapsed();
-
-        eprintln!("[measure] 驱逐 1200 次：旧写法 {old:?}，新写法 {new:?}");
-        assert!(
-            new * 4 <= old,
-            "新写法 {new:?} 应当远快于旧写法 {old:?}——每插一条不再全表扫描才算修住了缺陷 #8"
-        );
+        assert_eq!(cache.entries.len(), 300);
+        assert_eq!(cache.eviction_candidates, 900);
     }
 }
 
