@@ -1213,7 +1213,7 @@ async fn audit_persist_history_corruption_does_not_block_document_save(
     let now = SystemTime::now();
     record_snapshot_at(
         &path,
-        "盘上初稿\n".as_bytes(),
+        "较早的历史\n".as_bytes(),
         HistorySource::Manual,
         policy,
         now,
@@ -1228,6 +1228,10 @@ async fn audit_persist_history_corruption_does_not_block_document_save(
         crate::editor::persistence::write_atomic(&path, "用户要求保存的正文\n".as_bytes());
     let on_disk = fs::read_to_string(&path).unwrap();
     eprintln!("历史元数据故障时写盘：{attempt:?}，正文：{on_disk:?}");
+    let retained: Vec<_> = list_versions(&path, policy, SystemTime::now()).unwrap().iter()
+        .map(|version| crate::config::file_history::read_snapshot_bytes(&version.path).unwrap()).collect();
+    assert!(retained.iter().any(|bytes| bytes == "盘上初稿\n".as_bytes()));
+    assert!(retained.iter().any(|bytes| bytes == "较早的历史\n".as_bytes()));
     fs::remove_dir_all(root).unwrap();
     assert_eq!(on_disk, "用户要求保存的正文\n");
 }

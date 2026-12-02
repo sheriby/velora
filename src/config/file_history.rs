@@ -454,7 +454,9 @@ pub(crate) fn capture_baseline_with(file: &Path, baseline: Option<&[u8]>) -> std
     let policy = super::read_app_preferences()
         .map(|preferences| preferences.file_history)
         .unwrap_or_default();
-    if !list_versions(file, policy, SystemTime::now())?.is_empty() {
+    if list_versions(file, policy, SystemTime::now())?.first()
+        .is_some_and(|version| version.source != HistorySource::Legacy)
+    {
         return Ok(());
     }
     if let Some(bytes) = baseline {
