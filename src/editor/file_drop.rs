@@ -648,12 +648,12 @@ impl Editor {
         // 列宽重新对齐。
         let markdown = self.document_bytes_for_save();
         let saved_text = self.document_text_for_save();
+        let identity = self.document_save_identity();
         let (default_dir, suggested_name) = self.save_dialog_defaults();
         let prompt = cx.prompt_for_new_path(&default_dir, suggested_name.as_deref());
         let weak_editor = cx.entity().downgrade();
         let weak_editor_for_cancel = weak_editor.clone();
         let weak_editor_for_error = weak_editor.clone();
-        let weak_editor_for_write_error = weak_editor.clone();
         let window_handle = window.window_handle();
 
         cx.spawn(async move |_this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -683,29 +683,17 @@ impl Editor {
                 save_path.set_extension("md");
             }
 
-            if let Err(err) = super::persistence::write_atomic(&save_path, &markdown) {
-                let _ = weak_editor_for_write_error.update(cx, |this, cx| {
-                    this.abort_pending_drop_replace_after_save(cx);
-                });
-                let detail = err.to_string();
-                let _ = weak_editor_for_write_error.update(cx, move |this, cx| {
-                    let title = cx.global::<I18nManager>().strings().save_failed_title.clone();
-                    this.show_message_modal(title, detail.clone(), cx);
-                });
-                let _ = window_handle;
-                return;
-            }
-
-            let saved_path = save_path.clone();
             let replace_result = weak_editor.update(cx, move |this, cx| {
-                if !this.apply_successful_save(saved_path, saved_text, markdown, cx) {
+                if let Err(error) = this.complete_save_request(save_path, identity, saved_text, markdown, cx) {
                     this.abort_pending_drop_replace_after_save(cx);
-                    anyhow::bail!("文件已保存，但文件历史写入失败");
+                    let title = cx.global::<I18nManager>().strings().save_failed_title.clone();
+                    this.show_message_modal(title, error.to_string(), cx);
+                    return Ok(false);
                 }
                 this.pending_drop_replace_path = Some(drop_path);
-                this.replace_after_successful_save_async(cx)
+                this.replace_after_successful_save_async(cx).map(|()| true)
             });
-            let replaced_ok = matches!(replace_result, Ok(Ok(())));
+            let replaced_ok = matches!(replace_result, Ok(Ok(true)));
             let failure_detail = match &replace_result {
                 Ok(Err(err)) => Some(err.to_string()),
                 _ => None,

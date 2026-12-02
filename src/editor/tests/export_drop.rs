@@ -616,3 +616,28 @@ async fn dirty_drop_saves_existing_document_before_replace(cx: &mut TestAppConte
     });
 }
 
+
+#[gpui::test]
+fn audit_drop_save_keeps_typing_during_the_path_prompt(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let dropped = temp_markdown_path("drop-after-input");
+    let target = temp_markdown_path("drop-save-target");
+    fs::write(&dropped, "打开目标").unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "初稿".into(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.mark_dirty(cx);
+        editor.request_dropped_markdown_replace(dropped.clone(), window, cx);
+        editor.save_and_replace_pending_drop(window, cx);
+    });
+    view.run_until_parked();
+    assert!(view.cx.did_prompt_for_new_path());
+    editor.update(view, |editor, cx| {
+        let block = editor.document.first_root().unwrap().clone();
+        block.update(cx, |block, cx| block.replace_text_in_visible_range(0..0, "新", None, false, cx));
+    });
+    view.cx.simulate_new_path_selection(|_| Some(target.clone()));
+    view.run_until_parked();
+    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), "新初稿");
+    assert!(!target.exists());
+    fs::remove_file(dropped).unwrap();
+}
