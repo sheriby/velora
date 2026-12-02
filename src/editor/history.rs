@@ -809,12 +809,7 @@ impl Editor {
             {
                 return false;
             }
-            match regions.last_mut() {
-                Some((_, open_end)) if first <= *open_end + 1 => {
-                    *open_end = (*open_end).max(last);
-                }
-                _ => regions.push((first, last)),
-            }
+            regions.push((first, last));
             // 先记下这一段里所有根的旧区间：平移只处理「整体落在改动之后」的根，
             // 与改动相交的根（包括界限恰好落在改动区间里的）要按映射逐端修正。
             let affected_spans: Vec<(EntityId, std::ops::Range<usize>)> = (first..=last)
@@ -845,6 +840,17 @@ impl Editor {
                 self.document.set_source_span(id, start..end);
             }
         }
+
+        // span 要按编辑时间推进，根区间则要按文档顺序合并，才能同时覆盖逆序重做。
+        regions.sort_unstable();
+        regions.dedup_by(|next, previous| {
+            if next.0 <= previous.1.saturating_add(1) {
+                previous.1 = previous.1.max(next.1);
+                true
+            } else {
+                false
+            }
+        });
 
         if self.view_mode == ViewMode::Source {
             // 源码投影块是缓冲区的定长切片，不重解析：把区间内的块按新内容
