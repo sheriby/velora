@@ -239,10 +239,8 @@ mod tests {
     fn render_png_from_browser_html_uses_chromium_screenshot_pipeline() {
         let html =
             render_html_with_base_dir("# Title\n\nBody", &Theme::default_theme(), "Doc", None);
-        match render_png_from_html(&html) {
-            Ok(png) => assert!(is_png(&png)),
-            Err(err) => assert_actionable_chromium_error(&err.to_string()),
-        }
+        let png = render_png_from_html(&html).expect("Chromium 必须生成 PNG");
+        assert!(is_png(&png));
     }
 
     /// roadmap F5 验收：长图覆盖首屏之外的全部内容，且高度随文档增长。
@@ -251,14 +249,8 @@ mod tests {
     fn long_image_height_covers_content_beyond_the_viewport() {
         let short = long_document(200);
         let tall = long_document(400);
-        let (short_png, tall_png) = match (
-            render_png(&short, &Theme::default_theme(), "short", None),
-            render_png(&tall, &Theme::default_theme(), "tall", None),
-        ) {
-            (Ok(short_png), Ok(tall_png)) => (short_png, tall_png),
-            // Chrome 缺失时走可行动错误路径，由上面两个用例覆盖。
-            _ => return,
-        };
+        let short_png = render_png(&short, &Theme::default_theme(), "short", None).expect("短文导出成功");
+        let tall_png = render_png(&tall, &Theme::default_theme(), "tall", None).expect("长文导出成功");
 
         let (width, short_height) = png_size(&short_png);
         let (_, tall_height) = png_size(&tall_png);

@@ -64,6 +64,17 @@ jobs:
         # 性能，生成与跑完都只看结果，不看耗时。
         run: node scripts/generate-fixtures.mjs fixtures/perf
 
+      - name: Select Chromium for export tests
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            browser="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          else
+            browser="$(cygpath -u "$PROGRAMFILES")/Google/Chrome/Application/chrome.exe"
+          fi
+          test -f "$browser"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then browser="$(cygpath -w "$browser")"; fi
+          echo "CHROME=$browser" >> "$GITHUB_ENV"
+
       - name: Test (Slow Cases)
         # 慢用例（>1s，断言全部是确定性的）本地默认 #[ignore]，CI 跑：CI 机器
         # 不看护速度，但看护正确性。这里必须继续排除墙钟族——CI 机器慢、并发

@@ -183,17 +183,7 @@ mod tests {
     fn render_pdf_from_print_html_uses_chromium_print_pipeline() {
         // roadmap F4：打印路径复用的 HTML→PDF 入口，Chrome 缺失时报同样的可行动错误。
         let html = prepare_print_html(&render_html("# Title\n\nBody", &Theme::default_theme(), "Doc"));
-        match render_pdf_from_html(&html) {
-            Ok(pdf) => assert!(pdf.starts_with(b"%PDF")),
-            Err(err) => {
-                let message = err.to_string();
-                assert!(
-                    message.contains("Chromium")
-                        || message.contains("Chrome")
-                        || message.contains("CHROME"),
-                    "unexpected print PDF error: {message}"
-                );
-            }
-        }
+        let pdf = render_pdf_from_html(&html).expect("Chromium 必须生成 PDF");
+        assert!(pdf.starts_with(b"%PDF"));
     }
 }
