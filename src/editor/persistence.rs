@@ -63,6 +63,7 @@ fn autosave_temp_path(path: &Path) -> PathBuf {
 ///
 /// 收 `&[u8]` 而不是 `&str`：保存的内容可能就是打开时读到的原始字节（未编辑的
 /// 文档），那不必是合法 UTF-8。
+#[cfg(test)]
 pub(super) fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     StagedDocumentWrite::prepare(path, contents)?.commit()
 }
@@ -84,6 +85,11 @@ pub(super) struct DocumentSaveIdentity {
 /// 同一文件在保存侧与标签侧是两个不相等的键。
 fn canonical_write_target(path: &Path) -> PathBuf {
     crate::file_url::canonical_path(path)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static EXTERNAL_WRITE_AFTER_STAGE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 impl StagedDocumentWrite {
@@ -121,6 +127,14 @@ impl StagedDocumentWrite {
         file.write_all(contents)?;
         file.sync_all()?;
         drop(file);
+        #[cfg(test)]
+        EXTERNAL_WRITE_AFTER_STAGE.with_borrow_mut(|target| -> std::io::Result<()> {
+            if target.as_deref() == Some(path) {
+                target.take();
+                std::fs::write(path, "外部新版")?;
+            }
+            Ok(())
+        })?;
         Ok(staged)
     }
 
@@ -213,9 +227,12 @@ pub(super) fn verify_file_version(path: &Path, expected_version: u64) -> anyhow:
 }
 
 /// 后台标签没有未编辑的原始字节，写入前用同一次版本校验读取的文件形状编码。
-pub(super) fn tab_write_bytes(path: &Path, text: &str, expected_version: u64) -> anyhow::Result<Vec<u8>> {
+pub(super) fn write_versioned_tab(path: &Path, text: &str, expected_version: u64) -> anyhow::Result<Vec<u8>> {
     let raw = verify_file_version(path, expected_version)?;
-    Ok(encoded_with_disk_shape(text, &raw))
+    let bytes = encoded_with_disk_shape(text, &raw);
+    let staged = StagedDocumentWrite::prepare_with_baseline(path, &bytes, Some(&raw))?;
+    staged.commit_checked(path, expected_version)?;
+    Ok(bytes)
 }
 
 /// 按磁盘上那份文件的形状把文本重新编码；认不出形状就照原文本字节走。
@@ -234,7 +251,7 @@ pub(super) fn encoded_with_disk_shape(text: &str, disk_raw: &[u8]) -> Vec<u8> {
 ///
 /// 活动文档用缓冲区的（`bytes` 有值：未编辑就是打开时那份原字节，编辑过就按形状
 /// 重编码）。后台标签只能用切换时存下的文本，按盘上的形状重新编码（见
-/// [`tab_write_bytes`]）。
+/// [`write_versioned_tab`]）。
 fn autosave_payload(document: &PendingAutosaveDocument, disk_raw: &[u8]) -> Vec<u8> {
     match document.bytes.as_deref() {
         Some(bytes) => bytes.to_vec(),
@@ -1099,9 +1116,20 @@ impl Editor {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(identity == self.document_save_identity(),
             "文档在保存面板期间已改变，请重新保存当前内容");
-        self.ensure_save_as_target_is_free(&path)?;
-        self.ensure_other_groups_save_as_target_is_free(&path, cx)?;
-        write_atomic(&path, &saved_bytes)?;
+        let local = self.ensure_save_as_target_is_free(&path)?;
+        let other_group = self.ensure_other_groups_save_as_target_is_free(&path, cx)?;
+        let same_document = self.file_path.as_ref()
+            .is_some_and(|current| canonical_write_target(current) == canonical_write_target(&path));
+        let current = same_document.then(|| self.file_version.or_else(|| {
+            self.pending_file_version_text.as_deref().map(file_content_version_normalized)
+        })).flatten();
+        if let Some(expected) = current.or(local).or(other_group) {
+            let baseline = verify_file_version(&path, expected)?;
+            StagedDocumentWrite::prepare_with_baseline(&path, &saved_bytes, Some(&baseline))?
+                .commit_checked(&path, expected)?;
+        } else {
+            StagedDocumentWrite::prepare(&path, &saved_bytes)?.commit()?;
+        }
         anyhow::ensure!(self.apply_successful_save(path, saved_text, saved_bytes, cx), "文件已保存，但文件历史写入失败");
         Ok(())
     }

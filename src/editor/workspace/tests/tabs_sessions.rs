@@ -2242,3 +2242,19 @@ async fn quick_open_native_rows_keep_fuzzy_order_and_preview_opening(cx: &mut Te
         assert!(editor.workspace.open_documents.first().unwrap().preview);
     });
 }
+
+#[gpui::test]
+fn audit_save_as_same_file_detects_external_write_after_staging(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "same-file-changed-after-stage");
+    let path = root.join("稿件.md");
+    fs::write(&path, "初稿").unwrap();
+    let document = crate::editor::encoding::load_document(&path).unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_loaded_document(cx, document, Some(path.clone())));
+    editor.update(view, |editor, cx| {
+        crate::editor::persistence::EXTERNAL_WRITE_AFTER_STAGE.set(Some(path.clone()));
+        let result = editor.complete_save_request(path.clone(), editor.document_save_identity(), "初稿".into(), "初稿".as_bytes().to_vec(), cx);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "外部新版");
+        assert!(result.is_err());
+    });
+}

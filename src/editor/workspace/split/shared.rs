@@ -182,9 +182,9 @@ impl Editor {
         &self,
         path: &Path,
         cx: &Context<Self>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<u64>> {
         let Some(parent) = &self.split_parent else {
-            return Ok(());
+            return Ok(None);
         };
         let current = cx.entity_id();
         let target = crate::file_url::canonical_path(path);
@@ -196,6 +196,7 @@ impl Editor {
                 .flat_map(|group| group.read(cx).workspace.open_documents.clone())
                 .collect::<Vec<_>>()
         })?;
+        let mut expected = None;
         for tab in other_tabs.iter().filter(|tab| {
             tab.recovery_id != self.recovery_id
                 && crate::file_url::canonical_path(&tab.path) == target
@@ -206,8 +207,9 @@ impl Editor {
                 path.display()
             );
             crate::editor::persistence::verify_file_version(&tab.path, tab.file_version)?;
+            expected = Some(tab.file_version);
         }
-        Ok(())
+        Ok(expected)
     }
 
     pub(in crate::editor) fn has_dirty_split_documents(&self, cx: &App) -> bool {

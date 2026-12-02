@@ -1187,13 +1187,13 @@ impl Editor {
     /// 我们的字节直接盖上去等于把那一页的未保存内容静默丢掉，随后
     /// `sync_workspace_after_document_path_change` 还会把它的脏状态抹成干净。干净的那
     /// 一页也不能绕开版本闸门——按它记的盘上版本核一次再写。
-    pub(crate) fn ensure_save_as_target_is_free(&self, path: &Path) -> anyhow::Result<()> {
+    pub(crate) fn ensure_save_as_target_is_free(&self, path: &Path) -> anyhow::Result<Option<u64>> {
         let target = crate::file_url::canonical_path(path);
         let Some(other) = self.workspace.open_documents.iter().find(|tab| {
             tab.recovery_id != self.recovery_id
                 && crate::file_url::canonical_path(&tab.path) == target
         }) else {
-            return Ok(());
+            return Ok(None);
         };
         if other.dirty {
             anyhow::bail!(
@@ -1202,7 +1202,7 @@ impl Editor {
             );
         }
         crate::editor::persistence::verify_file_version(&other.path, other.file_version)?;
-        Ok(())
+        Ok(Some(other.file_version))
     }
 
     /// 缓存标签的批量保存：读盘校验、按盘上形状编码与临时文件暂存都在后台，

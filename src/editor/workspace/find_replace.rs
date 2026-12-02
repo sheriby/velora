@@ -763,15 +763,11 @@ impl Editor {
             if updated == source {
                 continue;
             }
-            let bytes = match crate::editor::persistence::tab_write_bytes(&path, &updated, expected_version) {
-                Ok(bytes) => bytes,
-                Err(error) => {
+            match crate::editor::persistence::write_versioned_tab(&path, &updated, expected_version) {
+                Err(error) if crate::editor::persistence::is_external_change(&error) => {
                     self.report_external_change_conflict(path.clone(), error.to_string(), cx);
-                    continue;
                 }
-            };
-            match crate::editor::persistence::write_atomic(&path, &bytes) {
-                Ok(()) => {
+                Ok(bytes) => {
                     self.record_saved_history(&path, &bytes, crate::config::file_history::HistorySource::Manual, cx);
                     changed_paths.push(path.clone());
                     total += count_matches_in_source(&source, &matcher);
@@ -842,18 +838,12 @@ impl Editor {
             return WorkspaceReplaceOutcome::Skipped;
         }
         let expected_version = crate::editor::persistence::file_content_version(&source);
-        let bytes = match crate::editor::persistence::tab_write_bytes(path, &updated, expected_version)
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                return WorkspaceReplaceOutcome::Conflict {
-                    path: path.to_path_buf(),
-                    detail: error.to_string(),
-                };
-            }
-        };
-        match crate::editor::persistence::write_atomic(path, &bytes) {
-            Ok(()) => WorkspaceReplaceOutcome::Written {
+        match crate::editor::persistence::write_versioned_tab(path, &updated, expected_version) {
+            Err(error) if crate::editor::persistence::is_external_change(&error) => WorkspaceReplaceOutcome::Conflict {
+                path: path.to_path_buf(),
+                detail: error.to_string(),
+            },
+            Ok(bytes) => WorkspaceReplaceOutcome::Written {
                 path: path.to_path_buf(),
                 bytes,
                 replaced: count_matches_in_source(&source, matcher),
@@ -923,4 +913,25 @@ enum WorkspaceReplaceOutcome {
     Failed {
         detail: String,
     },
+}
+
+
+#[cfg(test)]
+mod staged_replace_tests {
+    use super::{Editor, SearchMatcher, SearchOptions, WorkspaceReplaceOutcome};
+
+    #[test]
+    fn audit_disk_replace_detects_external_write_after_staging() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        let _config = crate::config::override_test_config_root(root.join("config"));
+        let path = root.join("文章.md");
+        std::fs::write(&path, "我的正文").unwrap();
+        crate::editor::persistence::EXTERNAL_WRITE_AFTER_STAGE.set(Some(path.clone()));
+        let matcher = SearchMatcher::new("正文", SearchOptions::default());
+        let outcome = Editor::replace_workspace_file_on_disk(&path, &matcher, "新稿");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "外部新版");
+        assert!(matches!(outcome, WorkspaceReplaceOutcome::Conflict { .. }));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -459,18 +459,12 @@ impl Editor {
             if !tab.dirty {
                 continue;
             }
-            let bytes = match crate::editor::persistence::tab_write_bytes(&tab.path, &tab.markdown, tab.file_version) {
-                Ok(bytes) => bytes,
-                Err(error) => {
+            match crate::editor::persistence::write_versioned_tab(&tab.path, &tab.markdown, tab.file_version) {
+                Err(error) if crate::editor::persistence::is_external_change(&error) => {
                     self.report_external_change_conflict(tab.path.clone(), error.to_string(), cx);
                     return false;
                 }
-            };
-            match crate::editor::persistence::write_atomic(
-                &tab.path,
-                &bytes,
-            ) {
-                Ok(()) => {
+                Ok(bytes) => {
                     let version = crate::editor::persistence::file_content_version(&tab.markdown);
                     self.mark_workspace_document_saved(&tab.path, version, &tab.markdown);
                     if !self.record_saved_history(&tab.path, &bytes, crate::config::file_history::HistorySource::Exit, cx) { return false; }
