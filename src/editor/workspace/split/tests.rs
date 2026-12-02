@@ -2310,3 +2310,20 @@ fn split_shell_keeps_the_configured_interface_font_geometry(cx: &mut TestAppCont
         .unwrap();
     cx.on_quit(move || std::fs::remove_dir_all(root).unwrap());
 }
+
+#[gpui::test]
+fn audit_split_observers_follow_live_groups(cx: &mut TestAppContext) {
+    fixture(cx, |editor, view, _| {
+        for _ in 0..3 {
+            editor.update_in(view, |editor, window, cx| {
+                editor.split_active_document(SplitDirection::Right, window, cx);
+                let groups = editor.split_groups();
+                assert_eq!(groups.len(), 2);
+                groups.last().unwrap().update(cx, |group, _| group.workspace.open_documents.clear());
+                editor.remove_empty_split_groups(cx);
+                assert_eq!(editor.split_groups().len(), 1);
+                assert_eq!(editor.split_workspace.as_ref().unwrap().subscriptions.len(), 1);
+            });
+        }
+    });
+}

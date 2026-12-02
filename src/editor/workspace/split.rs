@@ -270,7 +270,7 @@ impl SharedDocument {
 pub(crate) struct SplitWorkspace {
     layout: GroupNode,
     active: EntityId,
-    subscriptions: Vec<Subscription>,
+    subscriptions: HashMap<EntityId, Subscription>,
     documents: HashMap<PathBuf, SharedDocument>,
 }
 
@@ -596,6 +596,7 @@ impl Editor {
             {
                 if let Some(workspace) = self.split_workspace.as_mut() {
                     if let Some(layout) = workspace.layout.without(group.entity_id()) {
+                        workspace.subscriptions.remove(&group.entity_id());
                         workspace.layout = layout;
                     }
                 }
@@ -930,7 +931,7 @@ impl Editor {
             cx.notify();
         });
         if let Some(workspace) = self.split_workspace.as_mut() {
-            workspace.subscriptions.push(subscription);
+            workspace.subscriptions.insert(group.entity_id(), subscription);
         }
     }
 
@@ -968,7 +969,7 @@ impl Editor {
         self.split_workspace = Some(SplitWorkspace {
             layout: GroupNode::Editor(group.clone()),
             active: group.entity_id(),
-            subscriptions: Vec::new(),
+            subscriptions: HashMap::new(),
             documents,
         });
         self.autosave_task = None;
