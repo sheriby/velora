@@ -1,0 +1,123 @@
+final-gate-build
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.23s
+
+final-gate-test
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s
+test result: ok. 3342 passed; 0 failed; 61 ignored; 0 measured; 0 filtered out; finished in 18.35s
+
+final-gate-slow
+running 35 tests
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 3368 filtered out; finished in 28.37s
+
+final-gate-audit
+running 49 tests
+test result: ok. 45 passed; 0 failed; 4 ignored; 0 measured; 3354 filtered out; finished in 0.91s
+
+debug-author
+running 29 tests
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 3374 filtered out; finished in 1.46s
+
+baseline-release-author
+test editor::tests::author_report::item05_empty_quote_container_does_not_add_a_blank_row ... FAILED
+test editor::tests::author_report::item05_math_preview_keeps_the_quote_guides ... FAILED
+test editor::tests::author_report::item12_all_image_spellings_load_the_actual_local_files ... FAILED
+test result: FAILED. 23 passed; 3 failed; 0 ignored; 0 measured; 3327 filtered out; finished in 1.17s
+
+release-functional-author
+test editor::tests::author_report::item05_empty_quote_container_does_not_add_a_blank_row ... FAILED
+test editor::tests::author_report::item05_math_preview_keeps_the_quote_guides ... FAILED
+test editor::tests::author_report::item12_all_image_spellings_load_the_actual_local_files ... FAILED
+test result: FAILED. 26 passed; 3 failed; 0 ignored; 0 measured; 3374 filtered out; finished in 1.03s
+
+release-functional-audit
+test editor::tests::image_runtime::audit_closed_document_releases_its_body_image_from_the_app_cache ... FAILED
+test result: FAILED. 44 passed; 1 failed; 4 ignored; 0 measured; 3354 filtered out; finished in 0.75s
+
+release-audit-final
+test result: ok. 45 passed; 0 failed; 4 ignored; 0 measured; 3354 filtered out; finished in 0.82s
+
+intel-check
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 32s
+
+block-arm
+     Running unittests src/lib.rs (target/remediation-block-test/aarch64-apple-darwin/debug/deps/block-94f6e98718d7d16f)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+
+block-x64
+     Running unittests src/lib.rs (target/remediation-block-test/x86_64-apple-darwin/debug/deps/block-bd07d50ed4d46fe4)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+
+red
+test components::markdown::code_highlight::tests::audit_plain_text_skips_registry_before_opening_rust ... FAILED
+test editor::encoding::tests::audit_utf16_first_character_survives_edit_and_save ... FAILED
+test editor::tests::ai_assistant::audit_projection_redo_of_two_accepted_hunks_refreshes_both_roots ... FAILED
+test editor::tests::editing_misc::audit_persist_clean_tab_reloads_events_for_a_symlink_target ... FAILED
+test editor::tests::editing_misc::audit_persist_history_corruption_does_not_block_document_save ... FAILED
+test editor::tests::editing_misc::audit_persist_retained_history_keeps_a_stable_reference_after_pruning ... FAILED
+test editor::tests::save_autosave_ime::audit_persist_cached_tab_close_keeps_edits_made_after_confirmation ... FAILED
+test editor::tests::save_autosave_ime::audit_persist_manual_save_does_not_stop_other_tabs_autosave ... FAILED
+test editor::tests::scroll_window::audit_projection_find_during_rendered_import_reaches_the_tail ... FAILED
+test editor::workspace::tests::document_find::audit_replace_cross_block_replace_then_close ... FAILED
+test editor::workspace::tests::document_find::audit_replace_mixed_hit_order_keeps_all_writes ... FAILED
+test editor::workspace::tests::document_find::audit_replace_overlapping_fuzzy_replace_preserves_suffix ... FAILED
+test editor::workspace::tests::document_find::audit_replace_pair_delimiter_is_literal ... FAILED
+test editor::workspace::tests::untitled::audit_recovery_preserves_external_file_and_each_legacy_draft ... FAILED
+test result: FAILED. 1 passed; 14 failed; 0 ignored; 0 measured; 3351 filtered out; finished in 0.81s
+
+restore-shape-red
+test editor::workspace::tests::untitled::audit_recovery_merge_keeps_txt_mode_and_file_bytes ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3401 filtered out; finished in 0.08s
+thread 'editor::workspace::tests::untitled::audit_recovery_merge_keeps_txt_mode_and_file_bytes' (216924072) panicked at src/editor/workspace/tests/untitled.rs:522:13:
+TXT 恢复后必须保留源码模式
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+byte-only-red
+test editor::tests::save_autosave_ime::audit_staged_save_detects_byte_only_changes_to_disk ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3402 filtered out; finished in 0.28s
+thread 'editor::tests::save_autosave_ime::audit_staged_save_detects_byte_only_changes_to_disk' (216925517) panicked at src/editor/tests/save_autosave_ime.rs:1781:5:
+assertion `left == right` failed: 相同正文的外部 BOM 和 CRLF 必须保留
+  left: [100, 114, 97, 102, 116, 10]
+ right: [239, 187, 191, 97, 108, 112, 104, 97, 13, 10]
+
+split-id-red
+test editor::workspace::split::tests::window_save_rejects_a_snapshot_changed_in_another_group ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3398 filtered out; finished in 0.08s
+thread 'editor::workspace::split::tests::window_save_rejects_a_snapshot_changed_in_another_group' (216910080) panicked at src/editor/workspace/split/tests.rs:952:9:
+相同路径和正文的另一个文档不能复用这次保存
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+source-prefix-red
+test editor::tests::loading_chunks::audit_source_append_visits_only_new_roots_after_prefix_edit ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3397 filtered out; finished in 0.06s
+thread 'editor::tests::loading_chunks::audit_source_append_visits_only_new_roots_after_prefix_edit' (216892982) panicked at src/editor/tests/loading_chunks.rs:570:13:
+assertion `left == right` failed: 续建只应给新增根安装区间
+  left: 5
+ right: 4
+
+image-red
+test editor::tests::image_runtime::audit_closed_document_releases_its_body_image_from_the_app_cache ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3398 filtered out; finished in 0.09s
+thread 'editor::tests::image_runtime::audit_closed_document_releases_its_body_image_from_the_app_cache' (216899699) panicked at src/editor/tests/image_runtime.rs:1975:9:
+关闭最后一个使用者后正文图片仍在 App 资产缓存
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+fuzzy-red
+test editor::workspace::search_backend::tests::audit_failed_fuzzy_subsequence_visits_the_suffix_once ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3400 filtered out; finished in 0.29s
+thread 'editor::workspace::search_backend::tests::audit_failed_fuzzy_subsequence_visits_the_suffix_once' (216921241) panicked at src/editor/workspace/search_backend.rs:642:13:
+一次失配重复扫描了同一行
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+受控失败与回溯
+thread 'export::pdf::tests::render_pdf_from_print_html_uses_chromium_print_pipeline' (217053789) panicked at src/export/pdf.rs:186:47:
+  23: velora::export::pdf::render_pdf_from_html
+  24: velora::export::pdf::tests::render_pdf_from_print_html_uses_chromium_print_pipeline
+stack backtrace:
+   4: velora::export::pdf::tests::render_pdf_from_print_html_uses_chromium_print_pipeline
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3402 filtered out; finished in 0.20s

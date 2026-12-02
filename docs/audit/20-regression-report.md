@@ -1,0 +1,91 @@
+# 回归验证
+
+基线 `c4d541a6`，macOS ARM64。执行 `cargo test --bin velora audit_ -- --test-threads=1`。第一轮 15 项中 14 项在目标断言处失败，当前跨段单项替换的对照通过。
+
+| 场景 | 红测观测 | 修复后的断言 |
+| --- | --- | --- |
+| 两份旧草稿 | 自动保存后原文件变成其中一份草稿 | 磁盘仍为原文，两个未绑定恢复窗口各有一份草稿 |
+| 关闭后台标签 | 磁盘仍是确认时的草稿，标签消失 | 新输入已落盘或仍可在标签内取回 |
+| 另页保存 | 后台文件仍为初稿，标签脏且没有快照 | 后台落盘、脏标消失、已完成快照清除 |
+| UTF-16 | 首个正文码元丢失 | 四组 LE／BE 首字符全部按原端序及 CRLF 写回 |
+| 全部替换 | 模糊删除后无后缀、混合次序漏一处、跨段关闭丢字、标点配对 | 五项替换对照通过；详见[逐项说明](18-remediation-report.md) |
+
+## 扩展定向验证
+
+- `cargo test --bin velora audit_ -- --test-threads=1`。第二组修复后 22 项通过。新增 TXT、解码、续建及内存探针后先有 5 项在目标断言处失败，其后同命令 27 项通过、4 项手工基准忽略。
+- TXT 单字触发的排版行数与一屏实际绘制的硬行数，修复前均为 513。修复后前者在 1 至 3 行范围，后者大于零小于 100；这些工作量在 GPUI 测试窗口中验证。
+- 文件写入新增同步注入点。暂存完成后覆写目的文件，旧版两条路径最终字节分别为替换结果和初稿；修复后两条都留下「外部新版」，调用方返回冲突。
+- `python3 -B scripts/audit/macos_recovery.py target/release/velora --output docs/audit/measurements/remediation-recovery.json`。三种真实进程场景的最终磁盘正文都与外部新版一致，恢复快照全部保留。[原始输出](measurements/remediation-recovery.json)
+- 中间生产实现的五项 Release 手工窗口测量全部运行成功。测试平台使用真实 CoreText 和 GPUI CPU 绘制；操作边界与最终对照见[性能报告](19-performance-comparison.md)。
+
+## 修复前失败与修复后行为
+
+| 编号 | 触发及失败 | 修复后经过的入口和断言 |
+| --- | --- | --- |
+| FS-03、FS-11 | 用进程内同步钩子在暂存完成后改写真实文件。只加 BOM 并改用 CRLF 时，磁盘最后读出的是草稿的 UTF-8 LF 字节。 | 工作区替换、同文件另存和暂存提交都进入最后校验。两次写入之间若磁盘变化，则返回冲突，磁盘逐字节等于外部版本。首次校验前只变格式的缺口仍在。 |
+| FS-04、FS-08 | 后台关闭确认或共用计时器取消，分别会移除新草稿或漏掉另一脏页。丢弃后同路径重开、保留相同文字也能重现身份混淆。 | 核对标签身份、每页脏标与落盘字节；批量关闭部分成功时只移除已保存页。分屏提交也校验恢复身份。 |
+| FS-05、FS-06 | 历史元数据损坏阻断普通保存；剪枝后旧路径不能读取仍保留的逻辑版本。 | 坏元数据隔离后普通编辑可存，历史保留刚被替换的磁盘原件；若要恢复旧版且备份不能完成，则中止覆盖。剪枝前后的引用读到相同字节。 |
+| FS-09、FS-10 | 拖入另存面板等待时输入会消失。重启把带 BOM、CRLF 的可信 UTF-16 TXT 草稿当作 Markdown，源码模式断言失败。 | 新输入仍可编辑；恢复 TXT 后再保存，编码、换行和以井号开头的原文均逐字节一致。 |
+| EDIT-02、PERF-02、PERF-08 | 首幅之外的查找不能定位末段，源码续建重扫先前的根；修改已建前缀后旧的行数估计失效。 | 强制排空后命中真正末段并选中字节。自然续建中每批只为新根装区间；在首幅后用窗口发送第一个汉字，核对全文与选区。 |
+| PERF-05、PERF-11、PERF-13 | 输入一个字重排 513 条硬行，滚动每帧遍历 16,384 段找文末焦点，短段普通字触发整篇脚注重建。 | 排版只触及 1 至 3 条硬行；稳定帧访问焦点块为零。更换焦点、移除活动块后结果更新。已有窗口用例 `normal_mode_x_edits_the_focused_table_cell_and_undoes`、`ctrl_enter_exits_focused_table_cell`、`switching_tabs_restores_the_first_frame_without_followup_scrolling` 均通过。脚注引用不变的输入全文重建为零。 |
+| PERF-01、PERF-07 | 搜索打开时连续输入会同步扫描旧修订；长行重复字符从每个失败起点重试。 | 三次输入合并成一次最新修订扫描，退役工作区搜索跳过后续文件；4,097 字符的中间缺字用例只允许单次有界遍历。 |
+| RES-01、RES-02、RES-03 | 最后一个窗口关闭仍可升级图片弱引用，缓存反复覆盖留下旧驱逐序号，移除分屏留下订阅。 | 两个窗口共享解码图，保留一个时仍可用，关闭最后使用者后弱引用失效。另测外部改图后几何、缓存条目及驱逐次数、三轮拆合后的活订阅数。 |
+| REL-02 | 指定无效浏览器后旧长图用例仍可成功返回。 | 指定无效浏览器时长图断言失败；指定真实 Chrome 时 PDF、PNG 和长图高度均通过，产物检查在成功分支执行。 |
+
+全量回归在第一轮暴露了单条替换后的活动高亮丢失和静态主题编辑器 token 过期。对应修复为 `43181a7c`、`6d1be6ee`。完整测试名与各项证据见[逐项修复报告](18-remediation-report.md)。
+
+## 架构与平台验证
+
+- 在补丁前以 `rustc --deny uninhabited-static` 编译 Apple Blocks 源码，错误落在系统静态符号的未居留类型。补丁使用符号地址和显式 C ABI。分别为 `aarch64-apple-darwin`、`x86_64-apple-darwin` 运行独立 crate 测试，各通过 6 项 C 互操作和 2 项文档测试。x86_64 进程通过 Rosetta 运行。
+- `CARGO_TARGET_DIR="$PWD/target/remediation-intel" cargo check --locked --bin velora --target x86_64-apple-darwin -j 2` 通过。ARM64 的正文窗口与 CoreText 另经 Release 探针实际运行。物理 Intel Mac 和 Windows MSVC 尚待原生验证。Parallels 当前将本机登记的 Windows 11 标为 invalid。
+- Apple 链接器的展开表编码上限为 16 MiB。以 `xcrun size -m` 读取同一版测试二进制，未优化展开表 21,459,396 字节，一级优化为 14,612,996 字节。实验从编译到完成用时 5 分 42 秒，包含等待构建锁。`CHROME=/usr/bin/false RUST_BACKTRACE=1` 运行被忽略的 PDF 成功用例，按预期失败，回溯包含导出路径、测试名及断言位置。开发与 Release 构建配置维持原值。
+
+## Release 复跑
+
+先构建生产程序与测试，再以单线程依次运行计时探针。原生运行器独占创建结果文件，复跑时使用新的输出目录。基线位置矩阵只在临时目录向原始提交加入相同的两个测试入口；它会校验 GPUI 子模块的提交。其余基线使用原审计的原始记录。
+
+```sh
+measurements_dir=$(mktemp -d)
+cargo build --release --locked
+cargo test --release --locked --bin velora --no-run
+python3 -B scripts/audit/remediation_baseline.py --output "$measurements_dir/remediation-baseline-matrix.txt"
+cargo test --release --locked --bin velora perf_bench::daily:: -- --ignored --nocapture --test-threads=1
+cargo test --release --locked --bin velora perf_bench_dense_replace -- --ignored --nocapture --test-threads=1
+python3 -B docs/audit/evidence/daily-open-macos.py target/release/velora --route file --repeat 5 --rss-limit-mib 768 --output "$measurements_dir/remediation-final-native-file.json"
+python3 -B docs/audit/evidence/daily-open-macos.py target/release/velora --route workspace-session --repeat 5 --rss-limit-mib 768 --output "$measurements_dir/remediation-final-native-session.json"
+```
+
+实测直接执行 Cargo 生成的测试二进制，并使用以上过滤器与参数。模糊搜索组件沿用 `tools/audit/benchmark.py --profile release --mode fuzzy --repeats 11` 的源函数提取和计时边界。修复版的探针构建器在临时源码中将模块定位字符串从 `mod file_shape;` 扩为 `pub(super) mod file_shape;`，以匹配当前缓冲区模块可见性。每轮结果、平台、提交和失败数见[性能对照](19-performance-comparison.md)。
+
+原生 Release 启动的 45 次文件入口和 35 次会话入口均成功，均有首窗时间和 RSS 记录。
+
+## 收尾门禁
+
+生产实现固定于 `87775d8a`，测试配置为 `df7c6b40`，最后一次测试入口校正为 `61504832`。FFI 补丁和一级优化共同应用后，ARM64 测试展开表实测 14,612,860 字节。构建、测试及 Intel 交叉检查均未发出编译或链接告警。[日志摘录及受控失败](measurements/remediation-validation.txt)
+
+| 实际命令或入口 | 结果 | 覆盖边界 |
+| --- | --- | --- |
+| `cargo build` | 成功，0 告警 | macOS ARM64 开发构建 |
+| `cargo test --bin velora` | 3,342 通过，0 失败，61 忽略，执行 18.35 秒 | 默认 bin 全量回归 |
+| `node scripts/generate-fixtures.mjs fixtures/perf` 后按 CI 过滤运行慢用例 | 35 通过，0 失败，3,368 被过滤，执行 28.37 秒 | 含 1 MiB／10 MiB 夹具与真实 Chrome 导出 |
+| `cargo test --bin velora audit_ -- --test-threads=1` | 45 通过，0 失败，4 忽略，3,354 被过滤 | 按测试名筛选，与默认测试有交集 |
+| `cargo test --bin velora author_report -- --test-threads=1` | 29 通过，0 失败 | 整篇作者报告语料、真实本地图像与导出 |
+| 基线 Release 的 TXT 开页及位置矩阵 | 2 通过，0 失败，执行 15.50 秒 | 同一份输入和计时函数移植到原提交 |
+| 修复版 Release 的日常操作及全部替换 | 日常 6 通过、0 失败，24.31 秒；全部替换 1 通过、0 失败，0.30 秒 | 保留逐轮、逐键与工作量数据；未穷跑所有历史墙钟闸门 |
+
+慢用例实际使用以下环境与过滤器。其余 26 个忽略项包含手工测量和墙钟预算，选跑的 Release 实验在上表单列。
+
+```sh
+export CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+cargo test --bin velora -- --ignored \
+  --skip perf_budgets --skip perf_bench --skip search_bench \
+  --skip 'loading_chunks::manual' \
+  --skip an_edit_on_an_eight_mib_buffer_costs_nothing_proportional_to_the_text \
+  --skip searching_a_ten_mib_document_stays_within_budget
+```
+
+## Release 下的功能测试边界
+
+以优化后的测试程序额外运行 `audit_`。初轮 44 通过、1 失败、4 忽略，失败在正文图片的 `debug_bounds("image-content")`。GPUI 的 `InteractiveElement:debug_selector` 在 Release 依赖构建中是空操作。用例现直接检查解码像素、两窗口共享的 Arc 及最后窗口关闭后的弱引用，沿用相同的挂载、关页与重绘步骤。修正后同一 Release 过滤器 45 通过、0 失败、4 忽略。
+
+另将 `author_report` 在两版 Release 程序上同样单线程运行。原提交 23 通过、3 失败；修复版 26 通过、3 失败。相同的三项是 `item05_empty_quote_container_does_not_add_a_blank_row`、`item05_math_preview_keeps_the_quote_guides` 和 `item12_all_image_spellings_load_the_actual_local_files`，均断言 Debug 独有的选择器几何。这三项在仓库规定的默认构建中通过。性能探针检查真实正文几何、像素或缓冲区字节，不依赖这些选择器。
