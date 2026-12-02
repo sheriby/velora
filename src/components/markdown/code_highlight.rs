@@ -18,6 +18,8 @@ std::thread_local! {
 
 #[cfg(test)]
 std::thread_local! {
+    #[cfg(feature = "code-highlight-core")]
+    static REGISTRY_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(crate) static CODE_HIGHLIGHT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -344,6 +346,8 @@ impl CodeHighlightRegistry {
     }
 
     fn config_for(&self, key: CodeLanguageKey) -> Option<&HighlightConfiguration> {
+        #[cfg(test)]
+        REGISTRY_LOOKUPS.with(|count| count.set(count.get() + 1));
         self.configs.get(&key)
     }
 }
@@ -640,7 +644,7 @@ pub(crate) fn highlight_code_block(
 
     // 排版层会把超长源码行折叠到可视窗口内；高亮也必须遵守同一预算，
     // 否则打开一个几十 MB 的 JSON/JS 单行文件时，tree-sitter 会先扫描整块。
-    if source.len() > crate::components::LONG_BLOCK_SOURCE_LIMIT {
+    if key == CodeLanguageKey::PlainText || source.len() > crate::components::LONG_BLOCK_SOURCE_LIMIT {
         return Some(CodeHighlightResult {
             language: key,
             spans: Vec::new(),
@@ -800,6 +804,18 @@ pub(crate) fn code_highlight_font_decoration(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "code-highlight-core")]
+    #[test]
+    fn audit_plain_text_skips_registry_before_opening_rust() {
+        super::REGISTRY_LOOKUPS.with(|count| count.set(0));
+        let plain = super::highlight_code_block(Some("text"), "普通文本").unwrap();
+        assert!(plain.spans.is_empty());
+        assert_eq!(super::REGISTRY_LOOKUPS.with(std::cell::Cell::get), 0);
+        let rust = super::highlight_code_block(Some("rust"), "fn main() {}").unwrap();
+        assert!(!rust.spans.is_empty());
+        assert_eq!(super::REGISTRY_LOOKUPS.with(std::cell::Cell::get), 1);
+    }
+
     use super::{CodeHighlightClass, CodeLanguageKey, code_highlight_color, highlight_code_block, resolve_code_language_key};
     use crate::theme::Theme;
 
