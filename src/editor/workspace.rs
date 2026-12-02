@@ -475,6 +475,7 @@ pub(super) struct WorkspaceState {
     pub(crate) document_active_index: Option<usize>,
     document_match_jump_pending: bool,
     search_generation: u64,
+    search_owner: std::sync::Arc<()>,
     /// 顶栏标签条横向滚动（诊断/断言用）。
     pub(crate) tabs_scroll_handle: ScrollHandle,
     /// 文件树后台扫描（roadmap D9）：任务句柄 + 代数，用于丢弃过期结果。
@@ -570,6 +571,7 @@ impl Default for WorkspaceState {
             document_active_index: None,
             document_match_jump_pending: false,
             search_generation: 0,
+            search_owner: std::sync::Arc::new(()),
             tabs_scroll_handle: ScrollHandle::new(),
             tree_scan_task: None,
             tree_scan_generation: 0,
@@ -716,6 +718,11 @@ impl WorkspaceState {
     /// 素材是否仍被引用。
     pub(crate) fn open_document_sources(&self) -> impl Iterator<Item = &str> {
         self.open_documents.iter().map(|tab| tab.markdown.as_str())
+    }
+
+    fn retire_search(&mut self) {
+        self.search_generation = self.search_generation.wrapping_add(1);
+        self.search_owner = std::sync::Arc::new(());
     }
 
     /// 搜索调度代数（每次 schedule_workspace_search +1）。测试用它钉住

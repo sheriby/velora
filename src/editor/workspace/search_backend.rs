@@ -450,6 +450,7 @@ pub(crate) fn search_single_file(
 /// `collect_workspace_files_on_disk`），按 CPU 核数分片在后台线程池并行扫描；结果
 /// 按分片顺序合并保持顺序稳定。上一轮读过且未变更的文件内容直接命中缓存，不再
 /// 逐个重读磁盘。
+#[cfg(test)]
 pub(crate) async fn search_workspace_files(
     root: &Path,
     paths: &[PathBuf],
@@ -457,7 +458,19 @@ pub(crate) async fn search_workspace_files(
     limit: usize,
     background: &gpui::BackgroundExecutor,
 ) -> Vec<WorkspaceSearchHit> {
-    if matcher.is_empty() || limit == 0 || paths.is_empty() {
+    let owner = std::sync::Arc::new(());
+    search_workspace_files_while_current(root, paths, matcher, limit, background, std::sync::Arc::downgrade(&owner)).await
+}
+
+pub(crate) async fn search_workspace_files_while_current(
+    root: &Path,
+    paths: &[PathBuf],
+    matcher: &SearchMatcher,
+    limit: usize,
+    background: &gpui::BackgroundExecutor,
+    generation: std::sync::Weak<()>,
+) -> Vec<WorkspaceSearchHit> {
+    if generation.strong_count() == 0 || matcher.is_empty() || limit == 0 || paths.is_empty() {
         return Vec::new();
     }
     let files = workspace_search_files(root, paths);
@@ -469,6 +482,8 @@ pub(crate) async fn search_workspace_files(
     let matcher = std::sync::Arc::new(matcher.clone());
     let mut tasks = Vec::new();
     for chunk in files.chunks(chunk_size) {
+        if generation.strong_count() == 0 { break; }
+        let generation = generation.clone();
         let chunk = chunk.to_vec();
         let matcher = matcher.clone();
         tasks.push(background.spawn(async move {
@@ -477,6 +492,7 @@ pub(crate) async fn search_workspace_files(
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut hits = Vec::new();
                 for file in &chunk {
+                    if generation.strong_count() == 0 || hits.len() >= limit { break; }
                     search_single_file(file, &matcher, limit, &mut hits);
                 }
                 hits

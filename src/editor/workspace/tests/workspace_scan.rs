@@ -687,3 +687,19 @@ async fn opening_a_gb18030_file_through_the_workspace_shows_its_text(cx: &mut Te
 
     let _ = fs::remove_dir_all(root);
 }
+
+#[gpui::test]
+async fn audit_retired_workspace_search_skips_its_files(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir(&root).unwrap();
+    let path = root.join("needle.md");
+    fs::write(&path, "needle").unwrap();
+    let owner = std::sync::Arc::new(());
+    let current = std::sync::Arc::downgrade(&owner);
+    drop(owner);
+    let matcher = SearchMatcher::new("needle", SearchOptions::default());
+    let hits = crate::editor::workspace::search_workspace_files_while_current(
+        &root, &[path], &matcher, 200, &cx.executor(), current).await;
+    assert!(hits.is_empty());
+    fs::remove_dir_all(root).unwrap();
+}

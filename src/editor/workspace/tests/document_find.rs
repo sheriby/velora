@@ -968,3 +968,31 @@ async fn perf_bench_dense_replace(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn audit_find_typing_defers_content_scans_until_the_latest_revision(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "abc abc".into(), None));
+    editor.update(view, |editor, cx| {
+        editor.open_document_find(cx);
+        editor.workspace.search_query = "abc".into();
+        editor.schedule_workspace_search(cx);
+    });
+    view.run_until_parked();
+    let initial = editor.read_with(view, |editor, _| editor.document_match_scans.get());
+    for inserted in ["x", "y", "z"] {
+        editor.update(view, |editor, cx| {
+            let block = editor.document.first_root().unwrap().clone();
+            block.update(cx, |block, cx| block.replace_text_in_visible_range(1..1, inserted, None, false, cx));
+        });
+    }
+    editor.read_with(view, |editor, _| assert_eq!(editor.document_match_scans.get(), initial));
+    view.cx.executor().advance_clock(std::time::Duration::from_millis(200));
+    view.run_until_parked();
+    editor.update(view, |editor, cx| {
+        let hits = editor.document_matches(cx).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(editor.buffer.slice(hits[0].range.clone()), "abc");
+        assert_eq!(editor.document_match_scans.get(), initial + 1);
+    });
+}

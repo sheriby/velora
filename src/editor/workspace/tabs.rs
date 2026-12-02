@@ -629,7 +629,7 @@ impl Editor {
         self.workspace.search_focus_pending = false;
         self.workspace.search_select_all_pending = false;
         self.workspace.search_pending = false;
-        self.workspace.search_generation = self.workspace.search_generation.wrapping_add(1);
+        self.workspace.retire_search();
         self.workspace.active_tab = tab;
         if tab == WorkspaceTab::Search {
             self.schedule_workspace_search(cx);

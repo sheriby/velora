@@ -22,7 +22,7 @@ impl Editor {
     }
 
     pub(crate) fn schedule_workspace_search(&mut self, cx: &mut Context<Self>) {
-        self.workspace.search_generation = self.workspace.search_generation.wrapping_add(1);
+        self.workspace.retire_search();
         let generation = self.workspace.search_generation;
         let same_query = self
             .workspace
@@ -84,31 +84,14 @@ impl Editor {
         }
         if scope == WorkspaceSearchScope::Document {
             let hits = self.document_matches(cx);
-            let selected = hits.as_ref().and_then(|hits| {
-                let index = previous_range
-                    .as_ref()
-                    .and_then(|range| {
-                        hits.iter()
-                            .position(|hit| &hit.range == range)
-                            .or_else(|| hits.iter().position(|hit| hit.range.start >= range.start))
-                    })
-                    .unwrap_or(0);
-                hits.get(index).map(|hit| (index, hit.range.clone()))
-            });
-            self.workspace.document_active_range =
-                selected.as_ref().map(|(_, range)| range.clone());
-            self.workspace.document_active_index = selected.map(|(index, _)| index);
-            if previous_range.is_none() {
-                // 默认高亮不算导航；首次回车仍应跳到这处并展开它所在的章节。
-                self.workspace.document_match_jump_pending =
-                    self.workspace.document_active_range.is_some();
-            }
+            self.select_document_match_after_scan(hits.as_deref().map(Vec::as_slice), previous_range);
             self.sync_document_search_highlights(cx);
         }
         // 去抖窗口里保留上一次的结果，新结果落地后再整体替换：清空会让侧栏
         // 先闪成空白再恢复，watcher 刷新文件树等任何重新调度都会触发。
         self.workspace.search_pending = true;
         let editor = cx.entity().downgrade();
+        let search_owner = std::sync::Arc::downgrade(&self.workspace.search_owner);
         let background = cx.background_executor().clone();
         cx.spawn(async move |_this: WeakEntity<Self>, cx: &mut AsyncApp| {
             background.timer(Duration::from_millis(120)).await;
@@ -129,7 +112,7 @@ impl Editor {
                     else {
                         return;
                     };
-                    search_workspace_files(&root, &files, &matcher, 200, &background).await
+                    search_workspace_files_while_current(&root, &files, &matcher, 200, &background, search_owner).await
                 }
                 WorkspaceSearchScope::Document => {
                     // 文档范围的扫描不再绕后台线程：实测引擎扫 10 MiB 只要 2 毫秒，
@@ -397,14 +380,69 @@ impl Editor {
         self.advance_search_match(true, window, cx);
     }
 
+    fn select_document_match_after_scan(&mut self, hits: Option<&[SearchHit]>, previous_range: Option<Range<usize>>) {
+        let selected = hits.and_then(|hits| {
+                let index = previous_range
+                    .as_ref()
+                    .and_then(|range| {
+                        hits.iter()
+                            .position(|hit| &hit.range == range)
+                            .or_else(|| hits.iter().position(|hit| hit.range.start >= range.start))
+                    })
+                    .unwrap_or(0);
+                hits.get(index).map(|hit| (index, hit.range.clone()))
+            });
+            self.workspace.document_active_range =
+                selected.as_ref().map(|(_, range)| range.clone());
+            self.workspace.document_active_index = selected.map(|(index, _)| index);
+            if previous_range.is_none() {
+                // 默认高亮不算导航；首次回车仍应跳到这处并展开它所在的章节。
+                self.workspace.document_match_jump_pending =
+                    self.workspace.document_active_range.is_some();
+            }
+    }
+
     pub(crate) fn refresh_document_find_after_edit(&mut self, cx: &mut Context<Self>) {
-        if self.workspace.is_open
-            && self.workspace.active_tab == WorkspaceTab::Search
-            && self.workspace.search_scope == WorkspaceSearchScope::Document
-            && !self.workspace.search_query.trim().is_empty()
-        {
-            self.schedule_workspace_search(cx);
-        }
+        if !self.workspace.is_open || self.workspace.active_tab != WorkspaceTab::Search
+            || self.workspace.search_scope != WorkspaceSearchScope::Document || self.workspace.search_query.trim().is_empty()
+        { return; }
+        self.workspace.retire_search();
+        let owner = std::sync::Arc::downgrade(&self.workspace.search_owner);
+        self.workspace.search_pending = true;
+        let editor = cx.entity().downgrade();
+        let background = cx.background_executor().clone();
+        cx.spawn(async move |_, cx| {
+            background.timer(Duration::from_millis(120)).await;
+            if owner.strong_count() == 0 { return; }
+            let Ok(Some((source, query, options, identity, revision))) = editor.read_with(cx, |editor, _| {
+                (editor.workspace.is_open && editor.workspace.active_tab == WorkspaceTab::Search
+                    && editor.workspace.search_scope == WorkspaceSearchScope::Document).then(|| (
+                    editor.buffer.text(), editor.workspace.search_query.trim().to_owned(), editor.search_options(),
+                    editor.buffer.identity(), editor.buffer.revision(),
+                ))
+            }) else { return };
+            let result = background.spawn(async move {
+                let matcher = SearchMatcher::new(&query, options);
+                let hits = matcher.find_all_in_text(&source);
+                (source, query, hits)
+            }).await;
+            if owner.strong_count() == 0 { return; }
+            if let Err(error) = editor.update(cx, |editor, cx| {
+                let (source, query, hits) = result;
+                if editor.buffer.identity() != identity || editor.buffer.revision() != revision
+                    || editor.workspace.search_query.trim() != query || editor.search_options() != options
+                    || !editor.workspace.is_open || editor.workspace.active_tab != WorkspaceTab::Search
+                    || editor.workspace.search_scope != WorkspaceSearchScope::Document { return; }
+                let hits = std::sync::Arc::new(hits);
+                editor.document_match_scans.set(editor.document_match_scans.get() + 1);
+                editor.workspace.document_matches = Some(DocumentMatchTable { identity, revision, query, options, hits: hits.clone() });
+                let previous = editor.workspace.document_active_range.clone();
+                editor.select_document_match_after_scan(Some(&hits), previous);
+                let (path, label) = editor.document_search_label(cx);
+                let rows = editor.project_document_hits(&hits, &source, &path, &label, 200);
+                editor.complete_workspace_search(rows, cx);
+            }) { eprintln!("搜索结果所属的编辑器已关闭：{error}"); }
+        }).detach();
     }
 
     pub(crate) fn apply_pending_workspace_search_focus(
