@@ -175,7 +175,7 @@ impl Editor {
             super::encoding::load_document(path)
                 .with_context(|| format!("failed to read '{}'", path.display()))?
         };
-        let super::encoding::LoadedDocument { raw, text: markdown } = document;
+        let super::encoding::LoadedDocument { raw, text: markdown, shape } = document;
         self.document_revision = self.document_revision.wrapping_add(1);
         self.autosave_task = None;
         self.recovery_source_path = None;
@@ -194,7 +194,9 @@ impl Editor {
         } else {
             self.replace_document_from_code_source(markdown, path.to_path_buf(), cx);
         }
-        self.attach_file_origin(raw);
+        if let Some(shape) = shape {
+            self.buffer.set_file_origin(raw, shape);
+        }
         crate::app_menu::record_recent_file_from_editor(path, cx);
         Ok(())
     }

@@ -28,6 +28,7 @@ pub(crate) struct LoadedDocument {
     /// 磁盘原始字节；空表示来源不是文件（新建、粘贴片段、恢复快照），
     /// 因而没有「原样写回」的依据。
     pub(crate) raw: Vec<u8>,
+    pub(crate) shape: Option<FileShape>,
     pub(crate) text: String,
 }
 
@@ -36,6 +37,7 @@ impl LoadedDocument {
     pub(crate) fn from_text(text: String) -> Self {
         Self {
             raw: Vec::new(),
+            shape: None,
             text,
         }
     }
@@ -69,7 +71,7 @@ fn decode_loaded_document(path: &Path, raw: Vec<u8>) -> io::Result<LoadedDocumen
     if !shape.is_lossless() {
         return Err(unrepresentable_encoding_error(path));
     }
-    Ok(LoadedDocument { raw, text })
+    Ok(LoadedDocument { raw, text, shape: Some(shape) })
 }
 
 #[cfg(test)]
@@ -177,7 +179,7 @@ mod tests {
                 std::fs::write(&path, encode(&text, true)).unwrap();
                 let document = load_document(&path).unwrap();
                 let mut buffer = crate::editor::buffer::TextBuffer::from_text(&normalize_document_text(&document.text));
-                buffer.set_file_origin(document.raw.clone(), FileShape::detect(&document.raw));
+                buffer.set_file_origin(document.raw, document.shape.expect("文件有形状"));
                 let end = buffer.byte_len();
                 buffer.edit(end..end, "尾");
                 assert_eq!(buffer.file_bytes(), encode(&format!("{text}尾"), true));

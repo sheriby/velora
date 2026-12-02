@@ -511,7 +511,9 @@ impl Editor {
             }
             // 重载换掉了整个缓冲区：原始字节与文件形状必须跟着接上，否则重载之后
             // 的第一次保存就把 CRLF/GB18030 全文件洗成 LF/UTF-8。
-            self.attach_file_origin(document.raw);
+            if let Some(shape) = document.shape {
+                self.buffer.set_file_origin(document.raw, shape);
+            }
         }
     }
 
@@ -847,22 +849,22 @@ impl Editor {
         let cached_file_shape = cached.as_ref().filter(|tab| tab.dirty).and_then(|tab| tab.file_shape);
         // `raw` 是本次读盘拿到的原始字节；脏标签的内容来自内存而不是磁盘，
         // 那种情况没有「原样写回」的依据，留空。
-        let (markdown, raw, dirty, recovery_id, file_version) = if image_file {
+        let (markdown, origin, dirty, recovery_id, file_version) = if image_file {
             // 图片标签只存路径，二进制内容不能进入文本缓冲区或自动保存快照。
             let recovery_id = cached
                 .as_ref()
                 .map(|tab| tab.recovery_id)
                 .unwrap_or_else(uuid::Uuid::new_v4);
-            (String::new(), Vec::new(), false, recovery_id, 0)
+            (String::new(), None, false, recovery_id, 0)
         } else if let Some(tab) = cached {
             if untitled || tab.dirty || shared.is_some() {
-                (tab.markdown, Vec::new(), tab.dirty, tab.recovery_id, tab.file_version)
+                (tab.markdown, None, tab.dirty, tab.recovery_id, tab.file_version)
             } else {
                 match crate::editor::encoding::load_document(&path) {
                     Ok(document) => {
-                        let crate::editor::encoding::LoadedDocument { raw, text } = document;
+                        let crate::editor::encoding::LoadedDocument { raw, text, shape } = document;
                         let file_version = crate::editor::persistence::file_content_version(&text);
-                        (text, raw, false, tab.recovery_id, file_version)
+                        (text, shape.map(|shape| (raw, shape)), false, tab.recovery_id, file_version)
                     }
                     Err(err) => {
                         self.report_document_load_failure(&err, cx);
@@ -873,10 +875,10 @@ impl Editor {
         } else {
             match crate::editor::encoding::load_document(&path) {
                 Ok(document) => {
-                    let crate::editor::encoding::LoadedDocument { raw, text } = document;
+                    let crate::editor::encoding::LoadedDocument { raw, text, shape } = document;
                     let file_version =
                         crate::editor::persistence::file_content_version(&text);
-                    (text, raw, false, uuid::Uuid::new_v4(), file_version)
+                    (text, shape.map(|shape| (raw, shape)), false, uuid::Uuid::new_v4(), file_version)
                 }
                 Err(err) => {
                     self.report_document_load_failure(&err, cx);
@@ -945,7 +947,9 @@ impl Editor {
         } else {
             self.restore_document_from_code_source(markdown, path.clone(), cached_view, cx);
         }
-        self.attach_file_origin(raw);
+        if let Some((raw, shape)) = origin {
+            self.buffer.set_file_origin(raw, shape);
+        }
         if let Some(shape) = cached_file_shape {
             self.buffer.restore_file_shape(shape);
         }

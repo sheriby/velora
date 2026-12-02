@@ -1363,3 +1363,21 @@ async fn audit_persist_clean_tab_reloads_events_for_a_symlink_target(cx: &mut Te
     assert_eq!(via_target, latest);
 }
 
+
+#[gpui::test]
+fn audit_open_uses_the_decoded_shape_once(cx: &mut TestAppContext) {
+    use crate::editor::buffer::file_shape::FILE_DECODES;
+    init_editor_test_app(cx);
+    let path = temp_markdown_path("one-decode");
+    let raw = [0xef, 0xbb, 0xbf, b'a', b'\r', b'\n'];
+    std::fs::write(&path, raw).unwrap();
+    FILE_DECODES.set(0);
+    let loaded = crate::editor::encoding::load_document(&path).unwrap();
+    cx.new(|cx| {
+        let editor = Editor::from_loaded_document(cx, loaded, Some(path.clone()));
+        assert_eq!(editor.buffer.file_bytes(), raw);
+        assert_eq!(FILE_DECODES.get(), 1);
+        editor
+    });
+    std::fs::remove_file(path).unwrap();
+}

@@ -1457,14 +1457,17 @@ impl Editor {
         document: encoding::LoadedDocument,
         file_path: Option<PathBuf>,
     ) -> Self {
-        let encoding::LoadedDocument { raw, text } = document;
+        let encoding::LoadedDocument { raw, text, shape } = document;
         let mut editor = Self::from_file_source(cx, text, file_path);
-        editor.attach_file_origin(raw);
+        if let Some(shape) = shape {
+            editor.buffer.set_file_origin(raw, shape);
+        }
         editor
     }
 
     /// 记下这个文档来自磁盘的原始字节与文件形状。空字节表示来源不是文件
     /// （新建、恢复快照），于是没有「原样写回」的依据，保存走重新编码。
+    #[cfg(test)]
     pub(crate) fn attach_file_origin(&mut self, raw: Vec<u8>) {
         if raw.is_empty() {
             return;

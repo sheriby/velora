@@ -153,8 +153,9 @@ impl Editor {
         }
         let version = crate::editor::persistence::file_content_version(&text);
         let mut buffer = crate::editor::buffer::TextBuffer::from_text(&text);
-        let shape = crate::editor::buffer::FileShape::detect(&loaded.raw);
-        buffer.set_file_origin(loaded.raw, shape);
+        if let Some(shape) = loaded.shape {
+            buffer.set_file_origin(loaded.raw, shape);
+        }
         document.buffer = buffer.shared_view();
         document.file_version = Some(version);
         for group in groups {
@@ -166,7 +167,7 @@ impl Editor {
                     .find(|tab| tab.path == path)
                 {
                     tab.markdown = text.clone();
-                    tab.file_shape = Some(shape);
+                    tab.file_shape = loaded.shape;
                     tab.file_version = version;
                     if let Some(view) = &mut tab.view {
                         view.editing_state = None;

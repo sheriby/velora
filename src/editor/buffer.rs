@@ -9,7 +9,7 @@
 #[cfg(test)]
 mod tests;
 
-mod file_shape;
+pub(super) mod file_shape;
 
 pub(crate) use file_shape::{is_text_prefix, FileShape};
 #[cfg(test)]

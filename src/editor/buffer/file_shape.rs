@@ -17,6 +17,8 @@
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+thread_local! { pub(crate) static FILE_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 use std::borrow::Cow;
 
@@ -101,6 +103,8 @@ impl FileShape {
     /// 返回 [`TextEncoding::Lossy`] 表示「这份字节我们不能无损写回」——上层据此
     /// 拒绝打开，绝不覆盖原文件。
     pub(crate) fn detect_and_decode(raw: &[u8]) -> (Self, String) {
+        #[cfg(test)]
+        FILE_DECODES.set(FILE_DECODES.get() + 1);
         sniff(raw).unwrap_or_else(|| (lossy_shape(), String::from_utf8_lossy(raw).into_owned()))
     }
 
