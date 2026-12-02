@@ -89,6 +89,9 @@ impl SearchMatcher {
     }
 }
 
+#[cfg(test)]
+thread_local! { static FUZZY_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 /// fzf-style subsequence match: every query char must appear in order
 /// (case-insensitive); the returned range spans the first to last consumed
 /// char so the hit can be selected on jump.
@@ -114,6 +117,8 @@ pub(crate) fn fuzzy_subsequence_ranges(line: &str, query: &str) -> Vec<Range<usi
         let mut query_index = 1usize;
         let mut cursor = start_index + 1;
         while cursor < positions.len() && query_index < query_chars.len() {
+            #[cfg(test)]
+            FUZZY_STEPS.set(FUZZY_STEPS.get() + 1);
             let (_, line_char) = positions[cursor];
             let folded = line_char.to_lowercase().next().unwrap_or(line_char);
             if folded == query_chars[query_index] {
@@ -127,6 +132,9 @@ pub(crate) fn fuzzy_subsequence_ranges(line: &str, query: &str) -> Vec<Range<usi
                 .map(|(offset, _)| *offset)
                 .unwrap_or(line.len());
             ranges.push(start_offset..end);
+        } else {
+            // 最早的可用起点都无法补全子序列，更晚的起点只会少掉字符。
+            break;
         }
     }
     ranges
@@ -627,6 +635,17 @@ pub(crate) fn is_code_file(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn audit_failed_fuzzy_subsequence_visits_the_suffix_once() {
+        let mut line = "a".repeat(4096);
+        line.push('z');
+        for query in ["ab", "abz", "za"] {
+            super::FUZZY_STEPS.set(0);
+            assert!(super::fuzzy_subsequence_ranges(&line, query).is_empty());
+            assert!(super::FUZZY_STEPS.get() <= line.len(), "一次失配重复扫描了同一行");
+        }
+    }
+
     // 不写 `use super::*`：父模块 glob 了 `gpui::*`，其中的 `test` 属性宏会把内建
     // 的 `#[test]` 顶掉（展开成 gpui 的测试脚手架，直接撞编译递归上限）。
     use super::SearchContentCache;
