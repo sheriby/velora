@@ -169,7 +169,7 @@ impl Editor {
                         .into_any_element(),
                 );
             }
-        } else if let Some(lines) = self.active_code_line_count(cx) {
+        } else if let Some(lines) = self.active_code_line_count() {
             right_items.push(
                 div()
                     .text_size(px(d.status_bar_text_size))

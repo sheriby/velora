@@ -187,9 +187,6 @@ pub struct Editor {
     /// 状态栏整篇字数缓存（P4a）：键 document_revision。渲染每帧读取，
     /// 全文扫描只允许在每次修订后发生一次。
     word_count_cache: std::cell::Cell<Option<(u64, usize)>>,
-    /// 状态栏代码文档行数缓存（P4a）：键 document_revision，避免每帧
-    /// 重新序列化整篇文档只为数行数。
-    code_line_count_cache: std::cell::Cell<Option<(u64, usize)>>,
     /// 行结构计划缓存（P4b）：键 (块树的行元数据版本, fold_state_version,
     /// toc 版本, 渲染模式)，见 render::RenderedRowPlan。行元数据版本只在
     /// 层级/分组锚点/目录标记真变时才动——打字不再每键重排整张计划。
@@ -1030,7 +1027,6 @@ impl Editor {
             row_stride_cache: HashMap::new(),
             row_scrollbar_stride_cache: HashMap::new(),
             word_count_cache: std::cell::Cell::default(),
-            code_line_count_cache: std::cell::Cell::default(),
             rendered_row_plan: None,
             fold_state_version: 0,
             open_generation: 0,

@@ -527,3 +527,15 @@ async fn targeted_source_mapping_matches_later_blocks_and_table_cells(cx: &mut T
         }
     });
 }
+
+#[gpui::test]
+async fn audit_code_status_counts_unbuilt_tail_and_final_newline(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "a\n".repeat(1200);
+    cx.new(|cx| {
+        let editor = Editor::from_file_source(cx, source, Some("sample.txt".into()));
+        assert!(editor.document.pending_source().is_some());
+        assert_eq!(editor.active_code_line_count(), Some(1201));
+        editor
+    });
+}
