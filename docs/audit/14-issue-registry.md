@@ -22,7 +22,7 @@
 | [DEP-01](12-dependency-and-build-audit.md) | Blocked | 当前网络栈有已知修复版本。OSV 和正常依赖树确认 | 通用网络路径启用锁定的 TLS 与 HTTP/2 依赖 | 补丁级重解析，三平台构建与真实客户端证书、代理、HTTP/2 功能回归 |
 | [PERF-10](01-performance-audit.md) | Fixed | 首个纯文本块为 TXT 初始化 20 个未使用的语法查询，原生打开路径与进程级组件对照确认 | 解析出 PlainText 后仍访问冷的全语言高亮注册表 | 在注册表前返回纯文本的空 spans；冷进程验证首窗、Rust 高亮正对照与二次打开 |
 | [PERF-01](01-performance-audit.md) | Deferred | 文档查找逐编辑执行全量匹配和高亮。核心计时及前台链确认 | 修订变更使全篇命中表失效，防抖前先同步扫描，模糊长行有平方路径 | 后台更新并用文档和修订守卫、按挂载范围投影、单独优化模糊算法；验证连续键、跨行正则和全部命中一致 |
-| [PERF-02](01-performance-audit.md) | Deferred | 工作区打开和切页同期全量构建。前台更新测试一次建 2501 根 | 工作区替换文档走全量投影，窗口新建已有分批机制 | 分批对照首场景 92.24 → 13.63 ms，全篇就绪延后约 72 ms（1 MiB）。先修 EDIT-02，验首屏、第一键、全部就绪、尾部编辑与取消 |
+| [PERF-02](01-performance-audit.md) | Deferred | 工作区打开和切页同期全量构建。前台更新测试一次建 2501 根 | 工作区替换文档走全量投影，窗口新建已有分批机制 | 原型首帧 13.63 ms。本轮 1 MiB 新标签首帧 92.24 → 9.93 ms，全文 99.63 → 151.12 ms；待建时首键 P95 2.49 ms。尾部定位已修，缓存标签现场恢复待做。[修复版采样](19-performance-comparison.md) |
 | [PERF-03](01-performance-audit.md) | Fixed | 全部替换对每条命中线性查映射，跨块时重复整篇建表。正常入口源码确认和工作区探针 | 分散命中使查找近似平方增长，范围映射失配时全量回退 | 用按序的一次遍历找区间，批量套用字节编辑和区域重投影，验收正则／零宽／跨块与一次撤销 |
 | [RES-01](05-memory-and-resource-audit.md) | Fixed | 最后使用者关闭后正文解码图仍在应用缓存。GPUI 隔离测试复现 | 未提供作用域图片缓存，默认 `App.loading_assets` 延长寿命 | 共享的、以解码字节约束的缓存，最后引用释放；基于缓存键、解码内存、Atlas 分开验收 |
 | [MER-01](06-mermaid-audit.md) | Deferred | 可见图表首次生成阻塞前台。512 节点基线及调用链交叉确认 | 正文渲染和预览中的同步布局、读写和生成，两种主题冷缓存各重算 | 有界可取消后台任务、合并同键请求并校验修订，验收冷布局不在绘制回调中 |
@@ -67,7 +67,7 @@
 | [FS-07](10-data-safety-audit.md) | Fixed | 目标路径事件无法刷新用别名打开的干净文档 | `src/editor/workspace/tabs.rs:reload_externally_changed_document_with_recheck` 识别同一文件，`apply_disk_reload` 又按路径字面值筛选。保留展示路径，在两段使用同一身份。加覆盖脏标签不被后台覆盖的对照。 |
 | [SEARCH-04](04-markdown-correctness.md) | Fixed | 程序化替换误触发选区配对标点 | `src/editor/workspace/find_replace.rs:replace_all_document_matches` 调用 `src/components/block/input.rs:Block::replace_text_in_range`，触发选中文字后键入配对标点的包装规则。给程序化替换定义字节范围和字面替换规则，在活动、非活动和未打开文档间对齐，键盘输入仍须保留配对行为。 |
 | [EDIT-02](04-markdown-correctness.md) | Fixed | 强制续建丢失根区间，查找末段跳回首批末尾 | `src/editor/tree.rs:DocumentTree::flush_pending_tail` 丢弃导入器返回的根区间。让强制续建与普通续建共用区间安装与运行时收尾，再验证查找、选区及随后在尾部编辑。[定序探针](evidence/projection-find-rendered-tail.patch) |
-| [PERF-08](01-performance-audit.md) | Fixed | 源码每批续建反复复制剩余尾部 | 先消除重复复制。保留尾部直到续建结束会改变驻留曲线，应另量峰值；分批挂区间和刷新行号仍有前缀重复遍历，单独计数。按完整打开时间、最大前台单批时间和首屏后输入响应验收。 |
+| [PERF-08](01-performance-audit.md) | Fixed | 源码每批续建反复复制剩余尾部 | 源码续建复用一份尾部原文，探针确认地址稳定；修改已建前缀后每批访问的根数等于新增根数，逐根核对源区间与行号。完整工作区 TXT 打开见[修复版采样](19-performance-comparison.md)，单批 CPU 峰值与长期驻留未单独测量。 |
 | [PERF-09](01-performance-audit.md) | Fixed | 代码状态栏每次修订扫描全文，续建期间还会少计一行 | 代码／纯文本标签直接读缓冲区行数。验收普通字输入、换行、末行为空、首块与尾部接缝。整次按键还会触发源码行号栏的其他更新，12.15 ms 只对应计数这一步。 |
 
 ## P3
