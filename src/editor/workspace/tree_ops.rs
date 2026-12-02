@@ -121,11 +121,23 @@ impl Editor {
         }
         if self.file_path.as_deref() != Some(path) {
             self.open_workspace_file(path.to_path_buf(), window, cx);
+            if self.file_version != Some(base_version) {
+                return false;
+            }
         }
-        if self.file_path.as_deref() != Some(path) {
+        if self.file_path.as_deref() != Some(path) || self.document_dirty {
             return false;
         }
-        self.replace_document_from_markdown(markdown.to_string(), Some(path.to_path_buf()), cx);
+        let shape = self.buffer.file_shape();
+        let view = Some(self.capture_document_view(&self.buffer.text(), cx));
+        if self.code_document {
+            self.restore_document_from_code_source(markdown.to_owned(), path.to_owned(), view, cx);
+        } else {
+            self.restore_document_from_markdown(markdown.to_owned(), path.to_owned(), view, cx);
+        }
+        if let Some(shape) = shape {
+            self.buffer.restore_file_shape(shape);
+        }
         self.file_version = Some(base_version);
         self.pending_file_version_text = None;
         self.recovery_id = recovery_id;

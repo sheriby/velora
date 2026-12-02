@@ -508,3 +508,22 @@ fn audit_recovery_preserves_external_file_and_each_legacy_draft(cx: &mut TestApp
         assert_eq!(texts, ["崩溃前第一份", "崩溃前第二份"]);
     });
 }
+
+#[gpui::test]
+fn audit_recovery_merge_keeps_txt_mode_and_file_bytes(cx: &mut TestAppContext) {
+    fixture(cx, |editor, view, note| {
+        let path = note.with_file_name("text.txt");
+        let shape = crate::editor::buffer::FileShape::detect(&[0xff, 0xfe, 97, 0, 13, 0, 10, 0]);
+        std::fs::write(&path, shape.encode("磁盘原文\n")).unwrap();
+        editor.update_in(view, |editor, window, cx| {
+            editor.open_workspace_file(path.clone(), window, cx);
+            let base = editor.file_version.unwrap();
+            assert!(editor.merge_recovery_snapshot(&path, "# 正文\n", uuid::Uuid::new_v4(), base, window, cx));
+            assert!(editor.code_document, "TXT 恢复后必须保留源码模式");
+            assert_eq!(editor.buffer.file_shape(), Some(shape));
+            editor.save_document(window, cx);
+        });
+        view.run_until_parked();
+        assert_eq!(std::fs::read(&path).unwrap(), shape.encode("# 正文\n"));
+    });
+}
