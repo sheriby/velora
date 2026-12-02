@@ -991,3 +991,6 @@ async fn probe_undo_stage_counters(cx: &mut TestAppContext) {
     }
 }
 
+
+#[cfg(target_os = "macos")]
+mod daily;

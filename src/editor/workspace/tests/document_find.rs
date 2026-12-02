@@ -898,3 +898,73 @@ fn audit_replace_pair_delimiter_is_literal(cx: &mut TestAppContext) {
     view.run_until_parked();
     assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), "(");
 }
+
+#[gpui::test]
+#[ignore = "墙钟预算闸门：文档全部替换"]
+async fn perf_bench_dense_replace(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    for (rows, sparse) in [(250, false), (500, false), (1000, false), (1000, true)] {
+        for trial in 0..5 {
+            {
+                let variant = "production";
+                let source = if sparse {
+                    format!(
+                        "待处理 velora。\n\n{}待处理 velora。\n\n",
+                        "普通段落 other_。\n\n".repeat(rows - 2)
+                    )
+                } else {
+                    "待处理 velora。\n\n".repeat(rows)
+                };
+                let expected_count = if sparse { 2 } else { rows };
+                let expected = source.replace("velora", "after_");
+                let (editor, view) =
+                    cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.clone(), None));
+                editor.update(view, |editor, cx| {
+                    editor.open_document_find(cx);
+                    editor.workspace.search_query = "velora".into();
+                    editor.workspace.replace_query = "after_".into();
+                    editor.schedule_workspace_search(cx);
+                    assert_eq!(
+                        editor.search_result_count(
+                            crate::editor::workspace::WorkspaceSearchScope::Document
+                        ),
+                        expected_count
+                    );
+                });
+                let initial_scans =
+                    editor.read_with(view, |editor, _| editor.document_match_scans.get());
+                let start = std::time::Instant::now();
+                let count = editor.update_in(view, |editor, window, cx| {
+                    editor.replace_all_document_matches(window, cx)
+                });
+                view.run_until_parked();
+                let elapsed = start.elapsed().as_nanos();
+                let (scans, history) = editor.read_with(view, |editor, _| {
+                    assert_eq!(editor.buffer.text(), expected);
+                    assert!(editor.document_dirty);
+                    (
+                        editor.document_match_scans.get() - initial_scans,
+                        editor.undo_history_byte_len(),
+                    )
+                });
+                assert_eq!(count, expected_count);
+                println!(
+                    "dense\t{rows}\t{sparse}\t{trial}\t{variant}\t{elapsed}\t{scans}\t{history}"
+                );
+                {
+                    editor.update(view, |editor, cx| editor.undo_document(cx));
+                    assert_eq!(
+                        editor.read_with(view, |editor, _| editor.buffer.text()),
+                        source
+                    );
+                    editor.update(view, |editor, cx| editor.redo_document(cx));
+                    assert_eq!(
+                        editor.read_with(view, |editor, _| editor.buffer.text()),
+                        expected
+                    );
+                }
+                view.update(|window, _| window.remove_window());
+            }
+        }
+    }
+}
