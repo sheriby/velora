@@ -1,0 +1,22 @@
+{
+  "machine": "Apple M4",
+  "memory_bytes": "17179869184",
+  "macos": "ProductName:\t\tmacOS\nProductVersion:\t\t26.5\nBuildVersion:\t\t25F71",
+  "architecture": "arm64",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: aarch64-apple-darwin\nrelease: 1.99.0\nLLVM version: 23.1.1",
+  "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+  "macos_sdk": "26.5",
+  "apple_clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)\nTarget: arm64-apple-darwin25.5.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin",
+  "linker": "@(#)PROGRAM:ld PROJECT:ld-1267\nBUILD 18:30:29 Apr 22 2026\nconfigured to support archs: armv6 armv7 armv7s arm64 arm64e arm64_32 i386 x86_64 x86_64h armv6m armv7k armv7m armv7em armv8m.main armv8.1m.main\nwill use ld-classic for: armv6 armv7 armv7s i386 armv6m armv7k armv7m armv7em\nLTO support using: LLVM version 21.0.0 (static support for 30, runtime is 30)\nTAPI support using: Apple TAPI version 21.0.0 (tapi-2100.0.2.6)",
+  "gpui_commit": "2e75b3bab5c8663a718c89ccad5c3ad04d417547",
+  "registered_targets": "aarch64-apple-darwin\nx86_64-apple-darwin\nx86_64-pc-windows-gnu",
+  "sccache": "sccache 0.17.0",
+  "production_commit": "87775d8adcaa2b65dd168334be47da357b6a38fc",
+  "test_profile_commit": "df7c6b408618221a7c7e2e2450f701fca24c13ca",
+  "files_sha256": {
+    "Cargo.toml": "53d27536abcb9dbae1b898108c6e9d9a78741b7d1a2f799412d4765cbc5e7c7a",
+    "Cargo.lock": "6b6220b4dd47edd9e972275d8d65b7bd859cbc412221e6da6b18c22a9243499e",
+    "vendor/block/src/lib.rs": "aad38aeb849bed0c242a7cebd2d359032b79ca33137843a0ab6cf57d98fd717b",
+    "vendor/block/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  }
+}
