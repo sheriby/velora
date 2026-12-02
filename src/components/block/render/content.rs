@@ -44,18 +44,18 @@ impl Block {
     pub(crate) fn render_inline_image_content(
         &self,
         runtime: &ImageRuntime,
-        theme: &Theme,
-        strings: &I18nStrings,
+        theme: &std::sync::Arc<Theme>,
+        strings: &std::sync::Arc<I18nStrings>,
     ) -> AnyElement {
         let d = &theme.dimensions;
         let source = runtime.resolved_source.clone();
         let max_height = px(d.image_cell_placeholder_height);
         let max_width =
             Length::Definite(px((d.image_cell_placeholder_height * 1.6).max(48.0)).into());
-        let placeholder_theme = theme.clone();
-        let loading_theme = theme.clone();
-        let placeholder_strings = strings.clone();
-        let loading_strings = strings.clone();
+        let placeholder_theme = std::sync::Arc::clone(theme);
+        let loading_theme = std::sync::Arc::clone(theme);
+        let placeholder_strings = std::sync::Arc::clone(strings);
+        let loading_strings = std::sync::Arc::clone(strings);
         let runtime_for_fallback = runtime.clone();
         let runtime_for_loading = runtime.clone();
 
@@ -97,8 +97,8 @@ impl Block {
 
     pub(crate) fn render_table_cell_inline_images(
         &self,
-        theme: &Theme,
-        strings: &I18nStrings,
+        theme: &std::sync::Arc<Theme>,
+        strings: &std::sync::Arc<I18nStrings>,
         font_weight: FontWeight,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -167,7 +167,7 @@ impl Block {
     pub(crate) fn render_html_document(
         &self,
         document: &HtmlDocument,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = &theme.colors;
@@ -206,7 +206,7 @@ impl Block {
     pub(crate) fn render_html_node(
         &self,
         node: &HtmlNode,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         inherited_style: HtmlComputedStyle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -442,7 +442,7 @@ impl Block {
     pub(crate) fn render_html_inline_container(
         &self,
         node: &HtmlNode,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         node_style: HtmlNodeVisualStyle,
         weight: FontWeight,
         cx: &mut Context<Self>,
@@ -480,7 +480,7 @@ impl Block {
     pub(crate) fn render_html_image(
         &self,
         node: &HtmlNode,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         node_style: HtmlNodeVisualStyle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -533,7 +533,7 @@ impl Block {
     pub(crate) fn render_html_table(
         &self,
         node: &HtmlNode,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         node_style: HtmlNodeVisualStyle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -557,7 +557,7 @@ impl Block {
     pub(crate) fn render_html_table_row(
         &self,
         node: &HtmlNode,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         node_style: HtmlNodeVisualStyle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -580,7 +580,7 @@ impl Block {
     pub(crate) fn render_html_details(
         &self,
         node: &HtmlNode,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         node_style: HtmlNodeVisualStyle,
         cx: &mut Context<Self>,
     ) -> AnyElement {

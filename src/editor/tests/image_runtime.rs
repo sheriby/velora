@@ -1935,3 +1935,19 @@ async fn audit_daily_footnote_registry_controls(cx: &mut TestAppContext) {
         assert_eq!(paragraph.read(cx).display_text(), "写原句[^other]");
     });
 }
+
+#[gpui::test]
+fn audit_image_placeholders_share_theme_and_translations(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let editor = cx.new(|cx| Editor::from_markdown(cx, "![图](figure.png)".into(), None));
+    editor.read_with(cx, |editor, cx| {
+        let block = editor.document.first_root().unwrap().read(cx);
+        let theme = cx.global::<ThemeManager>().current_arc();
+        let strings = cx.global::<I18nManager>().strings_arc();
+        let before = (std::sync::Arc::strong_count(&theme), std::sync::Arc::strong_count(&strings));
+        let element = block.render_image_content(block.image_runtime().unwrap(), gpui::relative(1.).into(), px(200.), px(40.), &theme, &strings);
+        assert_eq!(std::sync::Arc::strong_count(&theme), before.0 + 2);
+        assert_eq!(std::sync::Arc::strong_count(&strings), before.1 + 2);
+        drop(element);
+    });
+}

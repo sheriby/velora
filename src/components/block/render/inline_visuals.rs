@@ -18,8 +18,8 @@ impl Block {
         max_width: Length,
         max_height: Pixels,
         placeholder_height: Pixels,
-        theme: &Theme,
-        strings: &I18nStrings,
+        theme: &std::sync::Arc<Theme>,
+        strings: &std::sync::Arc<I18nStrings>,
     ) -> AnyElement {
         let fit_container_width = self.image_runtime().is_some() && !self.is_table_cell();
         let scale = if self.image_runtime().is_some() {
@@ -48,10 +48,10 @@ impl Block {
         let d = &theme.dimensions;
         let t = &theme.typography;
         let source = runtime.resolved_source.clone();
-        let placeholder_theme = theme.clone();
-        let loading_theme = theme.clone();
-        let placeholder_strings = strings.clone();
-        let loading_strings = strings.clone();
+        let placeholder_theme = std::sync::Arc::clone(theme);
+        let loading_theme = std::sync::Arc::clone(theme);
+        let placeholder_strings = std::sync::Arc::clone(strings);
+        let loading_strings = std::sync::Arc::clone(strings);
         let runtime_for_fallback = runtime.clone();
         let runtime_for_loading = runtime.clone();
 
@@ -437,7 +437,7 @@ impl Block {
 
     pub(crate) fn render_text_or_mixed_inline_visuals(
         &self,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         focused: bool,
         is_placeholder: bool,
         placeholder_text: Option<SharedString>,
@@ -484,7 +484,7 @@ impl Block {
 
     pub(crate) fn render_mixed_inline_visual_runs(
         &self,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         base_color: Hsla,
         font_size: f32,
         font_weight: FontWeight,
@@ -503,7 +503,7 @@ impl Block {
     pub(crate) fn render_inline_tree_runs(
         &self,
         tree: &crate::components::InlineTextTree,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         base_color: Hsla,
         font_size: f32,
         font_weight: FontWeight,
@@ -572,7 +572,7 @@ impl Block {
     pub(crate) fn render_inline_tree_children(
         &self,
         tree: &crate::components::InlineTextTree,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         base_color: Hsla,
         font_size: f32,
         font_weight: FontWeight,
@@ -659,7 +659,7 @@ impl Block {
         &self,
         text: &str,
         span: &crate::components::InlineSpan,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         base_color: Hsla,
         font_size: f32,
         font_weight: FontWeight,
@@ -694,7 +694,7 @@ impl Block {
                             segments.push(self.render_inline_image_content(
                                 &runtime,
                                 theme,
-                                &cx.global::<crate::i18n::I18nManager>().strings().clone(),
+                                &cx.global::<crate::i18n::I18nManager>().strings_arc(),
                             ));
                         } else {
                             self.push_text_word_segments(
@@ -733,7 +733,7 @@ impl Block {
         &self,
         text: &str,
         span: &crate::components::InlineSpan,
-        theme: &Theme,
+        theme: &std::sync::Arc<Theme>,
         base_color: Hsla,
         font_size: f32,
         font_weight: FontWeight,
