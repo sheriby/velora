@@ -388,6 +388,7 @@ impl Editor {
 
     pub(in crate::editor) fn split_save_snapshot_is_current(
         &self,
+        recovery_id: uuid::Uuid,
         path: &Path,
         text: &str,
     ) -> Option<bool> {
@@ -396,7 +397,7 @@ impl Editor {
             workspace
                 .documents
                 .get(path)
-                .is_some_and(|document| document.dirty && document.buffer.matches_text(text)),
+                .is_some_and(|document| document.recovery_id == recovery_id && document.dirty && document.buffer.matches_text(text)),
         )
     }
 

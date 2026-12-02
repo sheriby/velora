@@ -1727,3 +1727,38 @@ async fn audit_persist_manual_save_does_not_stop_other_tabs_autosave(cx: &mut Te
     assert!(!still_dirty);
     assert!(!snapshot_exists);
 }
+
+#[gpui::test]
+fn audit_background_close_cannot_close_a_reopened_path(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root = std::env::temp_dir().join(format!("velora-reopened-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let root_path = crate::file_url::canonical_path(&root);
+    cx.on_quit(move || fs::remove_dir_all(root).unwrap());
+    let _config = crate::config::override_test_config_root(root_path.join("config"));
+    let note = root_path.join("note.md");
+    let other = root_path.join("other.md");
+    fs::write(&note, "磁盘版本").unwrap();
+    fs::write(&other, "另一页").unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        let old_id = editor.recovery_id;
+        replace_open_document_for_close_probe(editor, "相同文本", cx);
+        editor.open_workspace_file(other.clone(), window, cx);
+        editor.close_workspace_document(&note, window, cx);
+        editor.dismiss_modal(0, window, cx);
+        editor.close_workspace_document(&note, window, cx);
+        editor.dismiss_modal(1, window, cx);
+        editor.open_workspace_file(note.clone(), window, cx);
+        assert_ne!(editor.recovery_id, old_id);
+        replace_open_document_for_close_probe(editor, "相同文本", cx);
+    });
+    view.run_until_parked();
+    assert_eq!(fs::read(&note).unwrap(), "磁盘版本".as_bytes());
+    editor.read_with(view, |editor, _| {
+        assert!(editor.workspace_open_document_paths().contains(&note));
+        assert!(editor.document_dirty);
+        assert_eq!(editor.buffer.text(), "相同文本");
+    });
+}

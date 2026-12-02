@@ -427,7 +427,7 @@ impl Editor {
     }
 
     pub(crate) fn workspace_save_snapshot_is_current(&self, id: uuid::Uuid, path: &Path, text: &str) -> bool {
-        if let Some(current) = self.split_save_snapshot_is_current(path, text) { return current; }
+        if let Some(current) = self.split_save_snapshot_is_current(id, path, text) { return current; }
         if !self.workspace_save_document_is_open(id, Some(path)) {
             return false;
         }

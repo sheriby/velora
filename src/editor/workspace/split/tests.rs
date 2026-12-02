@@ -949,6 +949,9 @@ fn window_save_rejects_a_snapshot_changed_in_another_group(cx: &mut TestAppConte
                 editor.workspace.open_documents.first().cloned()
             })
             .expect("保存快照");
+        assert!(!editor.read_with(cx, |editor, _| editor.workspace_save_snapshot_is_current(
+            uuid::Uuid::new_v4(), &path, &snapshot.markdown
+        )), "相同路径和正文的另一个文档不能复用这次保存");
         let right = editor
             .read_with(cx, |editor, _| editor.active_split_editor())
             .expect("右组");

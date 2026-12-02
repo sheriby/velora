@@ -450,6 +450,8 @@ async fn review_save_and_close_keeps_tabs_when_a_write_fails(cx: &mut TestAppCon
     }));
     // 缓存标签的读盘与暂存转后台：等一轮再谈结果。
     cx.run_until_parked();
+    assert_eq!(fs::read(&good).unwrap(), b"edited");
+    assert!(blocked.is_dir());
     editor.read_with(cx, |editor, _| {
         assert_eq!(editor.workspace.open_documents.len(), 2);
         assert_eq!(editor.workspace.open_documents[1].markdown, "edited");
