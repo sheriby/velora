@@ -126,35 +126,35 @@ impl EntityInputHandler for Editor {
     }
 }
 
-/// Number of matches in a whole source string.
-///
-/// 与结果列表同一份引擎输出（整文匹配）：确认框计数、实际替换、命中列表
-/// 三处是同一集合，跨行正则与 `^`/`$` 锚点才不会各说各话。
-pub(crate) fn count_matches_in_source(source: &str, matcher: &SearchMatcher) -> usize {
-    matcher.find_all_in_text(source).len()
+/// 搜索允许展示相交的模糊命中。替换按源顺序取互不相交的一组，计数和写回共用。
+pub(super) fn replacement_ranges(hits: &[SearchHit]) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let mut end = 0;
+    hits.iter().filter_map(move |hit| {
+        if hit.range.start < end {
+            return None;
+        }
+        end = hit.range.end;
+        Some(hit.range.clone())
+    })
 }
 
-/// Rewrites every match in `source` with `replacement`.
+pub(crate) fn count_matches_in_source(source: &str, matcher: &SearchMatcher) -> usize {
+    replacement_ranges(&matcher.find_all_in_text(source)).count()
+}
+
 pub(crate) fn replace_in_source(source: &str, matcher: &SearchMatcher, replacement: &str) -> String {
-    if matcher.is_empty() {
-        return source.to_string();
-    }
-    let hits = matcher.find_all_in_text(source);
-    if hits.is_empty() {
-        return source.to_string();
-    }
     let mut updated = String::with_capacity(source.len());
-    let mut cursor = 0usize;
-    for hit in hits {
-        let range = hit.range;
-        if range.start < cursor || range.end > source.len() {
-            continue;
+    let mut cursor = 0;
+    for range in replacement_ranges(&matcher.find_all_in_text(source)) {
+        if let Some(gap) = source.get(cursor..range.start) {
+            updated.push_str(gap);
+            updated.push_str(replacement);
+            cursor = range.end;
         }
-        updated.push_str(&source[cursor..range.start]);
-        updated.push_str(replacement);
-        cursor = range.end;
     }
-    updated.push_str(&source[cursor..]);
+    if let Some(suffix) = source.get(cursor..) {
+        updated.push_str(suffix);
+    }
     updated
 }
 

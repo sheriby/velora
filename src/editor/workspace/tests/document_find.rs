@@ -2,6 +2,7 @@ use super::super::{
     Editor, SearchMatcher, SearchOptions, find_document_match_from, search_document_source,
 };
 use super::search::plain_matcher;
+use super::tabs_sessions::{init_review_workspace_app, review_workspace_fixture};
 use crate::components::UndoCaptureKind;
 use gpui::{
     App,
@@ -760,4 +761,140 @@ fn document_find_continues_from_an_activated_result(cx: &mut TestAppContext) {
         assert_eq!(editor.workspace.document_active_range, Some(0..6));
         assert_eq!(editor.buffer.text(), "needle needle needle");
     });
+}
+
+#[gpui::test]
+async fn audit_replace_cross_block_replace_then_close(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "second-replace-close");
+    let path = root.join("note.md");
+    let source = "head\n\nalpha\n\nmid\n\ntail\n";
+    fs::write(&path, source).unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_workspace_file(path.clone(), window, cx);
+        assert!(!editor.document_dirty);
+        editor.open_document_find(cx);
+        editor.workspace.search_query = r"alpha\n\nmid".into();
+        editor.workspace.search_use_regex = true;
+        editor.workspace.replace_query = "Z".into();
+        editor.request_replace_all_matches(cx);
+        assert!(editor.modal_is_open());
+        editor.dismiss_modal(1, window, cx);
+    });
+    view.run_until_parked();
+    editor.update_in(view, |editor, window, cx| {
+        assert_eq!(editor.buffer.text(), "head\n\nZ\n\ntail\n");
+        println!(
+            "replace_close dirty={} revision={}",
+            editor.document_dirty, editor.document_revision
+        );
+        editor.close_workspace_document(&path, window, cx);
+    });
+    view.run_until_parked();
+    let prompt = editor.read_with(view, |editor, _| editor.modal_is_open());
+    let tab = editor.read_with(view, |editor, _| {
+        editor
+            .workspace
+            .open_documents
+            .iter()
+            .any(|tab| tab.path == path)
+    });
+    let disk = fs::read_to_string(&path).unwrap();
+    println!("replace_close prompt={prompt} tab={tab} disk={disk:?}");
+    assert!(
+        prompt || disk == "head\n\nZ\n\ntail\n",
+        "关闭标签应询问保存或保留新正文"
+    );
+}
+
+#[gpui::test]
+async fn audit_replace_overlapping_fuzzy_replace_preserves_suffix(cx: &mut TestAppContext) {
+    use super::super::{SearchMatcher, replace_in_source};
+    init_review_workspace_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "aaaZ".into(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_document_find(cx);
+        editor.workspace.search_query = "aa".into();
+        editor.workspace.search_fuzzy = true;
+        editor.workspace.replace_query.clear();
+        let hits = editor.document_matches(cx).unwrap();
+        assert_eq!(
+            hits.iter().map(|hit| hit.range.clone()).collect::<Vec<_>>(),
+            [0..2, 1..3]
+        );
+        let disk = replace_in_source(
+            "aaaZ",
+            &SearchMatcher::new("aa", editor.search_options()),
+            "",
+        );
+        assert_eq!(disk, "aZ");
+        editor.request_replace_all_matches(cx);
+        editor.dismiss_modal(1, window, cx);
+    });
+    view.run_until_parked();
+    let after = editor.read_with(view, |editor, _| editor.buffer.text());
+    println!("fuzzy_replace actual={after:?}");
+    assert!(after.ends_with('Z'), "两个命中的并集都没有覆盖 Z");
+}
+
+#[gpui::test]
+async fn audit_replace_replace_current_cross_block(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown(cx, "head\n\nalpha\n\nmid\n\ntail".into(), None)
+    });
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_document_find(cx);
+        editor.workspace.search_query = r"alpha\n\nmid".into();
+        editor.workspace.search_use_regex = true;
+        editor.workspace.replace_query = "Z".into();
+        editor.schedule_workspace_search(cx);
+        assert_eq!(editor.workspace.document_active_range, Some(6..16));
+        assert!(editor.replace_current_search_match(window, cx));
+    });
+    view.run_until_parked();
+    assert_eq!(
+        editor.read_with(view, |editor, _| editor.buffer.text()),
+        "head\n\nZ\n\ntail"
+    );
+}
+
+#[gpui::test]
+async fn audit_replace_mixed_hit_order_keeps_all_writes(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    for (source, expected) in [
+        ("omega here\n\nalpha\n\nmid\n", "Q\n\nQ\n"),
+        ("alpha\n\nmid\n\nomega here\n", "Q\n\nQ\n"),
+    ] {
+        let (editor, view) =
+            cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+        editor.update_in(view, |editor, window, cx| {
+            editor.open_document_find(cx);
+            editor.workspace.search_query = r"alpha\n\nmid|omega here".into();
+            editor.workspace.search_use_regex = true;
+            editor.workspace.replace_query = "Q".into();
+            assert_eq!(editor.replace_all_document_matches(window, cx), 2);
+        });
+        view.run_until_parked();
+        let after = editor.read_with(view, |editor, _| editor.buffer.text());
+        println!("mixed-order before={source:?} result={after:?}");
+        assert_eq!(after, expected);
+        view.update(|window, _| window.remove_window());
+    }
+}
+
+
+#[gpui::test]
+fn audit_replace_pair_delimiter_is_literal(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "key".into(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_document_find(cx);
+        editor.workspace.search_query = "key".into();
+        editor.workspace.replace_query = "(".into();
+        assert_eq!(editor.replace_all_document_matches(window, cx), 1);
+    });
+    view.run_until_parked();
+    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), "(");
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::components::UndoCaptureKind;
-use crate::editor::SourceTargetMapping;
+use super::input_handler::replacement_ranges;
 
 impl Editor {
     pub(crate) fn search_options(&self) -> SearchOptions {
@@ -538,7 +538,7 @@ impl Editor {
     /// Replaces the currently active document match (selected via a jump).
     pub(crate) fn replace_active_document_match(
         &mut self,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.is_read_only() {
@@ -548,158 +548,64 @@ impl Editor {
         let Some(range) = self.workspace.document_active_range.clone() else {
             return false;
         };
-        let replacement = self.workspace.replace_query.clone();
-        self.apply_selection_snapshot_in_current_mode(
-            &UndoSelectionSnapshot {
-                range,
-                reversed: false,
-            },
-            cx,
-        );
-        self.replace_selected_block_text(&replacement, window, cx)
+        let Some(hits) = self.document_matches(cx) else { return false };
+        if !hits.iter().any(|hit| hit.range == range) {
+            return false;
+        }
+        self.apply_document_replacements(&[range], cx);
+        true
     }
 
-    /// Replaces every current match in the open document, last-first so the
-    /// earlier byte offsets stay valid while editing.
     pub(crate) fn replace_all_document_matches(
         &mut self,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
         if self.is_read_only() {
             return 0;
         }
+        let Some(hits) = self.document_matches(cx) else { return 0 };
+        let ranges = replacement_ranges(&hits).collect::<Vec<_>>();
+        self.apply_document_replacements(&ranges, cx);
+        ranges.len()
+    }
 
-        // 命中来自那张表——和结果列表、高亮、跳转同一份数据，
-        // 「替换计数」与「列表说有几个」因此不可能对不上。
+    fn apply_document_replacements(&mut self, ranges: &[std::ops::Range<usize>], cx: &mut Context<Self>) {
+        if ranges.is_empty() {
+            return;
+        }
         let replacement = self.workspace.replace_query.clone();
-        let table = self.document_matches(cx);
-        let source = self.current_document_source(cx);
-        let mut hits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-        for hit in table.iter().flat_map(|hits| hits.iter()) {
-            let matched = match source.get(hit.range.clone()) {
-                Some(text) => text.to_string(),
-                // 命中表是按这一版缓冲区文本算的，取不到只可能是越界的零宽命中；
-                // 宁可少换一处，也不要换到错的位置上。
-                None => continue,
-            };
-            hits.push((hit.range.clone(), matched));
-        }
-        if hits.is_empty() {
-            self.workspace.document_active_range = None;
-            return 0;
-        }
-
-        // 整批共用一次映射构建（旧实现每个命中付两次整篇重建），先把每条命中
-        // 换算成「块 + 可见区间」；换算不过去的一律留给缓冲区字节写回。
-        let mappings = self.build_source_target_mappings(cx);
-        let mut plan: Vec<Option<(Entity<crate::components::Block>, std::ops::Range<usize>)>> =
-            Vec::with_capacity(hits.len());
-        for (range, matched) in &hits {
-            plan.push(Self::block_target_for_hit(&mappings, range, matched, cx));
-        }
-
-        // 从后往前处理：改一条只会影响它**之后**的偏移，剩下的都在它之前，
-        // 所以偏移一直有效。跨块命中走缓冲区写回，那条会重建整篇投影——块实体
-        // 从此不能再拿旧的换算结果，剩下的必须现算，否则写进一块已脱离文档的
-        // 实体上就是白写（不报错、也不替换）。
-        let mut replaced = 0usize;
-        let mut fresh_mappings: Option<Vec<SourceTargetMapping>> = None;
-        let mut buffer_capture_started = false;
-        for index in (0..hits.len()).rev() {
-            let (range, matched) = (&hits[index].0, &hits[index].1);
-            let target = match fresh_mappings.as_ref() {
-                Some(mappings) => {
-                    Self::block_target_for_hit(mappings, range, matched, cx)
-                }
-                None => plan[index].clone(),
-            };
-            if let Some((entity, visible)) = target {
-                entity.update(cx, |block, cx| {
-                    let utf16 = block.range_to_utf16(&visible);
-                    use gpui::EntityInputHandler;
-                    block.replace_text_in_range(Some(utf16), &replacement, window, cx);
-                });
-                replaced += 1;
-                continue;
+        self.prepare_undo_capture(UndoCaptureKind::NonCoalescible, cx);
+        // 把相邻命中之间的小段原文带入同一次编辑。稀疏命中分开记账，撤销不保留整篇原文。
+        let groups = ranges.chunk_by(|left, right| right.start.saturating_sub(left.end) <= 4096);
+        let mut changes = Vec::new();
+        for group in groups.rev() {
+            let (Some(first), Some(last)) = (group.first(), group.last()) else { continue };
+            let mut updated = String::new();
+            let mut cursor = first.start;
+            for hit in group {
+                updated.push_str(&self.buffer.slice(cursor..hit.start));
+                updated.push_str(&replacement);
+                cursor = hit.end;
             }
-            // 跨块命中（以及映射换算落不准的）直接按缓冲区字节区间替换：
-            // 这一段字节就是搜到的原文，位置由构造保证，不存在换算漂移。
-            if !buffer_capture_started {
-                // 整批的缓冲区写回共用一次撤销捕获（与替换单条跨块命中同一档），
-                // 撤销时这一批一起退回，不会退一半留下半替的文档。
-                self.prepare_undo_capture(UndoCaptureKind::NonCoalescible, cx);
-                buffer_capture_started = true;
-            }
-            self.write_back_cross_block_source_edit(range.clone(), &replacement, cx);
-            replaced += 1;
-            fresh_mappings = Some(self.build_source_target_mappings(cx));
+            let range = first.start..last.end;
+            let applied = self.buffer.edit(range.clone(), &updated);
+            changes.push(crate::editor::buffer::BufferChange {
+                old_range: range,
+                new_len: updated.len(),
+                revision: self.buffer.revision(),
+                origin: self.buffer.shared_writer_id(),
+                newline_delta: updated.bytes().filter(|byte| *byte == b'\n').count() as i64
+                    - applied.removed.bytes().filter(|byte| *byte == b'\n').count() as i64,
+            });
+            self.record_buffer_edit(applied);
         }
-        if buffer_capture_started {
-            // 这批缓冲区写回收进同一次撤销捕获：不 finalize 的话撤销栈上什么都不会
-            // 留下，「全部替换」按一次撤销就退不回去（与粘贴、表格编辑同一套路子：
-            // 谁开捕获谁收尾）。
-            self.finalize_pending_undo_capture(cx);
+        if !self.reproject_buffer_changes_regionally(&changes, false, cx) {
+            self.rebuild_document_from_buffer(cx);
         }
+        self.mark_dirty_written_back(cx);
+        self.finalize_pending_undo_capture(cx);
         self.workspace.document_active_range = None;
-        replaced
-    }
-
-    /// 把一条命中换算成「哪一块的哪一段可见区间」；这块装不下它，或换算回来的
-    /// 文本对不上搜到的原文，就交回 `None`（调用方退回缓冲区字节写回）。
-    ///
-    /// 核对不能省：映射按规范前缀记账，非规范前缀的块（`>引用`）上会漂——
-    /// 宁可少换一处，也绝不替换到错误的位置、绝不许替换计数虚报。
-    fn block_target_for_hit(
-        mappings: &[SourceTargetMapping],
-        range: &std::ops::Range<usize>,
-        matched: &str,
-        cx: &App,
-    ) -> Option<(Entity<crate::components::Block>, std::ops::Range<usize>)> {
-        let mapping = mappings.iter().find(|mapping| {
-            mapping.full_source_range.start <= range.start
-                && range.end <= mapping.full_source_range.end
-        })?;
-        let local_start = range.start - mapping.full_source_range.start;
-        let local_end = range.end - mapping.full_source_range.start;
-        let max_content = mapping.source_to_content.len().saturating_sub(1);
-        let content_start = mapping.source_to_content[local_start.min(max_content)];
-        let content_end = mapping.source_to_content[local_end.min(max_content)];
-        let visible = mapping
-            .entity
-            .read(cx)
-            .markdown_range_to_current_range(content_start..content_end);
-        let block_text = mapping.entity.read(cx).display_text().to_string();
-        if visible.end > block_text.len() || block_text[visible.clone()] != *matched {
-            return None;
-        }
-        Some((mapping.entity.clone(), visible))
-    }
-
-    /// Runs `replace_text_in_range` on the block that currently holds the
-    /// selection (set by `apply_selection_snapshot_in_current_mode`). The
-    /// target block may be outside the visible window, so it is resolved
-    /// through the full-tree location map instead of the visible snapshot.
-    pub(crate) fn replace_selected_block_text(
-        &mut self,
-        replacement: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.is_read_only() {
-            return false;
-        }
-
-        let Some(entity_id) = self.active_entity_id else {
-            return false;
-        };
-        let Some(block) = self.document.block_entity_at_location(entity_id, cx) else {
-            return false;
-        };
-        block.update(cx, |block, cx| {
-            block.replace_text_in_range(None, replacement, window, cx);
-        });
-        true
     }
 
     pub(crate) fn request_replace_all_matches(&mut self, cx: &mut Context<Self>) {
@@ -719,13 +625,13 @@ impl Editor {
         let file_path = self.file_path.clone();
         let match_count = match scope {
             WorkspaceSearchScope::Document => {
-                self.document_matches(cx).map_or(0, |hits| hits.len())
+                self.document_matches(cx).map_or(0, |hits| replacement_ranges(&hits).count())
             }
             WorkspaceSearchScope::Workspace => {
                 let mut total = 0;
                 for path in self.text_files_on_disk() {
                     if self.file_path.as_ref() == Some(&path) {
-                        total += self.document_matches(cx).map_or(0, |hits| hits.len());
+                        total += self.document_matches(cx).map_or(0, |hits| replacement_ranges(&hits).count());
                         continue;
                     }
                     let source = if let Some(tab) = self
