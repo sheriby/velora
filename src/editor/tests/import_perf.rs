@@ -398,3 +398,27 @@ async fn newline_at_the_materialized_boundary_keeps_the_tail(cx: &mut TestAppCon
     });
 }
 
+
+#[gpui::test]
+async fn audit_open_workspace_first_draw_can_edit_before_tail_is_ready(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let path = temp_markdown_path("first-draw");
+    let source = "中段正文。\n\n".repeat(3000);
+    fs::write(&path, &source).unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "现有文档".into(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_workspace_file(path.clone(), window, cx);
+        assert!(editor.document.pending_tail().is_some());
+        assert!(editor.document.root_count() <= 256);
+        let first = editor.document.first_root().unwrap().clone();
+        first.update(cx, |block, cx| block.replace_text_in_visible_range(0..0, "首键", None, false, cx));
+    });
+    view.run_until_parked();
+    editor.read_with(view, |editor, _| {
+        assert!(editor.document.pending_tail().is_none());
+        assert_eq!(editor.buffer.text(), format!("首键{source}"));
+        let span = editor.document.source_span_of(editor.document.root_blocks().last().unwrap().entity_id()).unwrap();
+        assert!(span.end >= source.len());
+    });
+    fs::remove_file(path).unwrap();
+}

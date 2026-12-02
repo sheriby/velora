@@ -860,6 +860,38 @@ impl Editor {
         Self::from_markdown_with_chunk_budget(cx, markdown, file_path, Self::FIRST_CHUNK_ROOTS)
     }
 
+    fn initial_rendered_roots(
+        cx: &mut Context<Self>,
+        lines: Arc<Vec<String>>,
+        lookahead: Arc<document::MarkdownLookahead>,
+        first_chunk_roots: usize,
+    ) -> (Vec<Entity<Block>>, Vec<std::ops::Range<usize>>, Option<PendingTail>) {
+        let mut pending_tail = None;
+        let (roots, root_spans, next_line) = Self::build_root_block_chunk(
+            cx,
+            &lines,
+            ChunkCursor {
+                root_budget: first_chunk_roots.max(1),
+                is_document_start: true,
+                previous_root_is_list_item: false,
+            },
+            &lookahead,
+            0,
+        );
+        if next_line < lines.len() {
+            pending_tail = Some(PendingTail {
+                previous_root_is_list_item: roots
+                    .last()
+                    .map(|block| block.read(cx).kind().is_list_item())
+                    .unwrap_or(false),
+                next_line,
+                lines,
+                lookahead,
+            });
+        }
+        (roots, root_spans, pending_tail)
+    }
+
     /// Builds an editor that imports at most `first_chunk_roots` root blocks up
     /// front and streams the rest in (roadmap G8).
     ///
@@ -897,28 +929,8 @@ impl Editor {
             }
             roots
         } else {
-            let (roots, root_spans, next_line) = Self::build_root_block_chunk(
-                cx,
-                &lines,
-                ChunkCursor {
-                    root_budget: first_chunk_roots.max(1),
-                    is_document_start: true,
-                    previous_root_is_list_item: false,
-                },
-                &lookahead,
-                0,
-            );
-            if next_line < lines.len() {
-                pending_tail = Some(PendingTail {
-                    previous_root_is_list_item: roots
-                        .last()
-                        .map(|block| block.read(cx).kind().is_list_item())
-                        .unwrap_or(false),
-                    next_line,
-                    lines,
-                    lookahead,
-                });
-            }
+            let (roots, root_spans, tail) = Self::initial_rendered_roots(cx, lines, lookahead, first_chunk_roots);
+            pending_tail = tail;
             initial_spans.extend(
                 roots
                     .iter()
@@ -1276,7 +1288,7 @@ impl Editor {
             cx,
             &tail.lines[tail.next_line..],
             ChunkCursor {
-                root_budget: Self::STEADY_CHUNK_ROOTS,
+                root_budget,
                 is_document_start: false,
                 previous_root_is_list_item: tail.previous_root_is_list_item,
             },

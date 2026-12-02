@@ -56,6 +56,7 @@ pub(super) fn split_source_document_chunks(source: &str) -> Vec<String> {
 /// 切回一篇读过的标签都走它）。
 pub(super) enum ImportKind {
     Open,
+    NewWorkspaceTab,
     Restore(DocumentView),
 }
 
@@ -270,8 +271,9 @@ impl Editor {
         self.pending_materialization_task = None;
         self.restored_row_start = None;
         // `Restore` 那份现场由调用方在换内容之前记好，这里只负责在块树重建之后交还。
+        let fresh_tab = matches!(kind, ImportKind::NewWorkspaceTab);
         let mut restored_view = match kind {
-            ImportKind::Open => None,
+            ImportKind::Open | ImportKind::NewWorkspaceTab => None,
             ImportKind::Restore(view) => Some(view),
         };
         // P6 顺手项：LF 文档（常见日志/代码）零拷贝直通，避免两次全文分配。
@@ -296,8 +298,13 @@ impl Editor {
         self.reset_buffer_for_text(&normalized, preserve_file_shape);
         let is_code = code_language.is_some();
         self.code_document = is_code;
-        let source_mode_fallback_required =
-            !is_code && Self::markdown_requires_source_mode_fallback(&normalized);
+        let markdown_input = (!is_code).then(|| {
+            let lines = std::sync::Arc::new(Self::split_markdown_lines(&normalized));
+            let lookahead = std::sync::Arc::new(super::document::MarkdownLookahead::new(&lines));
+            (lines, lookahead)
+        });
+        let source_mode_fallback_required = markdown_input.as_ref().is_some_and(|(lines, lookahead)|
+            Self::markdown_lines_require_source_mode_fallback(lines, lookahead));
         // 视图口径要在建块树之前定下来：源码视图的块是缓冲区的连续切片，渲染视图的块
         // 是 markdown 解析的结果。先按渲染建、再把模式换成源码，两套位置换算就对不上
         // ——块起点不再落在行首，问行号那一步直接断言失败。
@@ -320,6 +327,7 @@ impl Editor {
             })
         });
         let mut pending_code_tail = None;
+        let mut pending_rendered_tail = None;
         let mut roots = if is_code || source_mode_fallback_required {
             // 大纯文本文件不再整文件压进单块：按行分块让视口窗口化能裁剪
             // 屏外内容（docs/architecture/performance.md P2）。各块文本不含
@@ -395,8 +403,14 @@ impl Editor {
             };
             self.attach_source_slice_spans(&built, cx);
             built
+        } else if let Some((lines, lookahead)) = markdown_input {
+            let budget = if fresh_tab { 128 } else { usize::MAX };
+            let (roots, spans, tail) = Self::initial_rendered_roots(cx, lines, lookahead, budget);
+            self.attach_root_spans(&roots, &spans, 0);
+            pending_rendered_tail = tail;
+            roots
         } else {
-            self.rebuild_root_blocks_from_buffer(cx)
+            Vec::new()
         };
         if roots.is_empty() {
             roots.push(Self::new_block(cx, BlockRecord::paragraph(String::new())));
@@ -443,13 +457,10 @@ impl Editor {
         if view_mode == ViewMode::Source && !self.code_document {
             self.resync_source_fence_states(cx);
         }
-        if let Some(tail) = pending_code_tail {
-            self.document.set_pending_source(Some(tail));
-            self.start_pending_materialization_task(cx);
-        }
-        self.table_cells.clear();
+        self.document.set_pending_source(pending_code_tail);
+        self.document.set_pending_tail(pending_rendered_tail);
+        self.start_pending_materialization_task(cx);
         self.rebuild_table_runtimes(cx);
-        self.rebuild_image_runtimes(cx);
         // 新建/切换文档时块是全新的，必须立刻套用当前 vim 模式：普通模式下
         // 这些块不能接受系统文本输入，否则可打印字符会绕过 vim 拦截。
         self.sync_vim_block_carets(cx);

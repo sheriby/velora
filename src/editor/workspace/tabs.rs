@@ -842,6 +842,7 @@ impl Editor {
         }
         // 这个标签上次离开时的阅读现场。取不到就是本次会话第一次读这篇，按打开新
         // 文档的口径走（渲染态、文档顶部）。
+        let fresh_tab = cached.is_none() && shared.is_none();
         let cached_view = cached.as_ref().and_then(|tab| tab.view.clone());
         let cached_file_shape = cached.as_ref().filter(|tab| tab.dirty).and_then(|tab| tab.file_shape);
         // `raw` 是本次读盘拿到的原始字节；脏标签的内容来自内存而不是磁盘，
@@ -936,7 +937,11 @@ impl Editor {
             let kind = cached_view.map(crate::editor::file_drop::ImportKind::Restore).unwrap_or(crate::editor::file_drop::ImportKind::Open);
             self.replace_document_content(markdown, None, None, kind, cx);
         } else if is_markdown_document(&path) {
-            self.restore_document_from_markdown(markdown, path.clone(), cached_view, cx);
+            if fresh_tab {
+                self.replace_document_content(markdown, Some(path.clone()), None, crate::editor::file_drop::ImportKind::NewWorkspaceTab, cx);
+            } else {
+                self.restore_document_from_markdown(markdown, path.clone(), cached_view, cx);
+            }
         } else {
             self.restore_document_from_code_source(markdown, path.clone(), cached_view, cx);
         }
