@@ -125,6 +125,9 @@ pub(super) struct BlockLocation {
     pub index: usize,
 }
 
+#[cfg(test)]
+thread_local! { pub(super) static FOCUS_BLOCK_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
+
 /// Cached visible-order metadata for the current runtime tree.
 #[derive(Default, Clone)]
 pub(super) struct VisibleTreeSnapshot {
@@ -168,6 +171,7 @@ pub(super) struct DocumentTree {
     /// [`Self::set_source_span`] 覆盖自己那一条。
     source_spans: HashMap<EntityId, std::ops::Range<usize>>,
     snapshot: VisibleTreeSnapshot,
+    focus_lookup: std::cell::RefCell<Option<(gpui::WeakFocusHandle, u64, Option<EntityId>)>>,
     pending: Option<PendingTail>,
     /// P6a：代码/纯文本文档的原始字节尾部（与 `pending` 互斥使用）。
     pending_source: Option<PendingSourceTail>,
@@ -227,6 +231,7 @@ impl DocumentTree {
             roots,
             source_spans: HashMap::new(),
             snapshot: VisibleTreeSnapshot::default(),
+            focus_lookup: Default::default(),
             pending: None,
             pending_source: None,
             whole_document_renders: std::cell::Cell::new(0),
@@ -403,11 +408,23 @@ impl DocumentTree {
     }
 
     pub(super) fn focused_block_entity_id(&self, window: &Window, cx: &App) -> Option<EntityId> {
-        self.snapshot
+        let focus = window.focused(cx)?;
+        if let Some((cached, version, entity)) = self.focus_lookup.borrow().as_ref()
+            && cached == &focus && *version == self.row_meta_version
+        {
+            return *entity;
+        }
+        let found = self.snapshot
             .visible
             .iter()
-            .find(|visible| visible.entity.read(cx).focus_handle.is_focused(window))
-            .map(|visible| visible.entity.entity_id())
+            .find(|visible| {
+                #[cfg(test)]
+                FOCUS_BLOCK_VISITS.set(FOCUS_BLOCK_VISITS.get() + 1);
+                visible.entity.read(cx).focus_handle.is_focused(window)
+            })
+            .map(|visible| visible.entity.entity_id());
+        *self.focus_lookup.borrow_mut() = Some((focus.downgrade(), self.row_meta_version, found));
+        found
     }
 
     pub(super) fn visible_index_for_entity_id(&self, entity_id: EntityId) -> Option<usize> {

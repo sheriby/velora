@@ -1797,3 +1797,34 @@ async fn a_new_jump_does_not_inherit_the_previous_estimate_distance(cx: &mut Tes
         );
     });
 }
+
+#[gpui::test]
+async fn audit_render_focus_follows_window_and_current_document_membership(cx: &mut TestAppContext) {
+    use crate::editor::tree::FOCUS_BLOCK_VISITS;
+
+
+    init_editor_test_app(cx);
+    let (editor, cx) =
+        cx.add_window_view(|_, cx| Editor::from_markdown(cx, "first\n\nlast".into(), None));
+    cx.update(|window, cx| editor.update(cx, |editor, cx| {
+        let first = editor.document.first_root().unwrap().clone();
+        let last = editor.document.root_blocks().last().unwrap().clone();
+        let outside = cx.focus_handle();
+        let last_focus = last.read(cx).focus_handle.clone();
+        window.focus(&last_focus, cx);
+        assert_eq!(editor.document.focused_block_entity_id(window, cx), Some(last.entity_id()));
+        let visits = FOCUS_BLOCK_VISITS.get();
+        assert_eq!(editor.document.focused_block_entity_id(window, cx), Some(last.entity_id()));
+        assert_eq!(FOCUS_BLOCK_VISITS.get(), visits);
+        window.focus(&outside, cx);
+        assert_eq!(editor.document.focused_block_entity_id(window, cx), None);
+        let first_focus = first.read(cx).focus_handle.clone();
+        window.focus(&first_focus, cx);
+        assert_eq!(editor.document.focused_block_entity_id(window, cx), Some(first.entity_id()));
+        editor.document.replace_root_range(0..1, Vec::new(), cx);
+        assert_eq!(editor.document.focused_block_entity_id(window, cx), None);
+        window.blur(cx);
+        assert_eq!(editor.document.focused_block_entity_id(window, cx), None);
+    }));
+
+}
