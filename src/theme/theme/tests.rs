@@ -3,19 +3,31 @@ mod tests {
     use crate::config::VeloraConfigDirs;
     use gpui::{Hsla, Rgba, WindowAppearance, rgba};
 
+    fn luminance(color: Hsla) -> f32 {
+        let color = Rgba::from(color);
+        let linear = |channel: f32| {
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    #[test]
+    fn audit_light_tab_and_line_number_contrast() {
+        for theme in [Theme::light_theme(), Theme::paper_theme(), Theme::forest_theme()] {
+            for background in [theme.colors.dialog_surface, theme.colors.dialog_secondary_button_hover, theme.colors.editor_background] {
+                let foreground = luminance(theme.colors.dialog_muted);
+                let background = luminance(background);
+                assert!((background + 0.05) / (foreground + 0.05) >= 4.5, "{}", theme.name);
+            }
+        }
+    }
+
     #[test]
     fn builtin_interface_text_is_softer_than_document_text_and_keeps_contrast() {
-        fn luminance(color: Hsla) -> f32 {
-            let color = Rgba::from(color);
-            let linear = |channel: f32| {
-                if channel <= 0.04045 {
-                    channel / 12.92
-                } else {
-                    ((channel + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
-        }
         for theme in [
             Theme::light_theme(),
             Theme::forest_theme(),

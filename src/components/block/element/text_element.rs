@@ -527,7 +527,7 @@ impl Element for BlockTextElement {
             .unwrap_or(px(0.0));
         let text_bounds = source_text_bounds(bounds, source_line_number_gutter_width);
         let source_line_numbers = if show_source_line_numbers {
-            let run_color = theme.colors.text_placeholder;
+            let run_color = theme.colors.dialog_muted;
             let line_start = input.source_line_start();
             let line_count = lines.len().max(1);
             let style_font = style.font();
