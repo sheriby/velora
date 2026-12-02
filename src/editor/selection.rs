@@ -508,50 +508,30 @@ impl Editor {
         self.last_selection_visuals_epoch = Some(self.document_selection_active.clone());
         self.last_selection_visuals_revision = self.document_revision;
 
-        // 增量路径：两端所在的块没换、文档也没变时，中间块的目标区间与上一帧
-        // 相同（整块），只重铺两端。拖动时每次 move 都是这一支。
+        // 两个区间重叠时，只有端点经过的块可能由整选变为半选或取消选中。
         if let (Some(previous), Some(current)) = (previous, normalized)
-            && same_epoch
-            && same_revision
-            && previous.start_index == current.start_index
-            && previous.end_index == current.end_index
+            && same_epoch && same_revision
+            && previous.start_index <= current.end_index && current.start_index <= previous.end_index
         {
-            let start = self
-                .document
-                .visible_blocks()
-                .get(current.start_index)
-                .map(|visible| visible.entity.clone());
-            let end = self
-                .document
-                .visible_blocks()
-                .get(current.end_index)
-                .map(|visible| visible.entity.clone());
-            let mut painted_ids: std::collections::HashSet<EntityId> =
-                self.cross_block_selection_painted.iter().copied().collect();
-            if let Some(start) = &start {
-                let range = Self::endpoint_selection_range(start, current, true, cx);
-                self.paint_selection_block(start, range, &mut painted_ids, cx);
+            let starts = previous.start_index.min(current.start_index)..=previous.start_index.max(current.start_index);
+            let ends = previous.end_index.min(current.end_index)..=previous.end_index.max(current.end_index);
+            let mut painted = std::mem::take(&mut self.cross_block_selection_painted);
+            let mut touches_tables = self.table_text_selection.is_some() || !self.table_text_selection_painted.is_empty();
+            for index in starts.clone().chain(ends.filter(|index| !starts.contains(index))) {
+                let Some(entity) = self.document.visible_blocks().get(index).map(|row| row.entity.clone()) else { continue };
+                let range = if index == current.start_index || index == current.end_index {
+                    Self::endpoint_selection_range(&entity, current, index == current.start_index, cx)
+                } else if (current.start_index..current.end_index).contains(&index) {
+                    let len = entity.read(cx).clean_visible_len();
+                    (len > 0).then_some(0..len)
+                } else {
+                    None
+                };
+                touches_tables |= entity.read(cx).kind() == crate::components::BlockKind::Table;
+                self.paint_selection_block(&entity, range, &mut painted, cx);
             }
-            if current.end_index != current.start_index
-                && let Some(end) = &end
-            {
-                let range = Self::endpoint_selection_range(end, current, false, cx);
-                self.paint_selection_block(end, range, &mut painted_ids, cx);
-            }
-            let stale = std::mem::replace(
-                &mut self.cross_block_selection_painted,
-                painted_ids.into_iter().collect(),
-            );
-            self.clear_stale_selection_visuals(stale, cx);
-            // 表格格子上的高亮只有在「这一段里可能有表格」时才要重扫；两端没换块时
-            // 中间块覆盖的格子集合不变，整段扫一遍纯属白读。
-            let touches_tables = self.table_text_selection.is_some()
-                || !self.table_text_selection_painted.is_empty()
-                || start.as_ref().is_some_and(|entity| entity.read(cx).kind() == crate::components::BlockKind::Table)
-                || end.as_ref().is_some_and(|entity| entity.read(cx).kind() == crate::components::BlockKind::Table);
-            if touches_tables {
-                self.sync_table_text_selection_visuals(cx);
-            }
+            self.cross_block_selection_painted = painted;
+            if touches_tables { self.sync_table_text_selection_visuals(cx); }
             return;
         }
 
@@ -578,7 +558,7 @@ impl Editor {
         }
         let stale = std::mem::replace(
             &mut self.cross_block_selection_painted,
-            painted_ids.into_iter().collect(),
+            painted_ids,
         );
         self.clear_stale_selection_visuals(stale, cx);
         // 表格格子上的高亮由同一份选区状态派生：整张表落进跨块选区时，格子上也要亮，
@@ -639,11 +619,9 @@ impl Editor {
         }
     }
 
-    fn clear_stale_selection_visuals(&mut self, previous: Vec<EntityId>, cx: &mut Context<Self>) {
-        let painted_ids: std::collections::HashSet<EntityId> =
-            self.cross_block_selection_painted.iter().copied().collect();
+    fn clear_stale_selection_visuals(&mut self, previous: std::collections::HashSet<EntityId>, cx: &mut Context<Self>) {
         for entity_id in previous {
-            if painted_ids.contains(&entity_id) { continue; }
+            if self.cross_block_selection_painted.contains(&entity_id) { continue; }
             #[cfg(test)]
             self.selection_visual_visits.set(self.selection_visual_visits.get() + 1);
             if let Some(block) = self.document.block_entity_by_id(entity_id)

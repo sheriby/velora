@@ -1030,6 +1030,19 @@ mod tests {
         });
         cx.quit();
     }
+    #[gpui::test]
+    fn audit_selection_extends_one_block_without_visiting_its_interior(cx: &mut TestAppContext) {
+        init_editor_test_app(cx);
+        let source = (0..120).map(|i| format!("正文{i}\n\n")).collect();
+        let editor = cx.new(|cx| Editor::from_markdown(cx, source, None));
+        editor.update(cx, |editor, cx| {
+            set_selection(editor, 0, 0, 100, 1, cx);
+            let before = editor.selection_visual_visits.get();
+            set_selection(editor, 0, 0, 101, 1, cx);
+            assert!(editor.selection_visual_visits.get() - before <= 4);
+        });
+    }
+
     /// 拖动定位先按 y 二分到目标行：一次 move 不该逐行扫整个挂载区。
     #[gpui::test]
     async fn dragging_locates_the_target_row_by_bisection(cx: &mut TestAppContext) {
