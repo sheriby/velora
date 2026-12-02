@@ -202,6 +202,7 @@ fn load_and_prune(
     file: &Path,
     policy: HistoryPolicy,
     now: SystemTime,
+    require_valid_metadata: bool,
 ) -> std::io::Result<Vec<HistoryVersion>> {
     let policy = policy.normalized();
     let entries = match std::fs::read_dir(directory(file)?) {
@@ -230,12 +231,16 @@ fn load_and_prune(
             continue;
         };
         let metadata = match std::fs::read(path.with_extension("json")) {
-            Ok(bytes) => {
-                serde_json::from_slice::<Metadata>(&bytes).unwrap_or_else(|error| {
+            Ok(bytes) => match serde_json::from_slice::<Metadata>(&bytes) {
+                Ok(metadata) => metadata,
+                Err(error) if require_valid_metadata => {
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error));
+                }
+                Err(error) => {
                     eprintln!("历史元数据无法解析（{}）：{error}", path.display());
                     Metadata { timestamp_nanos: stamp, source: HistorySource::Legacy }
-                })
-            }
+                }
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Metadata {
                 timestamp_nanos: stamp,
                 source: HistorySource::Legacy,
@@ -326,7 +331,7 @@ pub(crate) fn record_snapshot_at(
     }
     let _guard = lock_history()?;
     let policy = policy.normalized();
-    let versions = load_and_prune(file, policy, now)?;
+    let versions = load_and_prune(file, policy, now, source == HistorySource::BeforeRestore)?;
     if source == HistorySource::Automatic {
         if let Some(last) = versions
             .iter()
@@ -423,7 +428,7 @@ pub(crate) fn record_snapshot_at(
         }
         return Err(error);
     }
-    load_and_prune(file, policy, now)?;
+    load_and_prune(file, policy, now, false)?;
     Ok(())
 }
 
@@ -436,7 +441,7 @@ pub(crate) fn list_versions(
         return Ok(Vec::new());
     }
     let _guard = lock_history()?;
-    load_and_prune(file, policy, now)
+    load_and_prune(file, policy, now, false)
 }
 
 /// `baseline` 是调用方刚刚为版本校验读过的那份文件内容：保存链路同一次提交里
