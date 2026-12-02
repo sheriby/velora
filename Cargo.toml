@@ -226,6 +226,11 @@ image = { opt-level = 3 }
 serde = { opt-level = 3 }
 serde_json = { opt-level = 3 }
 
+# 测试二进制的未优化展开表超过 Apple 链接器的 24 位偏移范围。一级优化
+# 缩小本包的展开表，保留调试行号、断言以及普通开发构建的增量速度。
+[profile.test.package.velora]
+opt-level = 1
+
 [patch.crates-io]
 block = { path = "vendor/block" }
 gpui-pre = { path = "vendor/gpui/crates/gpui" }
