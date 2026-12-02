@@ -1244,6 +1244,10 @@ impl Editor {
 
     /// Imports one more chunk of the pending tail. Returns whether work remains.
     fn materialize_next_pending_chunk(&mut self, cx: &mut Context<Self>) -> bool {
+        self.materialize_pending_chunk(Self::STEADY_CHUNK_ROOTS, cx)
+    }
+
+    fn materialize_pending_chunk(&mut self, root_budget: usize, cx: &mut Context<Self>) -> bool {
         // 源码视图的按行分块续建：代码/纯文本文档与 markdown 源码回退共用
         // 这条原始字节尾部路径（P6a / P230）。
         if self.document.pending_source().is_some() {
@@ -1268,7 +1272,7 @@ impl Editor {
                 self.buffer.line_count(),
                 tail.lines.len()
             );
-            self.flush_pending_materialization(cx);
+            self.rebuild_document_from_buffer(cx);
             return false;
         }
 
@@ -1415,7 +1419,9 @@ impl Editor {
     /// Materializes every remaining pending line, for callers that must see the
     /// whole document (structural edits, document-wide search).
     pub(crate) fn flush_pending_materialization(&mut self, cx: &mut Context<Self>) {
-        self.document.flush_pending_tail(cx);
+        if self.document.pending_tail().is_some() {
+            self.materialize_pending_chunk(usize::MAX, cx);
+        }
         self.document.flush_pending_source(cx);
         if self.view_mode == ViewMode::Source {
             self.reattach_source_document_spans(cx);
