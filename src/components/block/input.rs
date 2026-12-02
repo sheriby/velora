@@ -101,6 +101,13 @@ impl EntityInputHandler for Block {
             return;
         }
 
+        // Windows IMM 把取消编码为无显式区间的空替换。组合前的内容可能带格式，
+        // 需要编辑器回滚原始字节事务，单纯删除预编辑文本会丢失被覆盖的选区。
+        if range_utf16.is_none() && new_text.is_empty() && self.has_marked_text() {
+            cx.emit(BlockEvent::CancelComposition);
+            return;
+        }
+
         if self.code_language_focus_handle.is_focused(_window) {
             let visible_range = range_utf16
                 .as_ref()

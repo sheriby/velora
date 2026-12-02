@@ -333,3 +333,25 @@ async fn projection_sync_reports_marked_range_changes(cx: &mut TestAppContext) {
     drop(subscription);
 }
 
+
+#[gpui::test]
+async fn audit_ime_01_cancel_replacement_preserves_the_original_selection(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let original = "甲😀乙";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, original.into(), None));
+    redraw(cx);
+    let block = editor.read_with(cx, |editor, _| editor.document.first_root().unwrap().clone());
+    block.update(cx, |block, _| block.selected_range = "甲".len().."甲😀".len());
+    block.update_in(cx, |block, window, cx| {
+        block.replace_and_mark_text_in_range(None, "拼", Some(1..1), window, cx);
+    });
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "甲拼乙");
+    // Windows IMM 的取消分支把空文本交给该入口。
+    block.update_in(cx, |block, window, cx| block.replace_text_in_range(None, "", window, cx));
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(editor.buffer.text(), original);
+        assert!(!editor.has_marked_document_text(cx));
+        assert!(editor.undo_history.is_empty(), "取消不能凭空增添撤销步");
+        assert!(editor.redo_history.is_empty(), "重做不能重新写入预编辑");
+    });
+}

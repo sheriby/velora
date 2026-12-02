@@ -1254,6 +1254,20 @@ impl Editor {
             }
             BlockEvent::RequestRenderedSelectAll => {}
             BlockEvent::PrepareUndo { .. } => {}
+            BlockEvent::CancelComposition => {
+                if !block.read(cx).has_marked_text() { return; }
+                self.finalize_pending_undo_capture(cx);
+                if self.undo_history.last().is_some_and(|entry| entry.kind == crate::components::UndoCaptureKind::ImeComposition) {
+                    self.undo_document(cx);
+                    self.redo_history.pop();
+                }
+                block.update(cx, |block, cx| {
+                    block.code_language_marked_range = None;
+                    block.set_marked_range(None, cx);
+                });
+                self.composition_blocks.retain(|tracked| tracked.entity_id() != block.entity_id() && tracked.upgrade().is_some());
+                self.schedule_autosave(cx);
+            }
             BlockEvent::CompositionChanged => {}
         }
     }

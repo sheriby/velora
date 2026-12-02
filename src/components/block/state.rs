@@ -1256,6 +1256,7 @@ pub enum BlockEvent {
     Changed,
     /// 组合结束可能不改任何字节，撤销与保存仍需收到状态变化。
     CompositionChanged,
+    CancelComposition,
     /// The heading's fold chevron was clicked (roadmap C7). The editor flips
     /// `folded` and re-renders; view-only state, so the document is not
     /// marked dirty.
