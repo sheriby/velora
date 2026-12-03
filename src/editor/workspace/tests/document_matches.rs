@@ -107,7 +107,7 @@ async fn the_hit_table_drives_every_search_path(cx: &mut TestAppContext) {
     let highlighted = editor.read_with(cx, |editor, cx| {
         editor
             .search_highlighted_blocks
-            .iter()
+            .values().flatten()
             .map(|entity| entity.read(cx).search_highlight_ranges.len())
             .sum::<usize>()
     });
@@ -413,10 +413,16 @@ async fn source_mode_search_navigation_only_touches_the_active_chunk(
         assert_ne!(Some(active), first_active, "活动命中应向前推进");
         let total: usize = editor
             .search_highlighted_blocks
-            .iter()
+            .values().flatten()
             .map(|entity| entity.read(cx).search_highlight_ranges.len())
             .sum();
-        assert_eq!(total, 3000, "普通命中高亮应保持原样");
+        let expected_visible = editor.document.visible_blocks().iter()
+            .filter(|entry| editor.entity_is_mounted(entry.entity.entity_id()))
+            .map(|entry| entry.entity.read(cx).display_text().matches("needle").count())
+            .sum::<usize>();
+        assert!(expected_visible > 0);
+        assert_eq!(total, expected_visible, "每一条挂载源码命中都应高亮");
+        assert_eq!(editor.workspace.document_matches.as_ref().unwrap().hits.len(), 3000);
         assert!(
             editor
                 .search_active_blocks

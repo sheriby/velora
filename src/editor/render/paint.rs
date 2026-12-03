@@ -696,6 +696,8 @@ impl Render for Editor {
                 rendered_row_plan.toc_version, rendered_row_plan.visible_len, rendered_row_plan.rendered_mode),
         });
 
+        self.refresh_mounted_search_highlights(cx);
+
         let scroll_content = div()
             .id("editor-scroll-inner")
             .font(editor_text_font(body_font_family))

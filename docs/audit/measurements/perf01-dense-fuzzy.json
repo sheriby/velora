@@ -1,0 +1,961 @@
+{
+  "边界": "M4，本机 stable rustc --edition=2024 --test -O；抽取 search_backend.rs 的模糊匹配原函数；计时从传入 UTF-8 行到返回所有相交区间，开启测试计数器。ABBA，每版本 2 进程，每行长每进程 11 次；不含窗口或按键。",
+  "查询": "甲甲甲终；每行由连续甲和末尾一个终构成。",
+  "源码": "基线 42aa1dcd 的 fuzzy_subsequence_ranges，候选为本提交的 fuzzy_ranges_up_to。",
+  "测试二进制SHA256": {
+    "before": "cff96913fcd63f1f565315ec67c7eb01e3331552bcb4d18bf36c16682b7cbdba",
+    "after": "fa52558bc6e57a433783913960da89d89703df3490986943dd50831c0719ed78"
+  },
+  "毫秒P50与P95": {
+    "513 before": [
+      0.83588,
+      0.84529
+    ],
+    "513 after": [
+      0.01121,
+      0.01663
+    ],
+    "2049 before": [
+      12.88267,
+      12.97375
+    ],
+    "2049 after": [
+      0.03933,
+      0.04429
+    ],
+    "4097 before": [
+      51.27108,
+      51.32646
+    ],
+    "4097 after": [
+      0.07767,
+      0.08667
+    ]
+  },
+  "原始纳秒": [
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 0,
+      "ns": 836167
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 1,
+      "ns": 838167
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 2,
+      "ns": 838083
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 3,
+      "ns": 836083
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 4,
+      "ns": 835875
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 5,
+      "ns": 831209
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 6,
+      "ns": 823833
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 7,
+      "ns": 836500
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 8,
+      "ns": 836416
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 9,
+      "ns": 836959
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 513,
+      "trial": 10,
+      "ns": 838209
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 0,
+      "ns": 12385375
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 1,
+      "ns": 12391750
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 2,
+      "ns": 12534417
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 3,
+      "ns": 13252041
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 4,
+      "ns": 12973750
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 5,
+      "ns": 12513000
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 6,
+      "ns": 12452291
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 7,
+      "ns": 12443875
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 8,
+      "ns": 12561334
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 9,
+      "ns": 12445417
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 2049,
+      "trial": 10,
+      "ns": 12459500
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 0,
+      "ns": 49697625
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 1,
+      "ns": 49757000
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 2,
+      "ns": 50162958
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 3,
+      "ns": 50712333
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 4,
+      "ns": 50934292
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 5,
+      "ns": 51097667
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 6,
+      "ns": 54566250
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 7,
+      "ns": 51280209
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 8,
+      "ns": 48897667
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 9,
+      "ns": 50559166
+    },
+    {
+      "version": "before",
+      "run": 0,
+      "characters": 4097,
+      "trial": 10,
+      "ns": 51308250
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 0,
+      "ns": 16625
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 1,
+      "ns": 10375
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 2,
+      "ns": 13208
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 3,
+      "ns": 11208
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 4,
+      "ns": 10417
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 5,
+      "ns": 12375
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 6,
+      "ns": 13000
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 7,
+      "ns": 11583
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 8,
+      "ns": 10625
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 9,
+      "ns": 10542
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 513,
+      "trial": 10,
+      "ns": 10500
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 0,
+      "ns": 71166
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 1,
+      "ns": 40584
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 2,
+      "ns": 39792
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 3,
+      "ns": 39458
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 4,
+      "ns": 39542
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 5,
+      "ns": 39375
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 6,
+      "ns": 39209
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 7,
+      "ns": 39458
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 8,
+      "ns": 39209
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 9,
+      "ns": 39375
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 2049,
+      "trial": 10,
+      "ns": 39083
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 0,
+      "ns": 86667
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 1,
+      "ns": 77750
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 2,
+      "ns": 77792
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 3,
+      "ns": 77625
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 4,
+      "ns": 77667
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 5,
+      "ns": 77625
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 6,
+      "ns": 77916
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 7,
+      "ns": 76958
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 8,
+      "ns": 77625
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 9,
+      "ns": 77583
+    },
+    {
+      "version": "after",
+      "run": 1,
+      "characters": 4097,
+      "trial": 10,
+      "ns": 77750
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 0,
+      "ns": 16708
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 1,
+      "ns": 11667
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 2,
+      "ns": 12000
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 3,
+      "ns": 12250
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 4,
+      "ns": 14417
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 5,
+      "ns": 10709
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 6,
+      "ns": 10541
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 7,
+      "ns": 11208
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 8,
+      "ns": 11542
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 9,
+      "ns": 10625
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 513,
+      "trial": 10,
+      "ns": 10458
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 0,
+      "ns": 42667
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 1,
+      "ns": 40375
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 2,
+      "ns": 39333
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 3,
+      "ns": 39208
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 4,
+      "ns": 37041
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 5,
+      "ns": 34834
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 6,
+      "ns": 34500
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 7,
+      "ns": 34459
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 8,
+      "ns": 44291
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 9,
+      "ns": 35625
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 2049,
+      "trial": 10,
+      "ns": 34833
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 0,
+      "ns": 89416
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 1,
+      "ns": 77958
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 2,
+      "ns": 85667
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 3,
+      "ns": 81458
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 4,
+      "ns": 77333
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 5,
+      "ns": 77333
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 6,
+      "ns": 77458
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 7,
+      "ns": 85542
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 8,
+      "ns": 80584
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 9,
+      "ns": 77083
+    },
+    {
+      "version": "after",
+      "run": 2,
+      "characters": 4097,
+      "trial": 10,
+      "ns": 76500
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 0,
+      "ns": 850709
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 1,
+      "ns": 845292
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 2,
+      "ns": 843167
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 3,
+      "ns": 817000
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 4,
+      "ns": 825750
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 5,
+      "ns": 812125
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 6,
+      "ns": 811125
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 7,
+      "ns": 815875
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 8,
+      "ns": 818792
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 9,
+      "ns": 810959
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 513,
+      "trial": 10,
+      "ns": 812000
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 0,
+      "ns": 12882667
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 1,
+      "ns": 12929791
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 2,
+      "ns": 12861291
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 3,
+      "ns": 12926000
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 4,
+      "ns": 12956792
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 5,
+      "ns": 12938833
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 6,
+      "ns": 12917541
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 7,
+      "ns": 12935583
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 8,
+      "ns": 12930417
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 9,
+      "ns": 12901958
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 2049,
+      "trial": 10,
+      "ns": 12898875
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 0,
+      "ns": 51311042
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 1,
+      "ns": 51271083
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 2,
+      "ns": 51290542
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 3,
+      "ns": 51303667
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 4,
+      "ns": 51273875
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 5,
+      "ns": 51326459
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 6,
+      "ns": 51271416
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 7,
+      "ns": 51272750
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 8,
+      "ns": 51260083
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 9,
+      "ns": 51297250
+    },
+    {
+      "version": "before",
+      "run": 3,
+      "characters": 4097,
+      "trial": 10,
+      "ns": 51261417
+    }
+  ]
+}

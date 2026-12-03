@@ -23,6 +23,10 @@ impl Editor {
     }
 
     pub(crate) fn schedule_workspace_search(&mut self, cx: &mut Context<Self>) {
+        self.schedule_search(false, cx);
+    }
+
+    pub(super) fn schedule_search(&mut self, typing_query: bool, cx: &mut Context<Self>) {
         self.workspace.retire_search();
         let generation = self.workspace.search_generation;
         let same_query = self
@@ -84,6 +88,10 @@ impl Editor {
             return;
         }
         if scope == WorkspaceSearchScope::Document {
+            if typing_query {
+                self.defer_document_match_scan(cx);
+                return;
+            }
             let hits = self.document_matches(cx);
             self.select_document_match_after_scan(hits.as_deref().map(Vec::as_slice), previous_range);
             self.sync_document_search_highlights(cx);
@@ -408,6 +416,10 @@ impl Editor {
             || self.workspace.search_scope != WorkspaceSearchScope::Document || self.workspace.search_query.trim().is_empty()
         { return; }
         self.workspace.retire_search();
+        self.defer_document_match_scan(cx);
+    }
+
+    fn defer_document_match_scan(&mut self, cx: &mut Context<Self>) {
         let owner = std::sync::Arc::downgrade(&self.workspace.search_owner);
         self.workspace.search_pending = true;
         let editor = cx.entity().downgrade();

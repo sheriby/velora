@@ -224,6 +224,7 @@ pub(crate) struct SearchHighlightKey {
     rendered: bool,
     fold_state_version: u64,
     root_count: usize,
+    visible: [Range<usize>; 2],
 }
 
 #[derive(PartialEq)]

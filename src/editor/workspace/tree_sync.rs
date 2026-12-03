@@ -3,12 +3,41 @@ use crate::editor::source_mapping::{clip_hit_to_span, hit_overlaps};
 use crate::editor::{SourceTargetMapping, ViewMode};
 
 impl Editor {
-    /// Opens a welcome-page recent entry: folders replace the working set,
-    /// files open as a tab in this window.
-    /// Recomputes in-document search highlight ranges (roadmap B2): clears
-    /// the previous blocks, then maps every match through the source→content
-    /// mappings onto the owning block. 工作区范围（所有文件）的命中跳转过去
-    /// 之后同样要看到高亮（此前跳转后无高亮）。
+    fn search_projection_window(&self) -> [Range<usize>; 2] {
+        let initial = 0..self.document.visible_blocks().len().min(128);
+        let Some(plan) = self.rendered_row_plan.as_ref() else { return [initial, 0..0]; };
+        let Some(run) = self.prev_mounted_run.filter(|run| {
+            run.document_identity == self.buffer.identity()
+                && run.plan_version == (self.document.row_meta_version(), self.fold_state_version,
+                    self.toc_state_version, self.document.visible_blocks().len(), self.view_mode == ViewMode::Rendered)
+        }) else { return [initial, 0..0]; };
+        let rows = plan.rows.get(run.row_start..run.row_end).unwrap_or_default();
+        let visible = rows.first().zip(rows.last())
+            .map(|(first, last)| first.visible_start..last.visible_end).unwrap_or(initial);
+        let island = run.focus_island.and_then(|(index, _)| plan.rows.get(index))
+            .map(|row| row.visible_start..row.visible_end).unwrap_or(0..0);
+        [visible, island]
+    }
+
+    fn search_projection_roots(&self, visible: &[Range<usize>; 2]) -> Vec<Entity<crate::components::Block>> {
+        let mut seen = HashSet::new();
+        visible.iter().flat_map(|range| self.document.visible_blocks().get(range.clone()).unwrap_or_default())
+            .filter_map(|entry| self.document.root_ancestor_of(entry.entity.entity_id()))
+            .filter(|root| seen.insert(root.entity_id()))
+            .collect()
+    }
+
+    pub(crate) fn refresh_mounted_search_highlights(&mut self, cx: &mut Context<Self>) {
+        // 键入时匹配表由防抖任务更新，重绘不能先行同步扫描新修订。
+        if self.search_highlight_key.as_ref().is_some_and(|key|
+            key.identity == self.buffer.identity() && key.revision == self.buffer.revision()
+                && key.query == self.workspace.search_query.trim() && key.options == self.search_options()
+                && key.visible != self.search_projection_window())
+        {
+            self.sync_document_search_highlights(cx);
+        }
+    }
+
     pub(crate) fn sync_document_search_highlights(&mut self, cx: &mut Context<Self>) {
         let query = self.workspace.search_query.trim().to_string();
         // 命中高亮有两个入口：搜索面板（原有的）与 vim 的 `/`。vim 只写
@@ -32,6 +61,7 @@ impl Editor {
             rendered: matches!(self.view_mode, ViewMode::Rendered),
             fold_state_version: self.fold_state_version,
             root_count: self.document.root_count(),
+            visible: self.search_projection_window(),
         };
         if active && self.search_highlight_key.as_ref() == Some(&key) {
             // 查询、开关、文档内容、视图模式、折叠状态、块数量都没变，这一次只是
@@ -41,14 +71,25 @@ impl Editor {
             return;
         }
 
-        let previous = std::mem::take(&mut self.search_highlighted_blocks);
-        for entity in &previous {
-            let _ = entity.update(cx, |block, _| {
-                block.search_highlight_ranges.clear();
-                block.search_active_range = None;
-            });
+        let roots = if active { self.search_projection_roots(&key.visible) } else { Vec::new() };
+        let keep_projection = self.search_highlight_key.take().is_some_and(|mut old| {
+            old.visible = key.visible.clone();
+            old == key
+        });
+        let mounted: HashSet<_> = roots.iter().map(Entity::entity_id).collect();
+        self.search_highlighted_blocks.retain(|root, entities| {
+            if keep_projection && mounted.contains(root) { return true; }
+            for entity in entities {
+                entity.update(cx, |block, _| {
+                    block.search_highlight_ranges.clear();
+                    block.search_active_range = None;
+                });
+            }
+            false
+        });
+        for entity in self.search_active_blocks.drain(..) {
+            entity.update(cx, |block, _| block.search_active_range = None);
         }
-        self.search_active_blocks.clear();
         if !active {
             self.search_highlight_key = None;
             cx.notify();
@@ -58,82 +99,41 @@ impl Editor {
         // 命中读那张文档命中表：与结果列表、跳转、全部替换同一份数据。
         // 旧实现是在这里再扫一遍（逐根块取切片喂引擎），于是「列表说有这个命中」
         // 和「高亮画在哪儿」是两次独立计算。
-        let all_hits: Vec<Range<usize>> = self
-            .document_matches(cx)
-            .iter()
-            .flat_map(|hits| hits.iter())
-            .map(|hit| hit.range.clone())
-            .collect();
+        let all_hits = self.document_matches(cx).unwrap_or_default();
         // 活动命中（循环跳转/点击结果选中的那个）单独标记，让用户在多个
         // 命中之间能看出当前在哪一个。
-        let active_range = self.workspace.document_active_range.clone();
-        let mut highlighted = Vec::new();
-        let mut active_marked = Vec::new();
-
-        match self.view_mode {
-            ViewMode::Rendered => {
-                // 只为**与本块有交集的那根块**重建它自己的映射：没沾到命中的块连换算
-                // 都不需要，整篇重拼 source mapping 是白付的 O(文档)。
-                // 判据是「有交集」而不是「被包住」——跨块命中要落到它盖住的每一根块上。
-                for root in self.document.root_blocks().to_vec() {
-                    let Some(span) = self.document.source_span_of(root.entity_id()) else {
-                        continue;
-                    };
-                    let hits = Self::hits_overlapping(&all_hits, &span);
-                    if hits.is_empty() {
-                        continue;
-                    }
-                    let mut mappings = Vec::new();
-                    let mut block_ranges = std::collections::HashMap::new();
-                    self.source_mapping_builds
-                        .set(self.source_mapping_builds.get() + 1);
-                    self.push_root_source_mappings(&root, &mut mappings, &mut block_ranges, cx);
-                    for mapping in &mappings {
-                        let Some((ranges, active_local)) =
-                            Self::search_ranges_for_hits(mapping, &hits, &active_range, cx)
-                        else {
-                            continue;
-                        };
-                        let entity = mapping.entity.clone();
-                        entity.update(cx, |block, _| {
-                            block.search_highlight_ranges = ranges;
-                            block.search_active_range = active_local.clone();
-                        });
-                        if active_local.is_some() {
-                            active_marked.push(entity.clone());
-                        }
-                        highlighted.push(entity);
-                    }
-                }
+        for root in roots {
+            if self.search_highlighted_blocks.contains_key(&root.entity_id()) { continue; }
+            let Some(span) = self.document.source_span_of(root.entity_id()) else {
+                continue;
+            };
+            let hits = Self::hits_overlapping(&all_hits, &span);
+            if hits.is_empty() {
+                continue;
             }
-            ViewMode::Source => {
-                // 源码模式的块是按行切的投影，位置不挂在 `source_span` 上，仍按整篇
-                // 走查算出每块的源码区间。
-                let mappings = self.build_source_target_mappings(cx);
-                for mapping in &mappings {
-                    let hits = Self::hits_overlapping(&all_hits, &mapping.full_source_range);
-                    let Some((ranges, active_local)) =
-                        Self::search_ranges_for_hits(mapping, &hits, &active_range, cx)
-                    else {
-                        continue;
-                    };
-                    let entity = mapping.entity.clone();
-                    entity.update(cx, |block, _| {
-                        block.search_highlight_ranges = ranges;
-                        block.search_active_range = active_local.clone();
-                    });
-                    if active_local.is_some() {
-                        active_marked.push(entity.clone());
-                    }
-                    highlighted.push(entity);
-                }
+            let mut mappings = Vec::new();
+            let mut block_ranges = std::collections::HashMap::new();
+            self.source_mapping_builds
+                .set(self.source_mapping_builds.get() + 1);
+            self.push_root_source_mappings(&root, &mut mappings, &mut block_ranges, cx);
+            let mut highlighted = Vec::new();
+            for mapping in &mappings {
+                let Some(ranges) =
+                    Self::search_ranges_for_hits(mapping, &hits, cx)
+                else {
+                    continue;
+                };
+                let entity = mapping.entity.clone();
+                entity.update(cx, |block, _| {
+                    block.search_highlight_ranges = ranges;
+                });
+                highlighted.push(entity);
             }
+            self.search_highlighted_blocks.insert(root.entity_id(), highlighted);
         }
 
-        self.search_highlighted_blocks = highlighted;
-        self.search_active_blocks = active_marked;
         self.search_highlight_key = Some(key);
-        cx.notify();
+        self.move_active_search_highlight(cx);
     }
 
     /// 只把「活动命中」那一条的单独标记从上一处挪到新处，其余块上的普通命中高亮
@@ -152,7 +152,14 @@ impl Editor {
             return;
         };
         let mut marked = Vec::new();
-        for root in self.document.root_blocks().to_vec() {
+        let mut roots = self.search_projection_roots(&self.search_projection_window());
+        // 导航先设置选区再滚动。下一帧到来前，活动标记已经属于目标段。
+        if let Some(root) = self.active_entity_id.and_then(|id| self.document.root_ancestor_of(id))
+            && !roots.contains(&root)
+        {
+            roots.push(root);
+        }
+        for root in roots {
             let Some(span) = self.document.source_span_of(root.entity_id()) else {
                 continue;
             };
@@ -183,17 +190,17 @@ impl Editor {
     /// 每根块的代价是 O(log 命中数 + 本块命中数)，与块的走查顺序无关。
     /// 旧写法对每根块都把全表重筛一遍，53 227 根块 × 53 227 条命中，一次「下一个」
     /// 实测 26.3 秒——跳转本身不重扫文档，却被这一步拖死。
-    fn hits_overlapping(hits: &[Range<usize>], span: &Range<usize>) -> Vec<Range<usize>> {
+    fn hits_overlapping(hits: &[super::search_engine::SearchHit], span: &Range<usize>) -> Vec<Range<usize>> {
         // 二分只丢「整条都在本块左边」的命中；零宽命中要留在窗口里，所以判据用
         // 严格小于，与 `hit_overlaps` 对空区间的口径一致。
-        let first = hits.partition_point(|hit| hit.end < span.start);
+        let first = hits.partition_point(|hit| hit.range.end < span.start);
         let mut picked = Vec::new();
         for hit in &hits[first..] {
-            if hit.start >= span.end {
+            if hit.range.start >= span.end {
                 break;
             }
-            if hit_overlaps(hit, span) {
-                picked.push(hit.clone());
+            if hit_overlaps(&hit.range, span) {
+                picked.push(hit.range.clone());
             }
         }
         picked
@@ -206,9 +213,8 @@ impl Editor {
     fn search_ranges_for_hits(
         mapping: &SourceTargetMapping,
         hits: &[Range<usize>],
-        active_range: &Option<Range<usize>>,
         cx: &App,
-    ) -> Option<(Vec<Range<usize>>, Option<Range<usize>>)> {
+    ) -> Option<Vec<Range<usize>>> {
         let block_start = mapping.full_source_range.start;
         let block_end = mapping.full_source_range.end;
         let mut ranges = Vec::new();
@@ -234,13 +240,7 @@ impl Editor {
                 ranges.push(range);
             }
         }
-        if ranges.is_empty() {
-            return None;
-        }
-        let active_local = active_range
-            .as_ref()
-            .and_then(|active| Self::active_range_on_mapping(mapping, active, cx));
-        Some((ranges, active_local))
+        (!ranges.is_empty()).then_some(ranges)
     }
 
     /// 活动命中落在这一块上的那一段——跨块命中只取属于本块的那一截。

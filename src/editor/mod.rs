@@ -430,7 +430,7 @@ pub struct Editor {
     pub(super) show_welcome: bool,
     /// Blocks currently carrying in-document search highlights (roadmap B2);
     /// tracked so the next sync can clear them cheaply.
-    pub(super) search_highlighted_blocks: Vec<Entity<Block>>,
+    pub(super) search_highlighted_blocks: HashMap<EntityId, Vec<Entity<Block>>>,
     /// 上一次画上「活动命中」单独标记的那几根块；循环跳转只挪这几块上的标记。
     pub(super) search_active_blocks: Vec<Entity<Block>>,
     /// 上一次全量高亮同步的输入指纹。对得上就走只挪标记的快路径。
@@ -1132,7 +1132,7 @@ impl Editor {
             mermaid_preview: None,
             pending_folder_choice: None,
             show_welcome: false,
-            search_highlighted_blocks: Vec::new(),
+            search_highlighted_blocks: HashMap::new(),
             search_active_blocks: Vec::new(),
             search_highlight_key: None,
             quick_open: None,

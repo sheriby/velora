@@ -141,7 +141,12 @@ async fn random_documents_keep_all_four_search_paths_on_one_hit_set(
 
         let (editor, cx) =
             cx.add_window_view(|_, cx| Editor::from_markdown(cx, markdown.clone(), None));
-        cx.run_until_parked();
+        // 这项全篇一致性断言要求整份短夹具实际挂载；离屏导航由大文档窗口测试覆盖。
+        cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(16384.0)));
+        for _ in 0..3 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        }
         editor.update(cx, |editor, cx| {
             editor.workspace.is_open = true;
             editor.workspace.active_tab = WorkspaceTab::Search;
@@ -180,7 +185,7 @@ async fn random_documents_keep_all_four_search_paths_on_one_hit_set(
         let highlighted = editor.read_with(cx, |editor, cx| {
             editor
                 .search_highlighted_blocks
-                .iter()
+                .values().flatten()
                 .map(|entity| entity.read(cx).search_highlight_ranges.len())
                 .sum::<usize>()
         });

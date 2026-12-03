@@ -609,7 +609,7 @@ async fn document_find_highlights_map_only_the_blocks_with_hits(cx: &mut TestApp
     let texts = editor.read_with(cx, |editor, cx| {
         editor
             .search_highlighted_blocks
-            .iter()
+            .values().flatten()
             .map(|block| block.read_with(cx, |block, _cx| block.display_text().to_string()))
             .collect::<Vec<_>>()
     });
@@ -994,5 +994,62 @@ fn audit_find_typing_defers_content_scans_until_the_latest_revision(cx: &mut Tes
         assert_eq!(hits.len(), 1);
         assert_eq!(editor.buffer.slice(hits[0].range.clone()), "abc");
         assert_eq!(editor.document_match_scans.get(), initial + 1);
+    });
+}
+
+#[gpui::test]
+fn audit_perf01_dense_search_projects_only_mounted_rows_and_keeps_tail_navigation(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let text = "命中正文\n\n".repeat(4096);
+    let tail = text.rfind("命中").unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown_with_chunk_budget(cx, text, None, usize::MAX)
+    });
+    view.update(|window, cx| window.draw(cx).clear(cx));
+    view.run_until_parked();
+    editor.update(view, |editor, cx| {
+        editor.open_document_find(cx);
+        editor.workspace.search_query = "命中".into();
+        let before = editor.source_mapping_builds.get();
+        editor.sync_document_search_highlights(cx);
+        assert_eq!(editor.document_matches(cx).unwrap().len(), 4096);
+        let projections = editor.source_mapping_builds.get() - before;
+        assert!(projections < 128, "首屏投影处理了 {projections} 个根块");
+        editor.jump_to_document_search_range(tail..tail + "命中".len(), cx);
+    });
+    for _ in 0..4 {
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        view.run_until_parked();
+    }
+    editor.read_with(view, |editor, cx| {
+        assert_eq!(editor.capture_source_selection_snapshot(cx).range, tail..tail + "命中".len());
+        let root = editor.document.root_blocks().iter().find(|root|
+            editor.document.source_span_of(root.entity_id()).is_some_and(|range| range.start == tail)).unwrap();
+        assert_eq!(root.read(cx).search_highlight_ranges, vec![0.."命中".len()]);
+    });
+}
+
+#[gpui::test]
+fn audit_perf01_typing_in_find_scans_only_the_final_query(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "甲乙丙。甲乙。".into(), None));
+    view.update(|window, cx| {
+        editor.update(cx, |editor, cx| editor.open_document_find(cx));
+        window.draw(cx).clear(cx);
+    });
+    let before = editor.read_with(view, |editor, _| editor.document_match_scans.get());
+    for key in ["甲", "乙", "丙"] { view.simulate_input(key); }
+    editor.read_with(view, |editor, _| {
+        assert_eq!(editor.workspace.search_query, "甲乙丙");
+        assert_eq!(editor.document_match_scans.get(), before, "搜索框每次输入都同步扫描全文");
+    });
+    view.cx.executor().advance_clock(std::time::Duration::from_millis(200));
+    view.run_until_parked();
+    editor.read_with(view, |editor, _| {
+        let table = editor.workspace.document_matches.as_ref().unwrap();
+        assert_eq!(table.query, "甲乙丙");
+        assert_eq!(table.hits.len(), 1);
+        assert_eq!(table.hits[0].range, 0.."甲乙丙".len());
+        assert_eq!(editor.document_match_scans.get(), before + 1);
     });
 }

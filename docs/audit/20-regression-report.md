@@ -133,3 +133,7 @@ cargo test --bin velora -- --ignored \
 ## MER-03 图表预览的原尺寸与局部解码
 
 512 个节点构成的宽链在旧版 100% 预览仅有 4,096 px，SVG 固有宽度实测 73,978.16 px。修复后预览逻辑画布宽度与原图误差小于 1 px。另用带非零 viewBox 原点的 60,000 px 双色图，在 100% 和 200% 分别取首、尾 200 px 宽的区域，通过 GPUI SVG 解码得到 400 设备像素宽的图，按 BGRA 字节区分图首红色、图尾蓝色，验证了位置和过采样尺寸。两条 `audit_mer03` 及 51 条 `mermaid` 用例均通过，覆盖缩放、平移、主题、键盘与焦点。采样到 CPU 解码，没有测物理面板的光学效果。
+
+## PERF-01 搜索结果一致性
+
+运行测试二进制的 `document_matches`、`document_find`、`jumping_between_matches_leaves --ignored --nocapture` 与 `search_random_consistency --ignored --nocapture`。前两组分别 8、25 项通过。4,096 个带命中段的投影降到 128 个以内；十次跳转的初版重复投影 151 块，保留相邻视口交集后为 97 块。24 轮随机用例无跳过，整段夹具全部挂载时结果、高亮、导航和替换数量逐轮相同。

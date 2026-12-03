@@ -84,7 +84,7 @@ impl Editor {
                     SearchInputKind::Query => {
                         if editor.workspace.search_query != value {
                             editor.workspace.search_query = value;
-                            editor.schedule_workspace_search(cx);
+                            editor.schedule_search(true, cx);
                         }
                     }
                     SearchInputKind::Replace => editor.workspace.replace_query = value,

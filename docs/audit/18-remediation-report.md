@@ -37,7 +37,7 @@
 | IME-01 | Blocked | ed5f619d | 组合期间的空隐式替换进入取消分支，回滚本次预编辑，清理标记和临时重做，恢复选中的原文。平台取消信号仍待实机验收。 | `audit_ime_01_cancel_replacement_preserves_the_original_selection` |
 | ARCH-01 | Fixed | 本轮 | 启动和保存设置去掉进程级环境写入。每次调用固定 HTTP 客户端，三个协议沿用同一客户端完成后续工具轮次。空设置交给系统启动环境。 | `audit_arch01_each_protocol_uses_the_saved_proxy_for_its_request`、`audit_arch01_switching_proxy_keeps_inflight_turns_on_the_original_connection`、`audit_arch01_clearing_preferences_inherits_the_launch_proxy` |
 | DEP-01 | Blocked | 14c47899 | 锁定 rustls 0.23.46、rustls-webpki 0.103.16 与 h2 0.4.16；三者在 ARM64 的正常依赖树中。跨平台和真实端点验收待补。 | `cargo tree --locked` |
-| PERF-01 | In Progress | c75e78c5 | 编辑后原先在防抖前同步匹配。120 ms 后后台扫描最新快照，回写校验查询、身份、选项和修订。显式导航的立即可用和全文匹配表保留。834c6ddc 在最早起点已失配时即结束该行，覆盖末字符存在但中间缺字的退化。 | `audit_find_typing_defers_content_scans_until_the_latest_revision` |
+| PERF-01 | Fixed | c75e78c5、本次搜索修复 | 查询与正文输入共用防抖；文档保留完整命中表，显示层只增量投影挂载行。模糊长行用单字符位置索引定位后继，连续同字符合并查找，保留重叠命中。 | 24 轮随机用例覆盖列表、高亮、跳转、替换；[模糊匹配 A/B](measurements/perf01-dense-fuzzy.json) |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |
 | UI-01 | In Progress | — | 自绘正文缺少有稳定 ID 的文本语义，读屏无法按文本范围编辑。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
