@@ -163,3 +163,7 @@ FS-11 原生探针现在自行创建隔离应用包及用户配置。以 `python
 ## PERF-04 历史提交顺序
 
 增强 `one_autosave_round_verifies_the_target_file_twice`，修复前写历史和前台线程 ID 相同。修复后仍校验两次，真实历史字节与磁盘一致，写入线程与前台不同。投递三个快照并立即释放窗口接收者，读取历史依次还原 LF、BOM 和 CRLF。修复后运行 `save_autosave_ime`（35 通过）、`file_history`（65 通过）、有序写入专测（1 通过）。
+
+## DEP-03 打包输入
+
+原 macOS 安装包资源仅有图标。用 `python3 -B scripts/package-provenance.py prepare target/dep03-prepare-final target/release/velora` 从离线锁定依赖图生成 670 项依赖归属，其中 70 项上游分发件只有声明，另收录 20 份 KaTeX 字体散列、OFL 和 FONT_NOTICE。以四个官方仓库的 `git ls-remote` 核对 SHA，并从 Rust 安装 action 的源码确认默认工具链为 stable。`bash -n scripts/package-macos.sh` 通过。

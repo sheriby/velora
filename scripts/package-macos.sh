@@ -5,7 +5,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(awk -F '"' '/^version = / { print $2; exit }' "$REPO_ROOT/Cargo.toml")"
 PACKAGE_VERSION="${VERSION%%[-+]*}"
 PACKAGE_WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/velora-package.XXXXXX")"
-OUTPUT_DIR="$REPO_ROOT/dist"
+OUTPUT_DIR="${VELORA_PACKAGE_OUTPUT_DIR:-$REPO_ROOT/dist}"
 APP_BUNDLE="$PACKAGE_WORK_DIR/payload/velora.app"
 ICONSET_DIR="$PACKAGE_WORK_DIR/velora.iconset"
 
@@ -18,7 +18,7 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" \
     "$ICONSET_DIR" "$OUTPUT_DIR"
 
 cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --release --locked
-cp "$REPO_ROOT/target/release/velora" "$APP_BUNDLE/Contents/MacOS/velora"
+cp "${CARGO_TARGET_DIR:-$REPO_ROOT/target}/release/velora" "$APP_BUNDLE/Contents/MacOS/velora"
 cp "$REPO_ROOT/resources/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $PACKAGE_VERSION" \
@@ -48,6 +48,9 @@ render_icon 512 icon_512x512.png
 render_icon 1024 icon_512x512@2x.png
 iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/velora.icns"
 
+python3 "$REPO_ROOT/scripts/package-provenance.py" prepare "$APP_BUNDLE/Contents/Resources" \
+    "$APP_BUNDLE/Contents/MacOS/velora"
+
 plutil -lint "$APP_BUNDLE/Contents/Info.plist"
 test -x "$APP_BUNDLE/Contents/MacOS/velora"
 
@@ -74,5 +77,6 @@ productbuild \
 
 pkgutil --expand-full "$PKG_OUTPUT" "$PACKAGE_WORK_DIR/expanded-package"
 test -f "$PACKAGE_WORK_DIR/expanded-package/velora-component.pkg/Payload/velora.app/Contents/Info.plist"
+python3 "$REPO_ROOT/scripts/package-provenance.py" seal "$PKG_OUTPUT" "$APP_BUNDLE/Contents/Resources/BUILD-INPUTS.json"
 echo "已生成：$APP_OUTPUT"
 echo "已生成：$PKG_OUTPUT"

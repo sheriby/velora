@@ -54,7 +54,7 @@
 | ARCH-02 | Fixed | 71ef2c50 | 锁只保证互斥，迟到的旧写入仍能覆盖新现场。采集时分配单调序号，拒收乱序旧任务。 | `audit_session_late_old_write_preserves_newest_snapshot` |
 | PLATFORM-01 | Blocked | — | Windows 监听器溢出会丢事件，macOS 的 FSEvents 无法触发相同的系统完成状态。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | DEP-02 | Blocked | 87775d8a、df7c6b40 | ARM64 上修正 Apple Blocks 的外部静态符号绑定，测试包使用一级优化，将展开表从 21,459,396 压至 14,612,996 字节。受控失败能回溯到导出函数和断言。两种架构的 Blocks 测试分别通过，x86_64 应用已交叉检查。 | [回溯与跨架构命令](20-regression-report.md)、[Intel 实机条件](21-remaining-issues.md) |
-| DEP-03 | In Progress | — | 已保存本机 SDK、链接器、Rust、子模块与关键文件哈希。CI runner、打包工具和外部资源仍会漂移，安装包归属及双构建一致性待验。[构建环境记录](measurements/remediation-environment.json) | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| DEP-03 | In Progress | 本次打包修复 | 安装包记录锁文件、工具链、SDK、构建输入、可执行文件和第三方归属，包外摘要可离线复算。发布工作流中的四个 action 固定到实际解析的提交。 | ARM64 预生成清单覆盖 670 个依赖和 KaTeX 字体；实际安装包双构建继续验收。 |
 | REL-02 | Fixed | 1ab88e48 | 导出错误原来可在成功测试中提前返回。成功组使用 CI 指定的浏览器并核验格式、页或长图尺寸；用假浏览器会失败。 | `render_pdf_from_print_html_uses_chromium_print_pipeline`、`long_image_height_covers_content_beyond_the_viewport` |
 | PERF-12 | Fixed | 9262702a | 当前根无需从头枚举，先查文档已有位置索引并核对实体，缺失时回退。512 段最后一根定位访问不超过两次。 | `audit_tail_mapping_uses_indexed_root_location` |
 | RES-05 | Fixed | 本次 SVG 缓存修复 | 公式缓存持续限制到 512 个文件和 64 MiB，以原子替换处理并发写。窗口持有 SVG 正文，最后一个使用者退出后释放解码图。 | `audit_res05_continuous_writes_enforce_the_disk_quota_in_one_session` |

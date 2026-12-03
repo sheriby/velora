@@ -54,7 +54,7 @@ jobs:
             runner: windows-2025
             target: x86_64-pc-windows-msvc
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
@@ -78,7 +78,7 @@ jobs:
           PY
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
 
@@ -98,6 +98,7 @@ jobs:
           bash scripts/package-macos.sh
           version="$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)"
           mv "dist/velora-$version.pkg" "dist/velora-$version-$PACKAGE_PLATFORM.pkg"
+          mv "dist/velora-$version.pkg.provenance.json" "dist/velora-$version-$PACKAGE_PLATFORM.pkg.provenance.json"
 
       - name: Package Windows
         if: matrix.platform == 'windows-x64'
@@ -105,12 +106,13 @@ jobs:
         run: ./scripts/package-windows.ps1
 
       - name: Upload packages
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.platform }}
           path: |
             dist/*.pkg
             dist/*-setup.exe
+            dist/*.provenance.json
           if-no-files-found: error
 
   release:
@@ -121,12 +123,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
       - name: Download packages
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-*
           path: dist
@@ -155,6 +157,7 @@ jobs:
             "dist/velora-$version-macos-arm64.pkg" \
             "dist/velora-$version-macos-x64.pkg" \
             "dist/velora-$version-windows-x64-setup.exe" \
+            dist/*.provenance.json \
             "${flags[@]}"
 
   update_notes:
@@ -164,7 +167,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 

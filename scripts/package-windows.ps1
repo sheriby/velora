@@ -57,11 +57,17 @@ try {
         throw 'exe 未嵌入 Common-Controls manifest，拒绝打包。'
     }
 
+    $env:VELORA_NSIS_COMPILER = $nsisCompiler.Source
+    $notices = Join-Path $repoRoot 'target\package-notices'
+    & python scripts/package-provenance.py prepare $notices $binaryPath
+    if ($LASTEXITCODE -ne 0) { throw '构建输入与归属清单生成失败。' }
     & $nsisCompiler.Source /INPUTCHARSET UTF8 "/DVELORA_VERSION=$version" "/DVELORA_PRODUCT_VERSION=$productVersion" "/DREPO_ROOT=$repoRoot" scripts/package-windows.nsi
     if ($LASTEXITCODE -ne 0) { throw 'NSIS 打包失败。' }
 
     $packagePath = Join-Path $repoRoot "dist\velora-$version-windows-x64-setup.exe"
     if ((Get-Item $packagePath).Length -eq 0) { throw '安装包为空。' }
+    & python scripts/package-provenance.py seal $packagePath (Join-Path $notices 'BUILD-INPUTS.json')
+    if ($LASTEXITCODE -ne 0) { throw '安装包摘要生成失败。' }
     Write-Host "已生成：$packagePath"
 }
 finally {

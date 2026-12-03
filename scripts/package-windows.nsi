@@ -32,6 +32,8 @@ Section "安装 Velora" SEC_MAIN
   SetOutPath "$INSTDIR"
   File "${REPO_ROOT}\target\release\velora.exe"
   File "${REPO_ROOT}\LICENSE-APACHE"
+  File "${REPO_ROOT}\target\package-notices\BUILD-INPUTS.json"
+  File "${REPO_ROOT}\target\package-notices\THIRD-PARTY.txt"
 
   WriteRegStr HKCU "Software\velora" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\velora" "DisplayName" "Velora"
@@ -65,6 +67,8 @@ Section "Uninstall"
     Quit
   velora_uninstall_can_delete:
   Delete "$INSTDIR\LICENSE-APACHE"
+  Delete "$INSTDIR\BUILD-INPUTS.json"
+  Delete "$INSTDIR\THIRD-PARTY.txt"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\velora"
