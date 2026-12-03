@@ -257,11 +257,12 @@ impl SavedSession {
         }
     }
 
-    pub fn directory(workspace: Option<&Path>) -> Result<PathBuf> {        use sha2::{Digest, Sha256};
+    pub fn directory(workspace: Option<&Path>) -> Result<PathBuf> {
+        use sha2::{Digest, Sha256};
         let key = workspace
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|| "untitled".into());
-        let hash = format!("{:x}", Sha256::digest(key.as_bytes()));
+        let hash = data_encoding::HEXLOWER.encode(&Sha256::digest(key.as_bytes()));
         Ok(super::settings::settings_path()?
             .with_file_name("ai")
             .join("sessions")

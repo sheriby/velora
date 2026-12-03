@@ -15,11 +15,21 @@ pub(crate) struct DiskVersion([u8; 32]);
 impl DiskVersion {
     pub(crate) fn read(file: std::fs::File) -> std::io::Result<Self> {
         use sha2::{Digest, Sha256};
+        use std::io::{BufRead, BufReader, ErrorKind};
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
         let mut digest = Sha256::new();
-        std::io::copy(
-            &mut std::io::BufReader::with_capacity(64 * 1024, file),
-            &mut digest,
-        )?;
+        loop {
+            let bytes = match reader.fill_buf() {
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            if bytes.is_empty() {
+                break;
+            }
+            digest.update(bytes);
+            let length = bytes.len();
+            reader.consume(length);
+        }
         Ok(Self(digest.finalize().into()))
     }
 
@@ -168,6 +178,30 @@ mod tests {
             source_path: Some(Path::new("/notes/draft.md").to_path_buf()),
             markdown: "# 恢复内容".to_string(),
         }
+    }
+
+    #[test]
+    fn audit_fs11_sha256_matches_a_persisted_version_across_read_boundaries() {
+        let directory =
+            std::env::temp_dir().join(format!("velora-sha256-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("原稿.md");
+        let bytes = [
+            b"\xef\xbb\xbf".as_slice(),
+            "原文\r\n".repeat(10_000).as_bytes(),
+        ]
+        .concat();
+        let expected = super::DiskVersion([
+            231, 132, 95, 178, 103, 84, 205, 202, 70, 217, 194, 141, 195, 20, 44, 189, 110, 32,
+            105, 134, 235, 86, 106, 150, 153, 62, 16, 12, 165, 128, 179, 197,
+        ]);
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(super::DiskVersion::of(&bytes), expected);
+        assert_eq!(
+            super::DiskVersion::read(std::fs::File::open(path).unwrap()).unwrap(),
+            expected
+        );
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

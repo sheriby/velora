@@ -377,7 +377,7 @@ pub(crate) fn receive_package(
         magic.starts_with(package.platform.magic()),
         "安装包格式无效"
     );
-    let actual = format!("{:x}", checksum.finalize());
+    let actual = data_encoding::HEXLOWER.encode(&checksum.finalize());
     let expected = package
         .digest
         .as_ref()
@@ -468,7 +468,7 @@ mod tests {
             name: "velora.pkg".into(),
             url: format!("{RELEASES_URL}/download/v0.2.5/velora.pkg"),
             size: 8,
-            digest: Some(format!("sha256:{:x}", Sha256::digest(bytes))),
+            digest: Some("sha256:0f1fd6a4a69393cd1fe365b9d0d26a6301ca934c64a2da523815b7c330e8d7df".into()),
             platform: UpdatePlatform::MacOsArm64,
         };
         let cancelled = AtomicBool::new(false);

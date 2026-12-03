@@ -33,7 +33,7 @@ impl MemoryUpdateBackend {
             "draft": false, "prerelease": false, "published_at": "2026-10-17T00:00:00Z",
             "assets": [{"name": name, "state": "uploaded", "size": payload.len(),
                 "browser_download_url": format!("{}/download/v999.0.0/{name}", update::RELEASES_URL),
-                "digest": format!("sha256:{:x}", Sha256::digest(&payload))}]
+                "digest": format!("sha256:{}", data_encoding::HEXLOWER.encode(&Sha256::digest(&payload)))}]
         }]).to_string();
         Self {
             root,
