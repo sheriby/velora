@@ -232,20 +232,22 @@ fn load_and_prune(
             continue;
         };
         let metadata = match std::fs::read(path.with_extension("json")) {
-            Ok(bytes) => match serde_json::from_slice::<Metadata>(&bytes) {
-                Ok(metadata) => metadata,
-                Err(error) if require_valid_metadata => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error));
+            Ok(bytes) => {
+                let decoded = serde_json::from_slice::<Metadata>(&bytes)
+                    .map_err(std::io::Error::other)
+                    .and_then(|metadata| Ok((timestamp(metadata.timestamp_nanos)?, metadata.source)));
+                match decoded {
+                    Ok(version) => Some(version),
+                    Err(error) if require_valid_metadata => {
+                        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error));
+                    }
+                    Err(error) => {
+                        eprintln!("历史元数据无效（{}）：{error}", path.display());
+                        None
+                    }
                 }
-                Err(error) => {
-                    eprintln!("历史元数据无法解析（{}）：{error}", path.display());
-                    Metadata { timestamp_nanos: stamp, source: HistorySource::Legacy }
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Metadata {
-                timestamp_nanos: stamp,
-                source: HistorySource::Legacy,
-            },
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
         if path
@@ -255,10 +257,14 @@ fn load_and_prune(
         {
             continue;
         }
+        let (timestamp, source) = match metadata {
+            Some(version) => version,
+            None => (timestamp(stamp)?, HistorySource::Legacy),
+        };
         versions.push(HistoryVersion {
             path,
-            timestamp: timestamp(metadata.timestamp_nanos)?,
-            source: metadata.source,
+            timestamp,
+            source,
             sequence: stamp,
         });
     }

@@ -742,3 +742,34 @@ fn failed_history_publish_does_not_expose_a_partial_snapshot() {
         );
     });
 }
+
+#[test]
+fn acceptance_persistence_invalid_timestamp_allows_normal_history_but_blocks_restore() {
+    fixture(|path| {
+        let policy = HistoryPolicy::default();
+        record_snapshot_at(path, b"old", HistorySource::Manual, policy, time(0)).unwrap();
+        let original = list_versions(path, policy, time(0)).unwrap().remove(0);
+        std::fs::write(
+            original.path.with_extension("json"),
+            format!(r#"{{"timestamp_nanos":{},"source":"Manual"}}"#, u128::MAX),
+        )
+        .unwrap();
+        let attempt = record_snapshot_at(path, b"new", HistorySource::Manual, policy, time(1));
+        assert!(attempt.is_ok(), "普通保存须能保留两份历史：{attempt:?}");
+        let versions = list_versions(path, policy, time(1)).unwrap();
+        assert_eq!(versions.len(), 2);
+        assert_eq!(read_snapshot_bytes(&versions[0].path).unwrap(), b"new");
+        assert_eq!(read_snapshot_bytes(&versions[1].path).unwrap(), b"old");
+        assert_eq!(versions[1].source, HistorySource::Legacy);
+        assert!(
+            record_snapshot_at(
+                path,
+                b"backup",
+                HistorySource::BeforeRestore,
+                policy,
+                time(2)
+            )
+            .is_err()
+        );
+    });
+}
