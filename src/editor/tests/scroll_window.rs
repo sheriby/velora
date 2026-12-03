@@ -1828,3 +1828,18 @@ async fn audit_render_focus_follows_window_and_current_document_membership(cx: &
     }));
 
 }
+
+#[gpui::test]
+fn audit_res04_cached_geometry_stores_equal_unvisited_rows_once(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let text = "相同段落\n\n".repeat(4096);
+    let (editor, view) = cx.add_window_view(|_, cx|
+        Editor::from_markdown_with_chunk_budget(cx, text, None, usize::MAX));
+    for _ in 0..3 { redraw(view); }
+    editor.read_with(view, |editor, cx| {
+        let saved = editor.capture_document_view(&editor.buffer.text(), cx);
+        let rows = &saved.row_layout.as_ref().unwrap().rows;
+        eprintln!("视图测量记录 {}，逻辑行 {}", rows.len(), rows.iter().map(|row| row.count).sum::<usize>());
+        assert!(rows.len() < 128, "保存一个首屏为 4096 个段落保留了 {} 条测量记录", rows.len());
+    });
+}

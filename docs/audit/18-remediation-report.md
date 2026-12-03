@@ -45,7 +45,7 @@
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |
-| RES-04 | In Progress | 本次分屏正文修复 | 标签持有不可变共享正文，共享缓冲按修订提供弱引用快照。两个组的 1,114,112 字节缓存由两份降为一份。行测量的留存继续单独验证。 | `audit_res04_clean_split_tabs_retain_one_copy_of_the_same_revision` |
+| RES-04 | Fixed | 610d11f6、本次视图修复 | 分屏共享同修订的不可变正文；未测量且同高的连续单块行压缩为区间。实测行、分组边界和焦点岛独立保留。关闭最后一个窗口后正文弱引用不可升级。 | [快照、测量与进程峰值](measurements/res04-retention.json)，六项阅读位置回归 |
 | MER-02 | Fixed | 本次 SVG 缓存修复 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 | `audit_mer02_continuous_writes_bound_both_svg_directories` |
 | MER-03 | Fixed | 本次图表预览修复 | 旧预览把受 4,096 px 限制的正文缩略图尺寸用于 100%。现按 SVG 固有大小布局画布，用原始 viewBox 偏移和缩放生成当前视口的矢量切片。128 px 对齐让小幅平移复用同一片。 | `audit_mer03_original_size_of_a_wide_diagram_keeps_native_coordinates`、`audit_mer03_rasterizes_the_selected_vector_region_at_zoom` |
 | IME-02 | Blocked | — | Windows 组合结束、候选位置及焦点迁移依赖 IMM 消息顺序，本机为 macOS ARM64。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |

@@ -643,27 +643,31 @@ impl Editor {
             .prev_mounted_run
             .filter(|run| self.mounted_run_is_addressable(*run));
         let strides = plan.strides();
-        let mut rows = plan
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(row, planned)| DocumentRowMeasurement {
-                visible_start: planned.visible_start,
-                visible_end: planned.visible_end,
-                height: strides.get(row).copied().unwrap_or(0.0)
-                    - plan.gaps.get(row + 1).copied().unwrap_or(0.0),
-                measured: self.row_stride_cache.contains_key(&planned.first_id),
-            })
-            .collect::<Vec<_>>();
-        // 最后一帧的真实行高尚未进下一帧的缓存，离开前必须一并带走。
-        if let Some(mounted) = mounted {
-            for (row, child) in mounted.rows() {
-                if let Some(bounds) = self.scroll_handle.bounds_for_item(child)
-                    && let Some(measurement) = rows.get_mut(row)
-                {
-                    measurement.height = f32::from(bounds.size.height);
-                    measurement.measured = true;
+        let mut mounted_heights = std::collections::HashMap::new();
+        if let Some(run) = mounted {
+            for (row, child) in run.rows() {
+                if let Some(bounds) = self.scroll_handle.bounds_for_item(child) {
+                    mounted_heights.insert(row, f32::from(bounds.size.height));
                 }
+            }
+        }
+        let mut rows: Vec<DocumentRowMeasurement> = Vec::new();
+        for (row, planned) in plan.rows.iter().enumerate() {
+            let actual = mounted_heights.get(&row).copied();
+            let measured = actual.is_some() || self.row_stride_cache.contains_key(&planned.first_id);
+            let height = actual.unwrap_or_else(|| strides.get(row).copied().unwrap_or(0.0)
+                - plan.gaps.get(row + 1).copied().unwrap_or(0.0));
+            // 同高且一行对应一个可见块的未测区间可以精确复原，分组行和实测值独立保存。
+            if !measured && planned.visible_end == planned.visible_start + 1
+                && let Some(last) = rows.last_mut()
+                && !last.measured && last.height == height && last.visible_end == planned.visible_start
+                && last.visible_end - last.visible_start == last.count
+            {
+                last.visible_end = planned.visible_end;
+                last.count += 1;
+            } else {
+                rows.push(DocumentRowMeasurement { count: 1, visible_start: planned.visible_start,
+                    visible_end: planned.visible_end, height, measured });
             }
         }
         Some(Arc::new(DocumentRowLayout {
@@ -672,7 +676,7 @@ impl Editor {
             rendered_mode: plan.rendered_mode,
             row_start: mounted.map(|run| run.row_start),
             mounted_visible_end: mounted.and_then(|run| run.row_end.checked_sub(1))
-                .and_then(|row| rows.get(row)).map(|row| row.visible_end),
+                .and_then(|row| plan.rows.get(row)).map(|row| row.visible_end),
             rows,
         }))
     }
@@ -713,18 +717,18 @@ impl Editor {
                 .is_some_and(|theme| Arc::ptr_eq(theme, &layout.theme))
             && plan.rendered_mode == layout.rendered_mode
         {
-            for (row, (measurement, planned)) in layout.rows.iter().zip(&plan.rows).enumerate() {
-                if measurement.visible_start != planned.visible_start
-                    || measurement.visible_end != planned.visible_end
-                {
-                    break;
+            'measurements: for measurement in &layout.rows {
+                for member in 0..measurement.count {
+                    let row = restored_rows;
+                    let Some(planned) = plan.rows.get(row) else { break 'measurements };
+                    let start = measurement.visible_start + member;
+                    let end = if measurement.count == 1 { measurement.visible_end } else { start + 1 };
+                    if planned.visible_start != start || planned.visible_end != end { break 'measurements; }
+                    let stride = measurement.height + plan.gaps.get(row + 1).copied().unwrap_or(0.0);
+                    plan.set_stride(row, stride);
+                    if measurement.measured { self.row_stride_cache.insert(planned.first_id, stride); }
+                    restored_rows += 1;
                 }
-                let stride = measurement.height + plan.gaps.get(row + 1).copied().unwrap_or(0.0);
-                plan.set_stride(row, stride);
-                if measurement.measured {
-                    self.row_stride_cache.insert(planned.first_id, stride);
-                }
-                restored_rows += 1;
             }
         }
         let target = if view.row_anchor.is_some_and(|anchor| anchor.row < restored_rows) {

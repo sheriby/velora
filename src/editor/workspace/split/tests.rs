@@ -2373,8 +2373,13 @@ fn audit_res04_clean_split_tabs_retain_one_copy_of_the_same_revision(cx: &mut Te
             editor.sync_current_document_content();
             let tab = editor.workspace.open_documents.iter().find(|tab| tab.path == path).unwrap();
             assert_eq!(tab.markdown.as_bytes(), text.as_bytes());
-            (tab.markdown.as_ptr() as usize, tab.markdown.len())
+            std::sync::Arc::downgrade(&tab.markdown)
         })).collect();
-        assert_eq!(snapshots[0], snapshots[1], "同修订的两组缓存各保留了一份完整正文");
+        assert!(snapshots[0].ptr_eq(&snapshots[1]), "同修订的两组缓存各保留了一份完整正文");
+        drop(groups);
+        drop(host);
+        view.update(|window, _| window.remove_window());
+        view.run_until_parked();
+        assert!(snapshots[0].upgrade().is_none(), "关闭窗口后仍持有正文快照");
     });
 }

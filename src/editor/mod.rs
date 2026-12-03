@@ -670,6 +670,7 @@ impl PartialEq for DocumentRowLayout {
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct DocumentRowMeasurement {
+    count: usize,
     visible_start: usize,
     visible_end: usize,
     height: f32,

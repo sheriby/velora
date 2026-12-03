@@ -137,3 +137,7 @@ cargo test --bin velora -- --ignored \
 ## PERF-01 搜索结果一致性
 
 运行测试二进制的 `document_matches`、`document_find`、`jumping_between_matches_leaves --ignored --nocapture` 与 `search_random_consistency --ignored --nocapture`。前两组分别 8、25 项通过。4,096 个带命中段的投影降到 128 个以内；十次跳转的初版重复投影 151 块，保留相邻视口交集后为 97 块。24 轮随机用例无跳过，整段夹具全部挂载时结果、高亮、导航和替换数量逐轮相同。
+
+## RES-04 关闭分屏与恢复阅读位置
+
+运行 `audit_res04_clean_split --ignored --nocapture` 和 `audit_res04_cached_geometry --nocapture`。比较实际正文地址与关闭后的弱引用，测得 4,097 行保留 51 条几何记录。另跑 `scroll_window` 58 项与阅读位置 6 项均通过。
