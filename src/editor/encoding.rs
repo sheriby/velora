@@ -67,6 +67,8 @@ pub(crate) fn load_history_document(path: &Path) -> io::Result<LoadedDocument> {
 }
 
 fn decode_loaded_document(path: &Path, raw: Vec<u8>) -> io::Result<LoadedDocument> {
+    #[cfg(test)]
+    FULL_DECODES.set(FULL_DECODES.get() + 1);
     let (shape, text) = FileShape::detect_and_decode(&raw);
     if !shape.is_lossless() {
         return Err(unrepresentable_encoding_error(path));
@@ -76,6 +78,7 @@ fn decode_loaded_document(path: &Path, raw: Vec<u8>) -> io::Result<LoadedDocumen
 
 #[cfg(test)]
 thread_local! {
+    pub(crate) static FULL_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// 测试记账：走 `read_document_string` 的整篇读盘次数（线程级，测试各自隔离）。
     pub(crate) static DOCUMENT_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }

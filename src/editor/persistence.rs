@@ -157,20 +157,38 @@ impl StagedDocumentWrite {
     /// 可移植的原子比较交换，外部写者在这个窗口里改文件会被 rename 覆盖。窗口只
     /// 剩这些调用的间隙（校验紧挨着 rename），要更小只能上跨进程文件锁；
     /// 这里接受现状，不把它误当成「校验通过就绝无覆盖」。
-    pub(super) fn commit_checked(self, path: &Path, expected_version: DiskVersion) -> anyhow::Result<()> {
+    pub(super) fn commit_checked(
+        self,
+        path: &Path,
+        expected_version: DiskVersion,
+    ) -> anyhow::Result<()> {
         let target = std::fs::canonicalize(path)
             .map(|target| canonical_write_target(&target))
             .map_err(|error| ExternalChange {
-                path: path.to_path_buf(), reason: Some(error.to_string()),
+                path: path.to_path_buf(),
+                reason: Some(error.to_string()),
             })?;
         if target != self.target {
             return Err(ExternalChange {
-                path: path.to_path_buf(), reason: Some("文件目标已变化".into()),
-            }.into());
+                path: path.to_path_buf(),
+                reason: Some("文件目标已变化".into()),
+            }
+            .into());
         }
-        verify_file_version(path, expected_version)?;
-        if self.baseline_digest.is_some_and(|expected| expected != expected_version) {
-            return Err(ExternalChange { path: path.to_owned(), reason: None }.into());
+        // 最终校验只需字节身份；解码或保留第二份整篇正文都会阻塞编辑线程。
+        let actual = std::fs::File::open(path)
+            .and_then(DiskVersion::read)
+            .map_err(|error| ExternalChange::read_error(path, error))?;
+        check_disk_version(path, expected_version, actual)?;
+        if self
+            .baseline_digest
+            .is_some_and(|expected| expected != expected_version)
+        {
+            return Err(ExternalChange {
+                path: path.to_owned(),
+                reason: None,
+            }
+            .into());
         }
         Ok(self.commit()?)
     }
@@ -202,6 +220,15 @@ pub(super) struct ExternalChange {
     reason: Option<String>,
 }
 
+impl ExternalChange {
+    fn read_error(path: &Path, error: std::io::Error) -> Self {
+        Self {
+            path: path.to_owned(),
+            reason: Some(error.to_string()),
+        }
+    }
+}
+
 impl std::fmt::Display for ExternalChange {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.reason.as_deref() {
@@ -224,18 +251,28 @@ pub(super) fn is_external_change(error: &anyhow::Error) -> bool {
 
 /// 读盘比对版本，并**把盘上的原始字节一起交回去**：落盘要按这份文件自己的形状重新
 /// 编码（见 [`autosave_payload`]），而校验读的正是同一个文件，不必再读第二遍。
-pub(super) fn verify_file_version(path: &Path, expected_version: DiskVersion) -> anyhow::Result<Vec<u8>> {
-    let document = super::encoding::load_document(path).map_err(|error| ExternalChange {
-        path: path.to_path_buf(),
-        reason: Some(error.to_string()),
-    })?;
-    if DiskVersion::of(&document.raw) != expected_version {
-        return Err(anyhow::Error::new(ExternalChange {
-            path: path.to_path_buf(),
+pub(super) fn verify_file_version(
+    path: &Path,
+    expected_version: DiskVersion,
+) -> anyhow::Result<Vec<u8>> {
+    let raw = std::fs::read(path).map_err(|error| ExternalChange::read_error(path, error))?;
+    check_disk_version(path, expected_version, DiskVersion::of(&raw))?;
+    Ok(raw)
+}
+
+fn check_disk_version(
+    path: &Path,
+    expected: DiskVersion,
+    actual: DiskVersion,
+) -> anyhow::Result<()> {
+    if actual != expected {
+        return Err(ExternalChange {
+            path: path.to_owned(),
             reason: None,
-        }));
+        }
+        .into());
     }
-    Ok(document.raw)
+    Ok(())
 }
 
 /// 后台标签没有未编辑的原始字节，写入前用同一次版本校验读取的文件形状编码。

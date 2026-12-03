@@ -13,6 +13,16 @@ use super::VeloraConfigDirs;
 pub(crate) struct DiskVersion([u8; 32]);
 
 impl DiskVersion {
+    pub(crate) fn read(file: std::fs::File) -> std::io::Result<Self> {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        std::io::copy(
+            &mut std::io::BufReader::with_capacity(64 * 1024, file),
+            &mut digest,
+        )?;
+        Ok(Self(digest.finalize().into()))
+    }
+
     pub(crate) fn of(bytes: &[u8]) -> Self {
         use sha2::{Digest, Sha256};
         Self(Sha256::digest(bytes).into())

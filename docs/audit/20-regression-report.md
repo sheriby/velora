@@ -169,3 +169,5 @@ FS-11 原生探针现在自行创建隔离应用包及用户配置。以 `python
 原 macOS 安装包资源仅有图标。用 `python3 -B scripts/package-provenance.py prepare target/dep03-prepare-final target/release/velora` 从离线锁定依赖图生成 670 项依赖归属，其中 70 项上游分发件只有声明，另收录 20 份 KaTeX 字体散列、OFL 和 FONT_NOTICE。以四个官方仓库的 `git ls-remote` 核对 SHA，并从 Rust 安装 action 的源码确认默认工具链为 stable。`bash -n scripts/package-macos.sh` 通过。
 
 UI-02 补充覆盖子控件持有焦点时的正文编辑动作。旧版在标题「章节」选中「章」后，切到折叠按钮按退格会把标题改为「节」。修复后正文逐字相同，Escape 回到原块且仍选中「章」。执行测试程序的 `audit_ui02` 通过 2 项，`reading_mode` 通过 15 项。
+
+PERF-04 的 `audit_perf04_verified_save_never_decodes_the_opened_bytes_again` 用同一份 UTF-16 文件经过首次校验、暂存和最终校验，旧版计数 2 次，修复后为 0，最终字节等于待写原文。定向运行 `save_autosave_ime` 36 项、`staged` 2 项、`audit_fs11` 3 项均通过。

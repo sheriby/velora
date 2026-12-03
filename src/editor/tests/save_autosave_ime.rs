@@ -1786,3 +1786,33 @@ fn audit_staged_save_detects_byte_only_changes_to_disk() {
     assert_eq!(disk, external, "相同正文的外部 BOM 和 CRLF 必须保留");
     assert!(result.is_err_and(|error| is_external_change(&error)));
 }
+
+#[test]
+fn audit_perf04_verified_save_never_decodes_the_opened_bytes_again() {
+    use crate::editor::encoding::FULL_DECODES;
+    use crate::editor::persistence::{StagedDocumentWrite, verify_file_version};
+    let path = temp_markdown_path("save-raw-check").with_extension("txt");
+    let bytes: Vec<_> = [0xff, 0xfe]
+        .into_iter()
+        .chain(
+            "原文\r\n"
+                .repeat(32_768)
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect();
+    std::fs::write(&path, &bytes).unwrap();
+    let version = crate::config::DiskVersion::of(&bytes);
+    FULL_DECODES.set(0);
+    let baseline = verify_file_version(&path, version).unwrap();
+    let staged =
+        StagedDocumentWrite::prepare_with_baseline(&path, &bytes, Some(&baseline)).unwrap();
+    staged.commit_checked(&path, version).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        FULL_DECODES.get(),
+        0,
+        "两次磁盘原字节身份校验无需解码任何文档"
+    );
+}
