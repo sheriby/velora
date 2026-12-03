@@ -24,7 +24,7 @@
 | PERF-08 | Fixed | `cf55b62a` | 每批复制尚未消费的全部源码。改为推进 UTF-8 字节游标，剩余内容在整次续建使用同一分配，末批释放。追加 15cfc3ca 后，按最后一个块的现有区间接续；首块刚插入汉字也只访问每批的四个新块，逐块核对全文字节和行号。 | `audit_source_tail_keeps_one_allocation_across_batches` |
 | PERF-09 | Fixed | `5d1b8c20` | 源码状态栏从尚未建全的块推算行数。改用缓冲区已有行索引，首帧也计入末尾空行。 | `audit_code_status_counts_unbuilt_tail_and_final_newline` |
 | PERF-10 | Fixed | `f2e16f11` | 在注册表查询前返回纯文本空高亮。TXT 查询数从一降为零，随后打开 Rust 仍有语法高亮。 | `audit_plain_text_skips_registry_before_opening_rust` |
-| PERF-11 | Fixed | `45ee2ff6` | 用窗口焦点弱句柄及树行元数据版本复用定位结果。焦点转移或文档结构变化触发访问，稳定帧和滚动帧归零。 | `audit_render_focus_follows_window_and_current_document_membership`、`daily_render_focus_lookup_benchmark` |
+| PERF-11 | Fixed | `45ee2ff6` | 用窗口焦点弱句柄及树行元数据版本复用定位结果。焦点转移或文档结构变化触发访问，稳定帧和滚动帧归零。另对表格单元格缓存命中和未命中；重建运行时时失效，侧栏获得焦点后持续绘制也省去全表遍历。 | `audit_render_focus_follows_window_and_current_document_membership`、`daily_render_focus_lookup_benchmark`、`audit_perf11_table_and_sidebar_focus_never_rescan_steady_frames` |
 | PERF-13 | Fixed | `79f64d1e` | 普通段首输入误触发全篇脚注编号重建。局部写回成功且该段引用顺序、定义语义不变时沿用原编号；定义和引用变更仍触发重建。 | `audit_daily_footnote_registry_controls` |
 | PERF-14 | Fixed | `dd637a27` | 解码留下原字节却丢弃无损文件形状，接入缓冲区时再次解码。窗口、拖入、工作区和分屏重载共用首次形状。 | `audit_open_uses_the_decoded_shape_once`、编码字节回归 |
 | MD-01 | Fixed | `ec3751f6` | 分隔线与列表共享块开头时按分隔线优先解析。 | `audit_md_01_thematic_break_beats_a_list_marker` |

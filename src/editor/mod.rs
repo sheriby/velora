@@ -105,6 +105,7 @@ pub struct Editor {
     /// 撤销/重做刚把缓冲区摆到目标状态，下一次 `mark_dirty` 就别再重投影盖掉它。
     skip_next_resync: bool,
     table_cells: HashMap<EntityId, TableCellBinding>,
+    table_focus_lookup: std::cell::RefCell<Option<(gpui::WeakFocusHandle, Option<EntityId>)>>,
     /// Which view the editor is currently presenting.
     pub(crate) view_mode: ViewMode,
     focus_mode: bool,
@@ -965,6 +966,7 @@ impl Editor {
             buffer,
             skip_next_resync: false,
             table_cells: HashMap::new(),
+            table_focus_lookup: Default::default(),
             view_mode: if source_mode_fallback_required {
                 ViewMode::Source
             } else {

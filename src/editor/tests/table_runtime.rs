@@ -1381,3 +1381,44 @@ fn audit_perf05_stable_table_redraw_scales_with_visible_rows(cx: &mut TestAppCon
         assert!(tops.windows(2).all(|pair| pair[0] < pair[1]));
     });
 }
+
+#[gpui::test]
+fn audit_perf11_table_and_sidebar_focus_never_rescan_steady_frames(cx: &mut TestAppContext) {
+    use crate::editor::runtime_context::FOCUS_CELL_VISITS;
+    init_editor_test_app(cx);
+    let source = format!("| A | B |\n|---|---|\n{}", "| x | y |\n".repeat(384));
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
+    redraw(view);
+    editor.update_in(view, |editor, window, cx| {
+        let other = cx.focus_handle();
+        other.focus(window, cx);
+        assert!(editor.focused_edit_target_entity_id(window, cx).is_none());
+        let table = editor.document.first_root().unwrap().clone();
+        let tail = table
+            .read(cx)
+            .table_runtime
+            .as_ref()
+            .unwrap()
+            .rows
+            .last()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        for cell_focused in [false, true] {
+            if cell_focused {
+                let focus = tail.read(cx).focus_handle.clone();
+                focus.focus(window, cx);
+            }
+            let expected = cell_focused.then(|| tail.entity_id());
+            assert_eq!(editor.focused_edit_target_entity_id(window, cx), expected);
+            FOCUS_CELL_VISITS.set(0);
+            for _ in 0..3 {
+                assert_eq!(editor.focused_edit_target_entity_id(window, cx), expected);
+            }
+            assert_eq!(FOCUS_CELL_VISITS.get(), 0, "稳定焦点反复遍历了表格单元格");
+        }
+        editor.rebuild_table_runtimes(cx);
+        assert!(editor.focused_edit_target_entity_id(window, cx).is_none());
+    });
+}

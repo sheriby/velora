@@ -669,6 +669,8 @@ impl Editor {
         table: &TableData,
         cx: &mut Context<Self>,
     ) {
+        // 注册新单元格后，先前缓存的外部焦点未命中需要重新判定。
+        self.table_focus_lookup.get_mut().take();
         let reading_mode = table_block.read(cx).reading_mode.clone();
         let header = table
             .header

@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(test)]
+thread_local! { pub(super) static FOCUS_CELL_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 impl Editor {
     /// 这次编辑**可能**改动引用定义集或脚注引用表吗？
     ///
@@ -440,14 +443,33 @@ impl Editor {
         if self.image_preview.is_some() {
             return None;
         }
-        self.document
-            .focused_block_entity_id(window, cx)
-            .or_else(|| {
-                self.table_cells
-                    .values()
-                    .find(|binding| binding.cell.read(cx).focus_handle.is_focused(window))
-                    .map(|binding| binding.cell.entity_id())
+        let focus = window.focused(cx)?;
+        if let Some(binding) = self
+            .active_entity_id
+            .and_then(|id| self.table_cells.get(&id))
+            && binding.cell.read(cx).focus_handle == focus
+        {
+            return Some(binding.cell.entity_id());
+        }
+        if let Some(id) = self.document.focused_block_entity_id(window, cx) {
+            return Some(id);
+        }
+        if let Some((cached, target)) = self.table_focus_lookup.borrow().as_ref()
+            && cached == &focus
+        {
+            return target.filter(|id| self.table_cells.contains_key(id));
+        }
+        let found = self
+            .table_cells
+            .values()
+            .find(|binding| {
+                #[cfg(test)]
+                FOCUS_CELL_VISITS.set(FOCUS_CELL_VISITS.get() + 1);
+                binding.cell.read(cx).focus_handle == focus
             })
+            .map(|binding| binding.cell.entity_id());
+        *self.table_focus_lookup.borrow_mut() = Some((focus.downgrade(), found));
+        found
     }
 
     /// 窗口焦点此刻是不是落在某一个编辑目标（正文块或表格单元格）上。

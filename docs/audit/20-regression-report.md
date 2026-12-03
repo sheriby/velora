@@ -175,3 +175,5 @@ PERF-04 的 `audit_perf04_verified_save_never_decodes_the_opened_bytes_again` �
 DEP-01 在回环地址签发临时叶证书，将测试根传给单个客户端。执行 `node scripts/audit/tls_transport.mjs target/giant-ab-build-messages.jsonl docs/audit/measurements/dep01-local-tls.json`。构件来自 `cargo test --release --locked --bin velora --no-run --message-format=json-render-diagnostics` 的 Cargo 消息。直接连接和 CONNECT 后均收到准确的响应正文，服务器记录两次 h2，另两次因主机名或信任链校验未到达 HTTP 层。此处计入 ARM64 传输栈覆盖；应用协议和 UI 由各自用例覆盖。[运行记录](measurements/dep01-local-tls.json)
 
 FS-11 将两个字节变体分别走三条入口。运行测试程序 `audit_fs11 --test-threads=1`，6 项通过。每次都在首次校验前写入外部字节，再保存或重启。后台保留带脏标的原草稿，两个分屏均保持同一草稿，重启得到可编辑的独立恢复文档；每项另以磁盘原始字节核对外部版本。
+
+PERF-11 的补充用例把焦点先交给外部句柄，再移到 384×2 表格的末格。旧实现在侧栏焦点下连续三次定位读取 2,310 个单元格，修复后两种焦点的三次重复查询各为零。重建表格后旧焦点不再命中。执行 `audit_perf11`，1 项通过。
