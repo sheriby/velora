@@ -22,7 +22,7 @@
 
 | 编号 | 触发及失败 | 修复后经过的入口和断言 |
 | --- | --- | --- |
-| FS-03、FS-11 | 用进程内同步钩子在暂存完成后改写真实文件。只加 BOM 并改用 CRLF 时，磁盘最后读出的是草稿的 UTF-8 LF 字节。 | 工作区替换、同文件另存和暂存提交都进入最后校验。两次写入之间若磁盘变化，则返回冲突，磁盘逐字节等于外部版本。首次校验前只变格式的缺口仍在。 |
+| FS-03、FS-11 | 用进程内同步钩子在暂存完成后改写真实文件。只加 BOM 并改用 CRLF 时，磁盘最后读出的是草稿的 UTF-8 LF 字节。 | 工作区替换、同文件另存和暂存提交都进入最后校验。两次写入之间若磁盘变化，则返回冲突，磁盘逐字节等于外部版本。首次校验前只变格式的后续修复见本报告「FS-11 的首次校验与重启」。 |
 | FS-04、FS-08 | 后台关闭确认或共用计时器取消，分别会移除新草稿或漏掉另一脏页。丢弃后同路径重开、保留相同文字也能重现身份混淆。 | 核对标签身份、每页脏标与落盘字节；批量关闭部分成功时只移除已保存页。分屏提交也校验恢复身份。 |
 | FS-05、FS-06 | 历史元数据损坏阻断普通保存；剪枝后旧路径不能读取仍保留的逻辑版本。 | 坏元数据隔离后普通编辑可存，历史保留刚被替换的磁盘原件；若要恢复旧版且备份不能完成，则中止覆盖。剪枝前后的引用读到相同字节。 |
 | FS-09、FS-10 | 拖入另存面板等待时输入会消失。重启把带 BOM、CRLF 的可信 UTF-16 TXT 草稿当作 Markdown，源码模式断言失败。 | 新输入仍可编辑；恢复 TXT 后再保存，编码、换行和以井号开头的原文均逐字节一致。 |
@@ -89,3 +89,9 @@ cargo test --bin velora -- --ignored \
 以优化后的测试程序额外运行 `audit_`。初轮 44 通过、1 失败、4 忽略，失败在正文图片的 `debug_bounds("image-content")`。GPUI 的 `InteractiveElement:debug_selector` 在 Release 依赖构建中是空操作。用例现直接检查解码像素、两窗口共享的 Arc 及最后窗口关闭后的弱引用，沿用相同的挂载、关页与重绘步骤。修正后同一 Release 过滤器 45 通过、0 失败、4 忽略。
 
 另将 `author_report` 在两版 Release 程序上同样单线程运行。原提交 23 通过、3 失败；修复版 26 通过、3 失败。相同的三项是 `item05_empty_quote_container_does_not_add_a_blank_row`、`item05_math_preview_keeps_the_quote_guides` 和 `item12_all_image_spellings_load_the_actual_local_files`，均断言 Debug 独有的选择器几何。这三项在仓库规定的默认构建中通过。性能探针检查真实正文几何、像素或缓冲区字节，不依赖这些选择器。
+
+## FS-11 的首次校验与重启
+
+`cargo test --bin velora audit_fs11 -- --test-threads=1` 在原实现的三个真实文件字节断言处失败。后台保存关闭写回带外部 BOM 的草稿，分屏保存把外部 CRLF 换回 LF，重启自动保存把草稿覆盖到外部版本。修正后 3 项通过，同时断言后台标签仍在且为脏、分屏保留相同草稿、重启的草稿独立可编辑。
+
+`python3 -B scripts/audit/recovery_byte_versions.py target/release/velora --output docs/audit/measurements/fs11-native-recovery.json` 分别启动四个使用隔离配置的 macOS Release 进程，每次启用自动保存。原字节相同时草稿正常保存并清除快照；只增 BOM、只改 CRLF 或旧数字基线时，磁盘原字节与草稿均保留。[完整磁盘字节与程序 SHA-256](measurements/fs11-native-recovery.json)

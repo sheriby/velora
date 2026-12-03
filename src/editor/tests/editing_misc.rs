@@ -176,7 +176,7 @@ async fn recovery_snapshot_merges_into_open_session_tab(cx: &mut TestAppContext)
                 &path,
                 "unsaved edits\n",
                 snapshot_id,
-                crate::editor::persistence::file_content_version("disk version\n"),
+                crate::config::DiskVersion::of("disk version\n".as_bytes()),
                 window,
                 cx,
             ));

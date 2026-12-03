@@ -1,3 +1,4 @@
+use crate::config::DiskVersion;
 use super::*;
 use crate::components::UndoCaptureKind;
 use super::input_handler::replacement_ranges;
@@ -786,7 +787,7 @@ impl Editor {
                 }
                 _ => match crate::editor::encoding::load_document(&path) {
                     Ok(document) => {
-                        let version = crate::editor::persistence::file_content_version(&document.text);
+                        let version = DiskVersion::of(&document.raw);
                         (document.text, version)
                     }
                     Err(error) => {
@@ -813,7 +814,7 @@ impl Editor {
                         let tab = &mut self.workspace.open_documents[index];
                         tab.markdown = updated;
                         tab.dirty = false;
-                        tab.file_version = crate::editor::persistence::file_content_version(&tab.markdown);
+                        tab.file_version = DiskVersion::of(&bytes);
                     }
                 }
                 Err(error) => {
@@ -863,8 +864,8 @@ impl Editor {
         matcher: &SearchMatcher,
         replacement: &str,
     ) -> WorkspaceReplaceOutcome {
-        let source = match crate::editor::encoding::load_document(path) {
-            Ok(document) => document.text,
+        let (source, expected_version) = match crate::editor::encoding::load_document(path) {
+            Ok(document) => (document.text, DiskVersion::of(&document.raw)),
             Err(error) => {
                 return WorkspaceReplaceOutcome::Failed {
                     detail: format!("无法读取「{}」：{error}", path.display()),
@@ -875,7 +876,6 @@ impl Editor {
         if updated == source {
             return WorkspaceReplaceOutcome::Skipped;
         }
-        let expected_version = crate::editor::persistence::file_content_version(&source);
         match crate::editor::persistence::write_versioned_tab(path, &updated, expected_version) {
             Err(error) if crate::editor::persistence::is_external_change(&error) => WorkspaceReplaceOutcome::Conflict {
                 path: path.to_path_buf(),

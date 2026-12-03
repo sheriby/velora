@@ -8,10 +8,22 @@ use uuid::Uuid;
 
 use super::VeloraConfigDirs;
 
+/// 标识读盘或成功写入时的原始字节。正文相同的编码与换行也有不同身份。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct DiskVersion([u8; 32]);
+
+impl DiskVersion {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
+        use sha2::{Digest, Sha256};
+        Self(Sha256::digest(bytes).into())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) struct RecoverySnapshot {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) base_version: Option<u64>,
+    // 旧快照的 base_version 是规范文本哈希；缺少字节身份时只能独立恢复。
+    #[serde(default, rename = "base_bytes_sha256", skip_serializing_if = "Option::is_none")]
+    pub(crate) base_version: Option<DiskVersion>,
     pub(crate) id: Uuid,
     pub(crate) source_path: Option<PathBuf>,
     pub(crate) markdown: String,

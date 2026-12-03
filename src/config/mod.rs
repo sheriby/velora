@@ -25,7 +25,7 @@ pub(crate) use preferences::{
     saved_window_frame, store_window_frame,
 };
 pub(crate) use recovery::{
-    RecoverySnapshot, read_recovery_snapshots, remove_recovery_snapshot, save_recovery_snapshot,
+    DiskVersion, RecoverySnapshot, read_recovery_snapshots, remove_recovery_snapshot, save_recovery_snapshot,
 };
 /// 测试专用（权限用例往临时目录写快照）：只有 unix 的权限用例用，非测试构建与
 /// Windows 测试构建都没人用，门住别出警告。

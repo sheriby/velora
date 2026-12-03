@@ -5,6 +5,7 @@
 //! [`DocumentTree`], which centralizes structural mutations and cached visible
 //! order metadata.
 
+use crate::config::DiskVersion;
 use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
@@ -164,7 +165,7 @@ pub struct Editor {
     recovery_id: uuid::Uuid,
     recovery_source_path: Option<PathBuf>,
     is_recovered_document: bool,
-    file_version: Option<u64>,
+    file_version: Option<DiskVersion>,
     pending_file_version_text: Option<Arc<str>>,
     window_handle: Option<AnyWindowHandle>,
     split_workspace: Option<workspace::split::SplitWorkspace>,
@@ -1024,7 +1025,7 @@ impl Editor {
             is_recovered_document: false,
             file_version: file_path
                 .as_ref()
-                .map(|_| persistence::file_content_version(&normalized)),
+                .map(|_| DiskVersion::of(markdown.as_bytes())),
             pending_file_version_text: None,
             window_handle: None,
             split_workspace: None,
@@ -1470,6 +1471,7 @@ impl Editor {
         let encoding::LoadedDocument { raw, text, shape } = document;
         let mut editor = Self::from_file_source(cx, text, file_path);
         if let Some(shape) = shape {
+            editor.file_version = Some(DiskVersion::of(&raw));
             editor.buffer.set_file_origin(raw, shape);
         }
         editor
@@ -1482,6 +1484,7 @@ impl Editor {
         if raw.is_empty() {
             return;
         }
+        self.file_version = Some(DiskVersion::of(&raw));
         let shape = buffer::FileShape::detect(&raw);
         self.buffer.set_file_origin(raw, shape);
     }

@@ -1,3 +1,4 @@
+use crate::config::DiskVersion;
 use super::*;
 use super::super::{DocumentBlockState, DocumentEditingState, DocumentRowLayout, ViewMode};
 
@@ -69,12 +70,12 @@ impl Editor {
             .map(|tab| tab.path.clone())
     }
 
-    pub(in crate::editor) fn ai_prepare_cached_document(&self, path: &Path) -> Option<(String, Option<DocumentView>, Option<super::super::buffer::FileShape>, u64, uuid::Uuid)> {
+    pub(in crate::editor) fn ai_prepare_cached_document(&self, path: &Path) -> Option<(String, Option<DocumentView>, Option<super::super::buffer::FileShape>, DiskVersion, uuid::Uuid)> {
         self.workspace.open_documents.iter().find(|tab| tab.path == path)
             .map(|tab| (tab.markdown.clone(), tab.view.clone(), tab.file_shape, tab.file_version, tab.recovery_id))
     }
 
-    pub(in crate::editor) fn ai_store_prepared_tab(&mut self, path: PathBuf, markdown: String, shape: Option<super::super::buffer::FileShape>, version: u64, recovery_id: uuid::Uuid, view: DocumentView) {
+    pub(in crate::editor) fn ai_store_prepared_tab(&mut self, path: PathBuf, markdown: String, shape: Option<super::super::buffer::FileShape>, version: DiskVersion, recovery_id: uuid::Uuid, view: DocumentView) {
         let tab = WorkspaceDocumentTab { path: path.clone(), recovery_id, file_version: version, markdown, file_shape: shape, dirty: true, preview: false, view: Some(view) };
         if let Some(existing) = self.workspace.open_documents.iter_mut().find(|tab| tab.path == path) { *existing = tab; }
         else { self.workspace.open_documents.push(tab); }
@@ -202,9 +203,7 @@ impl Editor {
             let previous = self.workspace.active_document.clone();
             if previous.as_ref() != Some(&path) {
                 let markdown = self.document_text_for_save();
-                let file_version = self
-                    .file_version
-                    .unwrap_or_else(|| crate::editor::persistence::file_content_version(&markdown));
+                let file_version = self.opened_file_version().unwrap_or_default();
                 // 路径换了但显示的还是这一篇：这份现场归它，四个分支都按此刻的记录，
                 // 不给旧标签留下「和当前文档对不上」的机会。
                 let view = self.capture_document_view(&markdown, cx);
@@ -310,9 +309,7 @@ impl Editor {
             .any(|tab| tab.path == path)
         {
             let markdown = self.document_text_for_save();
-            let file_version = self
-                .file_version
-                .unwrap_or_else(|| crate::editor::persistence::file_content_version(&markdown));
+            let file_version = self.opened_file_version().unwrap_or_default();
             self.workspace.open_documents.push(WorkspaceDocumentTab {
                 path: path.clone(),
                 recovery_id: self.recovery_id,
@@ -380,9 +377,7 @@ impl Editor {
                 tab.view = Some(view);
             }
         } else {
-            let file_version = self.file_version.unwrap_or_else(|| {
-                crate::editor::persistence::file_content_version(&markdown)
-            });
+            let file_version = self.opened_file_version().unwrap_or_default();
             self.workspace.open_documents.push(WorkspaceDocumentTab {
                 path: path.clone(),
                 recovery_id: self.recovery_id,
@@ -455,7 +450,7 @@ impl Editor {
             };
             tab.markdown = document.markdown.clone();
             tab.dirty = false;
-            tab.file_version = crate::editor::persistence::file_content_version(&document.markdown);
+            tab.file_version = document.file_version;
             if self.file_path.as_ref() == Some(&tab.path) {
                 self.file_version = Some(tab.file_version);
             }
@@ -478,7 +473,7 @@ impl Editor {
     pub(crate) fn mark_workspace_document_saved(
         &mut self,
         path: &Path,
-        file_version: u64,
+        file_version: DiskVersion,
         markdown: &str,
     ) {
         if let Some(tab) = self

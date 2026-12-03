@@ -1,3 +1,4 @@
+use crate::config::DiskVersion;
 use super::*;
 use anyhow::bail;
 
@@ -13,7 +14,7 @@ enum Destination {
     Cached {
         editor: Entity<Editor>,
         path: PathBuf,
-        version: u64,
+        version: DiskVersion,
         recovery: uuid::Uuid,
         new_document: bool,
     },
@@ -215,7 +216,7 @@ impl Editor {
                                 super::super::encoding::LoadedDocument::from_text(String::new()),
                                 None,
                                 None,
-                                0,
+                                DiskVersion::default(),
                                 uuid::Uuid::new_v4(),
                             )
                         } else {
@@ -224,7 +225,7 @@ impl Editor {
                                 super::super::encoding::normalize_document_text(&loaded.text);
                             proposal.validate(&normalized)?;
                             let version =
-                                super::super::persistence::file_content_version(&normalized);
+                                DiskVersion::of(&loaded.raw);
                             (loaded, None, None, version, uuid::Uuid::new_v4())
                         };
                     let tab_path = if is_new {

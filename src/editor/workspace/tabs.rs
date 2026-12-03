@@ -1,3 +1,4 @@
+use crate::config::DiskVersion;
 use super::*;
 
 /// 「这一篇的外部改动读不出来」那条提示的开头。侧栏那条红字是全工作区共用的，
@@ -96,7 +97,7 @@ impl Editor {
             self.workspace.open_documents.push(WorkspaceDocumentTab {
                 path: path.clone(),
                 recovery_id: id,
-                file_version: 0,
+                file_version: DiskVersion::default(),
                 markdown: snapshot
                     .map(|snapshot| snapshot.markdown.clone())
                     .unwrap_or_default(),
@@ -168,7 +169,7 @@ impl Editor {
         self.workspace.open_documents.push(WorkspaceDocumentTab {
             path: path.clone(),
             recovery_id: self.recovery_id,
-            file_version: 0,
+            file_version: DiskVersion::default(),
             markdown: markdown.clone(),
             file_shape: self.buffer.file_shape(),
             dirty: self.document_dirty,
@@ -329,10 +330,7 @@ impl Editor {
             .find(|open| crate::file_url::canonical_path(open) == target).cloned() else {
             return;
         };
-        let Some((cached_markdown, dirty)) = self.cached_tab_content_for_path(&path, cx) else {
-            return;
-        };
-        if dirty {
+        if self.cached_tab_is_dirty_for_path(&path, cx) {
             // Unsaved edits win; the save path already detects conflicts.
             return;
         }
@@ -358,11 +356,14 @@ impl Editor {
                 return;
             }
         };
-        let disk = &document.text;
-        // 标签缓存与缓冲区一样存 LF 文本，磁盘上的 CRLF 不是「外部改动」：按规范化
-        // 后的版本号比，否则每次监听事件都会把干净文件当成被改了，重新导入一遍。
-        let disk_version = crate::editor::persistence::file_content_version(disk);
-        if disk_version == crate::editor::persistence::file_content_version(&cached_markdown) {
+
+        let disk_version = DiskVersion::of(&document.raw);
+        let previous = if self.file_path.as_ref() == Some(&path) {
+            self.file_version
+        } else {
+            self.workspace.open_documents.iter().find(|tab| tab.path == path).map(|tab| tab.file_version)
+        };
+        if previous == Some(disk_version) {
             self.clear_unreadable_external_change();
             return;
         }
@@ -441,7 +442,7 @@ impl Editor {
                 return;
             }
         };
-        let disk_version = crate::editor::persistence::file_content_version(&document.text);
+        let disk_version = DiskVersion::of(&document.raw);
         self.apply_disk_reload(path, document, disk_version, cx);
         // 内容与磁盘一致了：脏标记与版本号都要跟上记账，否则圆点继续亮着，
         // 而下一次自动保存又会拿旧的版本号去校验新内容。
@@ -487,7 +488,7 @@ impl Editor {
         &mut self,
         path: &Path,
         document: crate::editor::encoding::LoadedDocument,
-        disk_version: u64,
+        disk_version: DiskVersion,
         cx: &mut Context<Self>,
     ) {
         let is_active = self.file_path.as_deref() == Some(path);
@@ -514,6 +515,7 @@ impl Editor {
             // 的第一次保存就把 CRLF/GB18030 全文件洗成 LF/UTF-8。
             if let Some(shape) = document.shape {
                 self.buffer.set_file_origin(document.raw, shape);
+                self.file_version = Some(disk_version);
             }
         }
     }
@@ -544,7 +546,7 @@ impl Editor {
         }
     }
 
-    /// Cached markdown + dirty state for an open document path (watcher).
+    #[cfg(test)]
     pub(crate) fn cached_tab_content_for_path(
         &self,
         path: &Path,
@@ -834,7 +836,7 @@ impl Editor {
                 if let Some(version) = version { tab.file_version = *version; }
             } else {
                 cached = Some(WorkspaceDocumentTab { path: path.clone(), recovery_id: *recovery_id,
-                    file_version: version.unwrap_or(0), markdown: buffer.text(), file_shape: buffer.file_shape(),
+                    file_version: version.unwrap_or_default(), markdown: buffer.text(), file_shape: buffer.file_shape(),
                     dirty: *dirty, preview: false, view: None });
             }
         }
@@ -856,7 +858,7 @@ impl Editor {
                 .as_ref()
                 .map(|tab| tab.recovery_id)
                 .unwrap_or_else(uuid::Uuid::new_v4);
-            (String::new(), None, false, recovery_id, 0)
+            (String::new(), None, false, recovery_id, DiskVersion::default())
         } else if let Some(tab) = cached {
             if untitled || tab.dirty || shared.is_some() {
                 (tab.markdown, None, tab.dirty, tab.recovery_id, tab.file_version)
@@ -864,7 +866,7 @@ impl Editor {
                 match crate::editor::encoding::load_document(&path) {
                     Ok(document) => {
                         let crate::editor::encoding::LoadedDocument { raw, text, shape } = document;
-                        let file_version = crate::editor::persistence::file_content_version(&text);
+                        let file_version = DiskVersion::of(&raw);
                         (text, shape.map(|shape| (raw, shape)), false, tab.recovery_id, file_version)
                     }
                     Err(err) => {
@@ -878,7 +880,7 @@ impl Editor {
                 Ok(document) => {
                     let crate::editor::encoding::LoadedDocument { raw, text, shape } = document;
                     let file_version =
-                        crate::editor::persistence::file_content_version(&text);
+                        DiskVersion::of(&raw);
                     (text, shape.map(|shape| (raw, shape)), false, uuid::Uuid::new_v4(), file_version)
                 }
                 Err(err) => {
@@ -1007,7 +1009,7 @@ impl Editor {
         self.workspace.open_documents.push(WorkspaceDocumentTab {
             path: path.clone(),
             recovery_id: uuid::Uuid::new_v4(),
-            file_version: 0,
+            file_version: DiskVersion::default(),
             markdown: String::new(),
             file_shape: None,
             dirty: false,
@@ -1188,7 +1190,7 @@ impl Editor {
     /// 我们的字节直接盖上去等于把那一页的未保存内容静默丢掉，随后
     /// `sync_workspace_after_document_path_change` 还会把它的脏状态抹成干净。干净的那
     /// 一页也不能绕开版本闸门——按它记的盘上版本核一次再写。
-    pub(crate) fn ensure_save_as_target_is_free(&self, path: &Path) -> anyhow::Result<Option<u64>> {
+    pub(crate) fn ensure_save_as_target_is_free(&self, path: &Path) -> anyhow::Result<Option<DiskVersion>> {
         let target = crate::file_url::canonical_path(path);
         let Some(other) = self.workspace.open_documents.iter().find(|tab| {
             tab.recovery_id != self.recovery_id
@@ -1282,7 +1284,7 @@ impl Editor {
                         editor.show_message_modal(title, error.to_string(), cx);
                         continue;
                     }
-                    let version = crate::editor::persistence::file_content_version(&tab.markdown);
+                    let version = DiskVersion::of(&bytes);
                     editor.mark_workspace_document_saved(&tab.path, version, &tab.markdown);
                     if !editor.record_saved_history(
                         &tab.path,

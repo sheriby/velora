@@ -45,7 +45,7 @@ async fn core_repair_early_valid_save_is_not_reset_by_the_open_hash_callback(cx:
     });
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "ours");
-    assert_eq!(editor.read_with(cx, |editor, _| editor.file_version), Some(crate::editor::persistence::file_content_version("ours")));
+    assert_eq!(editor.read_with(cx, |editor, _| editor.file_version), Some(crate::config::DiskVersion::of("ours".as_bytes())));
     let recovery_id = editor.read_with(cx, |editor, _| editor.recovery_id);
     cx.cx.on_quit(move || crate::config::remove_recovery_snapshot(recovery_id).unwrap());
 }

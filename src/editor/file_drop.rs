@@ -1,5 +1,6 @@
 //! 外部文件拖入与文档替换入口。
 
+use crate::config::DiskVersion;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as AnyhowContext, Result};
@@ -195,6 +196,7 @@ impl Editor {
             self.replace_document_from_code_source(markdown, path.to_path_buf(), cx);
         }
         if let Some(shape) = shape {
+            self.file_version = Some(DiskVersion::of(&raw));
             self.buffer.set_file_origin(raw, shape);
         }
         crate::app_menu::record_recent_file_from_editor(path, cx);
@@ -279,6 +281,7 @@ impl Editor {
             ImportKind::Restore(view) => Some(view),
         };
         // P6 顺手项：LF 文档（常见日志/代码）零拷贝直通，避免两次全文分配。
+        let hash_input = file_path.as_ref().map(|_| std::sync::Arc::<str>::from(markdown.as_str()));
         let had_cr = markdown.contains('\r');
         let normalized = if had_cr {
             markdown.replace("\r\n", "\n").replace('\r', "\n")
@@ -426,14 +429,13 @@ impl Editor {
         self.pending_file_version_text = None;
         let open_generation = self.open_generation.wrapping_add(1);
         self.open_generation = open_generation;
-        if file_path.is_some() {
-            let hash_input: std::sync::Arc<str> = std::sync::Arc::from(normalized.as_str());
+        if let Some(hash_input) = hash_input {
             self.pending_file_version_text = Some(hash_input.clone());
             let hash_generation = open_generation;
             cx.spawn(async move |this, cx| {
                 let version = cx
                     .background_spawn(async move {
-                        super::persistence::file_content_version_normalized(&hash_input)
+                        DiskVersion::of(hash_input.as_bytes())
                     })
                     .await;
                 if let Err(error) = this.update(cx, |editor, _cx| {

@@ -1,3 +1,4 @@
+use crate::config::DiskVersion;
 use super::*;
 
 pub(super) enum WorkspacePasteSource {
@@ -106,7 +107,7 @@ impl Editor {
         path: &Path,
         markdown: &str,
         recovery_id: uuid::Uuid,
-        base_version: u64,
+        base_version: DiskVersion,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {

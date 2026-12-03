@@ -1,3 +1,4 @@
+use crate::config::DiskVersion;
 use super::*;
 
 use crate::config::{SidebarOpenPreference, SidebarPanelPreference};
@@ -480,7 +481,7 @@ impl Editor {
                     return false;
                 }
                 Ok(bytes) => {
-                    let version = crate::editor::persistence::file_content_version(&tab.markdown);
+                    let version = DiskVersion::of(&bytes);
                     self.mark_workspace_document_saved(&tab.path, version, &tab.markdown);
                     if !self.record_saved_history(&tab.path, &bytes, crate::config::file_history::HistorySource::Exit, cx) { return false; }
                     if let Err(error) = crate::config::remove_recovery_snapshot(tab.recovery_id) {

@@ -4,6 +4,7 @@
 //! Markdown. Source mode writes the raw source buffer directly so literal
 //! delimiters are preserved.
 
+use crate::config::DiskVersion;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -71,7 +72,7 @@ pub(super) fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> 
 pub(super) struct StagedDocumentWrite {
     target: PathBuf,
     temporary: PathBuf,
-    baseline_digest: Option<sha2::digest::Output<sha2::Sha256>>,
+    baseline_digest: Option<DiskVersion>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,11 +114,10 @@ impl StagedDocumentWrite {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
-        use sha2::Digest;
         let staged = Self {
             temporary: autosave_temp_path(&target),
             target,
-            baseline_digest: baseline.map(sha2::Sha256::digest),
+            baseline_digest: baseline.map(DiskVersion::of),
         };
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -154,7 +154,7 @@ impl StagedDocumentWrite {
     /// 可移植的原子比较交换，外部写者在这个窗口里改文件会被 rename 覆盖。窗口只
     /// 剩这些调用的间隙（校验紧挨着 rename），要更小只能上跨进程文件锁；
     /// 这里接受现状，不把它误当成「校验通过就绝无覆盖」。
-    pub(super) fn commit_checked(self, path: &Path, expected_version: u64) -> anyhow::Result<()> {
+    pub(super) fn commit_checked(self, path: &Path, expected_version: DiskVersion) -> anyhow::Result<()> {
         let target = std::fs::canonicalize(path)
             .map(|target| canonical_write_target(&target))
             .map_err(|error| ExternalChange {
@@ -165,9 +165,8 @@ impl StagedDocumentWrite {
                 path: path.to_path_buf(), reason: Some("文件目标已变化".into()),
             }.into());
         }
-        let raw = verify_file_version(path, expected_version)?;
-        use sha2::Digest;
-        if self.baseline_digest.is_some_and(|expected| expected != sha2::Sha256::digest(&raw)) {
+        verify_file_version(path, expected_version)?;
+        if self.baseline_digest.is_some_and(|expected| expected != expected_version) {
             return Err(ExternalChange { path: path.to_owned(), reason: None }.into());
         }
         Ok(self.commit()?)
@@ -222,12 +221,12 @@ pub(super) fn is_external_change(error: &anyhow::Error) -> bool {
 
 /// 读盘比对版本，并**把盘上的原始字节一起交回去**：落盘要按这份文件自己的形状重新
 /// 编码（见 [`autosave_payload`]），而校验读的正是同一个文件，不必再读第二遍。
-pub(super) fn verify_file_version(path: &Path, expected_version: u64) -> anyhow::Result<Vec<u8>> {
+pub(super) fn verify_file_version(path: &Path, expected_version: DiskVersion) -> anyhow::Result<Vec<u8>> {
     let document = super::encoding::load_document(path).map_err(|error| ExternalChange {
         path: path.to_path_buf(),
         reason: Some(error.to_string()),
     })?;
-    if file_content_version(&document.text) != expected_version {
+    if DiskVersion::of(&document.raw) != expected_version {
         return Err(anyhow::Error::new(ExternalChange {
             path: path.to_path_buf(),
             reason: None,
@@ -237,7 +236,7 @@ pub(super) fn verify_file_version(path: &Path, expected_version: u64) -> anyhow:
 }
 
 /// 后台标签没有未编辑的原始字节，写入前用同一次版本校验读取的文件形状编码。
-pub(super) fn write_versioned_tab(path: &Path, text: &str, expected_version: u64) -> anyhow::Result<Vec<u8>> {
+pub(super) fn write_versioned_tab(path: &Path, text: &str, expected_version: DiskVersion) -> anyhow::Result<Vec<u8>> {
     let raw = verify_file_version(path, expected_version)?;
     let bytes = encoded_with_disk_shape(text, &raw);
     let staged = StagedDocumentWrite::prepare_with_baseline(path, &bytes, Some(&raw))?;
@@ -301,7 +300,7 @@ struct PendingAutosaveDocument {
     recovery: crate::config::RecoverySnapshot,
     path: Option<PathBuf>,
     write_file: bool,
-    file_version: Option<u64>,
+    file_version: Option<DiskVersion>,
     /// 活动文档的落盘字节（缓冲区原始字节/按形状重编码）。`None` = 后台标签，
     /// 退写恢复快照里的文本（形状丢失是已知限制）。
     bytes: Option<Vec<u8>>,
@@ -599,7 +598,7 @@ impl Editor {
                             }
                             saved_documents.push(super::workspace::WorkspaceAutosaveDocument {
                                 recovery_id: document.recovery.id,
-                                file_version: file_content_version(&document.recovery.markdown),
+                                file_version: DiskVersion::of(&saved_bytes),
                                 path: path.clone(),
                                 markdown: document.recovery.markdown.clone(),
                                 bytes: Some(saved_bytes),
@@ -751,7 +750,7 @@ impl Editor {
                     if let Some(hook) = editor.save_commit_hook.take() {
                         hook(editor, cx);
                     }
-                    for (document, staged, payload) in prepared {
+                    for (mut document, staged, payload) in prepared {
                         if !editor.workspace_save_snapshot_is_current(document.recovery_id, &document.path, &document.markdown) {
                             failed_save = true;
                             continue;
@@ -776,6 +775,7 @@ impl Editor {
                         {
                             eprintln!("failed to remove saved recovery snapshot: {error}");
                         }
+                        document.file_version = DiskVersion::of(&payload);
                         saved_documents.push(document);
                     }
                     editor.propagate_split_saves(&saved_documents, cx);
@@ -895,6 +895,12 @@ impl Editor {
         }
     }
 
+    pub(super) fn opened_file_version(&self) -> Option<DiskVersion> {
+        self.file_version.or_else(|| {
+            self.pending_file_version_text.as_deref().map(|source| DiskVersion::of(source.as_bytes()))
+        })
+    }
+
     pub(super) fn apply_successful_save(
         &mut self,
         path: PathBuf,
@@ -908,9 +914,9 @@ impl Editor {
             crate::config::file_history::HistorySource::Manual
         };
         self.document_revision = self.document_revision.wrapping_add(1);
-        // 版本号取实际写入的文本，不能由完成时的另一份状态推算。
+        // 版本号取实际写入的字节，不能由完成时的另一份状态推算。
         let saved_markdown = saved_text;
-        self.file_version = Some(file_content_version(&saved_markdown));
+        self.file_version = Some(DiskVersion::of(&saved_bytes));
         // 标签里的版本号也要跟上（自动保存按它校验磁盘，见
         // mark_workspace_document_saved）。
         if let Some(file_version) = self.file_version {
@@ -956,7 +962,7 @@ impl Editor {
         if self.file_version.is_none()
             && let Some(opened_text) = self.pending_file_version_text.take()
         {
-            self.file_version = Some(file_content_version_normalized(&opened_text));
+            self.file_version = Some(DiskVersion::of(opened_text.as_bytes()));
         }
         let bytes = self.document_bytes_for_save();
         let saved_text = self.document_text_for_save();
@@ -1130,9 +1136,7 @@ impl Editor {
         let other_group = self.ensure_other_groups_save_as_target_is_free(&path, cx)?;
         let same_document = self.file_path.as_ref()
             .is_some_and(|current| canonical_write_target(current) == canonical_write_target(&path));
-        let current = same_document.then(|| self.file_version.or_else(|| {
-            self.pending_file_version_text.as_deref().map(file_content_version_normalized)
-        })).flatten();
+        let current = same_document.then(|| self.opened_file_version()).flatten();
         if let Some(expected) = current.or(local).or(other_group) {
             let baseline = verify_file_version(&path, expected)?;
             StagedDocumentWrite::prepare_with_baseline(&path, &saved_bytes, Some(&baseline))?

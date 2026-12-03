@@ -1,8 +1,9 @@
+use crate::config::DiskVersion;
 use super::*;
 use crate::editor::buffer::BufferChange;
 
 impl Editor {
-    pub(in crate::editor) fn adopt_ai_shared_document(&mut self, path: PathBuf, buffer: crate::editor::buffer::TextBuffer, owner: WeakEntity<Editor>, version: u64, recovery_id: uuid::Uuid) {
+    pub(in crate::editor) fn adopt_ai_shared_document(&mut self, path: PathBuf, buffer: crate::editor::buffer::TextBuffer, owner: WeakEntity<Editor>, version: DiskVersion, recovery_id: uuid::Uuid) {
         if let Some(workspace) = self.split_workspace.as_mut() {
             let synced = (buffer.identity(), buffer.revision(), buffer.file_shape());
             workspace.documents.insert(path, super::SharedDocument { buffer, owner, dirty: true, file_version: Some(version), recovery_id, synced });
@@ -148,10 +149,10 @@ impl Editor {
             }
         };
         let text = loaded.text.replace("\r\n", "\n").replace('\r', "\n");
-        if document.buffer.matches_text(&text) {
+        let version = DiskVersion::of(&loaded.raw);
+        if document.file_version == Some(version) {
             return;
         }
-        let version = crate::editor::persistence::file_content_version(&text);
         let mut buffer = crate::editor::buffer::TextBuffer::from_text(&text);
         if let Some(shape) = loaded.shape {
             buffer.set_file_origin(loaded.raw, shape);
@@ -182,7 +183,7 @@ impl Editor {
         &self,
         path: &Path,
         cx: &Context<Self>,
-    ) -> anyhow::Result<Option<u64>> {
+    ) -> anyhow::Result<Option<DiskVersion>> {
         let Some(parent) = &self.split_parent else {
             return Ok(None);
         };
@@ -411,7 +412,7 @@ impl Editor {
         }
         let groups = self.split_groups();
         for saved in saved {
-            let version = crate::editor::persistence::file_content_version(&saved.markdown);
+            let version = saved.file_version;
             if let Some(document) = self
                 .split_workspace
                 .as_mut()

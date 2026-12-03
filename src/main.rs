@@ -10,6 +10,7 @@
 
 extern crate gpui_kit as gpui;
 
+use crate::config::DiskVersion;
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::{
@@ -197,7 +198,7 @@ fn merge_snapshot_into_open_session(
     path: &std::path::Path,
     markdown: &str,
     recovery_id: uuid::Uuid,
-    base_version: u64,
+    base_version: DiskVersion,
 ) -> bool {
     for handle in cx.windows() {
         let Some(editor) = crate::ui::window_content::<components::Editor>(handle, cx) else {

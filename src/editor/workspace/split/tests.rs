@@ -2330,3 +2330,28 @@ fn audit_split_observers_follow_live_groups(cx: &mut TestAppContext) {
         }
     });
 }
+
+#[gpui::test]
+fn audit_fs11_split_save_keeps_external_line_endings_and_shared_draft(cx: &mut TestAppContext) {
+    fixture(cx, |editor, view, path| {
+        editor.update_in(view, |editor, window, cx| editor.split_active_document(SplitDirection::Right, window, cx));
+        redraw(view);
+        view.simulate_input("共享草稿");
+        view.run_until_parked();
+        let groups = editor.read_with(view, |editor, _| editor.split_groups());
+        let right = groups.last().unwrap();
+        let draft = right.read_with(view, |editor, _| editor.buffer.text());
+        assert!(draft.contains("共享草稿"));
+        let external = "正文\r\n".as_bytes();
+        std::fs::write(&path, external).unwrap();
+        right.update_in(view, |editor, window, cx| { editor.save_to_existing_path(&path, window, cx); });
+        view.run_until_parked();
+        assert_eq!(std::fs::read(&path).unwrap(), external);
+        for group in groups {
+            group.read_with(view, |editor, _| {
+                assert_eq!(editor.buffer.text(), draft);
+                assert!(editor.document_dirty);
+            });
+        }
+    });
+}

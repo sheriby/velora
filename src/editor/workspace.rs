@@ -1,5 +1,6 @@
 //! Lightweight workspace panel state, file-tree scanning, and outline parsing.
 
+use crate::config::DiskVersion;
 pub(super) use std::collections::{HashMap, HashSet};
 pub(super) use std::fs;
 pub(super) use std::ops::Range;
@@ -126,7 +127,7 @@ impl Render for WorkspaceTooltip {
 pub(crate) struct WorkspaceDocumentTab {
     path: PathBuf,
     recovery_id: uuid::Uuid,
-    file_version: u64,
+    file_version: DiskVersion,
     markdown: String,
     file_shape: Option<super::buffer::FileShape>,
     dirty: bool,
@@ -387,7 +388,7 @@ pub(crate) enum OverlayInputKind {
 
 pub(crate) struct WorkspaceAutosaveDocument {
     pub(super) recovery_id: uuid::Uuid,
-    pub(super) file_version: u64,
+    pub(super) file_version: DiskVersion,
     pub(super) path: PathBuf,
     pub(super) markdown: String,
     /// 活动文档的落盘字节（未编辑=原始字节，编辑过=按 FileShape 重编码）。

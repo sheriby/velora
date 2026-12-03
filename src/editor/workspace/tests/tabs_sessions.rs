@@ -267,7 +267,7 @@ async fn review_workspace_replace_preserves_all_supported_file_shapes(cx: &mut T
         editor.workspace.files_on_disk = files.clone();
         editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
             path: files[0].clone(), recovery_id: uuid::Uuid::new_v4(),
-            file_version: crate::editor::persistence::file_content_version(before),
+            file_version: crate::config::DiskVersion::of(before.as_bytes()),
             markdown: before.replace("\r\n", "\n"), file_shape: None, dirty: true, preview: false, view: None,
         });
         editor.workspace.search_query = "old".into();
@@ -291,7 +291,7 @@ async fn review_workspace_replace_does_not_overwrite_external_changes(cx: &mut T
         editor.workspace.files_on_disk = vec![path.clone()];
         editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
             path: path.clone(), recovery_id: uuid::Uuid::new_v4(),
-            file_version: crate::editor::persistence::file_content_version("old"),
+            file_version: crate::config::DiskVersion::of("old".as_bytes()),
             markdown: "old".into(), file_shape: None, dirty: true, preview: false, view: None,
         });
         editor.workspace.search_query = "old".into(); editor.workspace.replace_query = "new".into();
@@ -441,7 +441,7 @@ async fn review_save_and_close_keeps_tabs_when_a_write_fails(cx: &mut TestAppCon
         for path in [&good, &blocked] {
             editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
                 path: path.clone(), recovery_id: uuid::Uuid::new_v4(),
-                file_version: crate::editor::persistence::file_content_version("old"),
+                file_version: crate::config::DiskVersion::of("old".as_bytes()),
                 markdown: "edited".into(), file_shape: None, dirty: true, preview: false, view: None,
             });
         }
@@ -481,7 +481,7 @@ async fn closing_cached_tabs_defers_their_writes_to_the_background(cx: &mut Test
                 editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
                     path: path.clone(),
                     recovery_id: uuid::Uuid::new_v4(),
-                    file_version: crate::editor::persistence::file_content_version(previous),
+                    file_version: crate::config::DiskVersion::of(previous.as_bytes()),
                     markdown: next.into(),
                     file_shape: None,
                     dirty: true,
@@ -572,12 +572,14 @@ async fn review_workspace_switch_save_and_discard_choices_preserve_disk_intent(c
 async fn review_recovery_merge_preserves_utf16_file_shape(cx: &mut TestAppContext) {
     init_review_workspace_app(cx);
     let root = review_workspace_fixture(cx, "recovery-shape");
-    let path = root.join("notes.md"); fs::write(&path, utf16_le_with_bom("原文\r\n")).unwrap();
+    let path = root.join("notes.md");
+    let original = utf16_le_with_bom("原文\r\n");
+    fs::write(&path, &original).unwrap();
     let path = crate::file_url::canonical_path(&path);
     let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
     cx.update(|window, cx| editor.update(cx, |editor, cx| {
         editor.open_workspace_file(path.clone(), window, cx);
-        assert!(editor.merge_recovery_snapshot(&path, "恢复\n", uuid::Uuid::new_v4(), crate::editor::persistence::file_content_version("原文\n"), window, cx));
+        assert!(editor.merge_recovery_snapshot(&path, "恢复\n", uuid::Uuid::new_v4(), crate::config::DiskVersion::of(&original), window, cx));
         assert_eq!(editor.buffer.file_bytes(), utf16_le_with_bom("恢复\r\n"));
     }));
 }

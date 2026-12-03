@@ -1,6 +1,6 @@
 # 逐项修复报告
 
-原清单 53 项中，35 项已验证修复，13 项暂缓，5 项受阻。新增 3 项中，FS-09、FS-10 已修，FS-11 完成暂存后字节冲突保护。表中每个状态与[统一问题清单](14-issue-registry.md)一致。各次完整采样、操作边界和未完成的平台验证分别见[性能对照](19-performance-comparison.md)与[回归报告](20-regression-report.md)。
+原清单 53 项中，35 项已验证修复，13 项暂缓，5 项受阻。新增 3 项中，FS-09、FS-10、FS-11 均已修复。表中每个状态与[统一问题清单](14-issue-registry.md)一致。各次完整采样、操作边界和未完成的平台验证分别见[性能对照](19-performance-comparison.md)与[回归报告](20-regression-report.md)。
 
 | 编号 | 状态 | 提交 | 根因、影响与验证 | 回归用例 |
 | --- | --- | --- | --- | --- |
@@ -59,4 +59,4 @@
 | PERF-12 | Fixed | 9262702a | 当前根无需从头枚举，先查文档已有位置索引并核对实体，缺失时回退。512 段最后一根定位访问不超过两次。 | `audit_tail_mapping_uses_indexed_root_location` |
 | RES-05 | Deferred | — | LaTeX SVG 配额只在初始化时施行，长会话会超过磁盘预算。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | FS-10 | Fixed | 6535223d | 已绑定草稿无条件走 Markdown 打开入口。按既有文件模式、视图及编码恢复；切回缓存标签后复核实际磁盘版本。保存恢复稿得到带 BOM 的 UTF-16LE、CRLF 和原有井号。 | `audit_recovery_merge_keeps_txt_mode_and_file_bytes` |
-| FS-11 | Deferred | 0ba9d819 | 语义版本统一换行并剥掉 BOM，暂存后外部只换格式仍能通过。暂存时保存原件 SHA-256，二次校验复用已读字节；原件保留，返回真实冲突。初次读盘前已改变的格式仍缺少持久原件指纹。 | `audit_staged_save_detects_byte_only_changes_to_disk`、[剩余范围](21-remaining-issues.md) |
+| FS-11 | Fixed | 本轮及 `0ba9d819` | 保存以打开或上次成功写出的原始字节为依据。另存同路径、工作区后台及分屏共享文档校验同一 SHA-256；字节相同才允许替换。重启快照用独立字段保存字节身份，旧数字哈希随独立草稿恢复。 | `audit_fs11_background_close_keeps_external_bom_and_dirty_tab`、`audit_fs11_split_save_keeps_external_line_endings_and_shared_draft`、`audit_fs11_restarted_session_keeps_format_change_and_recovers_draft`、[原生进程](measurements/fs11-native-recovery.json) |

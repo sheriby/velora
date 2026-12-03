@@ -1,3 +1,4 @@
+use crate::config::DiskVersion;
 use super::*;
 use std::cell::{Cell, RefCell};
 use gpui_kit::component::resizable::ResizableState;
@@ -247,7 +248,7 @@ struct SharedDocument {
     buffer: crate::editor::buffer::TextBuffer,
     owner: WeakEntity<Editor>,
     dirty: bool,
-    file_version: Option<u64>,
+    file_version: Option<DiskVersion>,
     recovery_id: uuid::Uuid,
     synced: (u64, u64, Option<crate::editor::buffer::FileShape>),
 }
@@ -627,7 +628,7 @@ impl Editor {
     ) -> Option<(
         crate::editor::buffer::TextBuffer,
         bool,
-        Option<u64>,
+        Option<DiskVersion>,
         uuid::Uuid,
     )> {
         if self.split_initializing {
