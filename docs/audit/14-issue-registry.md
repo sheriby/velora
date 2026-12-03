@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 46 项、In Progress 2 项、Deferred 1 项、Blocked 7 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 47 项、In Progress 1 项、Deferred 1 项、Blocked 7 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -43,7 +43,7 @@
 | [PERF-11](02-gpui-audit.md) | Fixed | 光标在文末时正文每帧扫描至文末，读块数随文档增长，正文视口大小固定 | 缓存正文焦点及表格单元格命中／未命中。384×2 表格、焦点在侧栏，三次稳定定位的单元格访问从 2,310 降到 0；获得尾格焦点和重建后重新验证。[回归](20-regression-report.md) |
 | [PERF-13](01-performance-audit.md) | Fixed | 在已有脚注的段首输入普通字也重建整份注册表。同文档局部对照，中部每键到绘制 8.74 → 2.47 ms | 对有可信区间且引用 ID／顺序未变的段落更新本块；验证普通字及定义、重复脚注、全局顺序、撤销 |
 | [PERF-04](01-performance-audit.md) | Deferred | 主线程仍验整盘文件、提交并登记历史，源码确认 | 普通历史排队、原字节免解码及硬件 SHA 已落地。1 MiB 历史注入 30 ms 时，前台 P50 50.09 → 0.08 ms。32 MiB 主文件最终校验与提交 P50 72.06 → 17.95 ms，仍在前台。[分段对照](19-performance-comparison.md) |
-| [PERF-05](01-performance-audit.md) | In Progress | 巨型单块突破外层开窗预算，包含 [GPUI 长文本绘制](02-gpui-audit.md) | 分别做表格行虚拟化与长文本按可见行提前裁剪，保持编辑、选择和滚动锚 |
+| [PERF-05](01-performance-audit.md) | Fixed | 巨型单块突破外层开窗预算，包含 [GPUI 长文本绘制](02-gpui-audit.md) | 表格按实测行高挂载视口与焦点行，均匀长行按可见字形绘制。4,000×8 表格稳定 CPU 帧 P50 473.14 → 3.22 ms，首次建窗及绘制仍需 1124 ms。[四档原始数据](measurements/perf05-large-block-ab.json) |
 | [PERF-06](01-performance-audit.md) | Fixed | 拖动大选区每次复制全部高亮实体 ID，源码确认 | 端点变更只处理差分，加入分配次数与选中结果守卫 |
 | [PERF-07](01-performance-audit.md) | Fixed | 旧工作区扫描在后台继续读盘，源码确认 | 在每文件和分片间检查取消，复测迅速换词、切根和关窗 |
 | [GPUI-02](02-gpui-audit.md) | Fixed | 正文图片每帧复制完整主题与语言表，源码确认 | 占位闭包只携带必要 token 和字符串，保持失败提示、缩放和重试 |

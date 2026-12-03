@@ -20,7 +20,7 @@
 | EDIT-02 | Fixed | `f63cbc83` | 查找期间强制排空曾跳过续建的根区间安装。编辑器复用正常批次的安装流程，未等待后台的末段查找选中真实尾段。 | `audit_projection_find_during_rendered_import_reaches_the_tail` |
 | PERF-02 | In Progress | `ed701340`、`6876027b`、`15714c67` 与本次行内分支 | 新 Markdown 标签首批 128 根，其后每批 250 根。追加普通尾部时复用已建行计划、实测高度和滚动前缀。标题折叠、目录及提示块边界走完整过滤。无语法标记的普通段只构建文本树。首键先写入的内容在自然排空后保留。续建逐批安装新表格及单元格，普通尾段省去全文引用重建。图片和表格的动态行高在树快照更新，行计划无需重读正文识别图片。缓存现场按旧选区、挂载区间和折叠／表格现场同步构建所需前缀，后续追加时保留已恢复的挂载起点。 | `audit_open_workspace_first_draw_can_edit_before_tail_is_ready` |
 | PERF-03 | Fixed | `ee13dd54` | 命中共用原文坐标，密集区域组合为连续写入，稀疏命中分开记增量；改动结束后刷新投影。与日常输入分开计时。 | 搜索字节回归及 `perf_bench_dense_replace` |
-| PERF-05 | In Progress | `9f35e64c` | 纯文本块重排所有硬行并逐行提交绘制。现在复用样式与宽度相同的未改行，按内容遮罩裁掉离屏行，完整几何仍供定位。本次将大表格的实测行高用于二分挂载与离屏焦点行，弱引用识别未修改表格，稳定帧不遍历全表算指纹。均匀文字按可见软折行取原字形；命中测试、选区和 IME 保留原布局。已加 Release 开页和重绘实验。 | `audit_txt_edits_only_shape_the_changed_hard_line`、`audit_txt_paint_skips_hard_lines_below_viewport` |
+| PERF-05 | Fixed | `9f35e64c`、`aad58b94`、`dd35dde9` | 纯文本块重排所有硬行并逐行提交绘制。现在复用样式与宽度相同的未改行，按内容遮罩裁掉离屏行，完整几何仍供定位。本次将大表格的实测行高用于二分挂载与离屏焦点行，弱引用识别未修改表格，稳定帧不遍历全表算指纹。均匀文字按可见软折行取原字形；命中测试、选区和 IME 保留原布局。已加 Release 开页和重绘实验。 | 表格按实测行高挂载视口与焦点行，均匀长行按可见字形绘制。4,000×8 表格稳定 CPU 帧 P50 473.14 → 3.22 ms，首次建窗及绘制仍需 1124 ms。[四档原始数据](measurements/perf05-large-block-ab.json) |
 | PERF-08 | Fixed | `cf55b62a` | 每批复制尚未消费的全部源码。改为推进 UTF-8 字节游标，剩余内容在整次续建使用同一分配，末批释放。追加 15cfc3ca 后，按最后一个块的现有区间接续；首块刚插入汉字也只访问每批的四个新块，逐块核对全文字节和行号。 | `audit_source_tail_keeps_one_allocation_across_batches` |
 | PERF-09 | Fixed | `5d1b8c20` | 源码状态栏从尚未建全的块推算行数。改用缓冲区已有行索引，首帧也计入末尾空行。 | `audit_code_status_counts_unbuilt_tail_and_final_newline` |
 | PERF-10 | Fixed | `f2e16f11` | 在注册表查询前返回纯文本空高亮。TXT 查询数从一降为零，随后打开 Rust 仍有语法高亮。 | `audit_plain_text_skips_registry_before_opening_rust` |
