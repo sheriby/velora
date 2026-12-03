@@ -1,0 +1,307 @@
+{
+  "queried_at_utc": "2026-12-02T15:05:45.195360+00:00",
+  "lockfile_sha256": "8d8adc65c9ddc8af7d770be8a8512d397d8b899d8a9815b8720e5ecb60b125c2",
+  "lockfile_packages": 963,
+  "queried_public_registry_packages": 956,
+  "unqueried_public_registry_packages": [],
+  "matches": [
+    {
+      "name": "chrono",
+      "version": "0.4.45",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0543",
+          "modified": "2026-11-17T10:15:02.344223Z"
+        }
+      ]
+    },
+    {
+      "name": "ctutils",
+      "version": "0.4.3",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0385",
+          "modified": "2026-10-23T08:30:02.389575Z"
+        }
+      ]
+    },
+    {
+      "name": "h2",
+      "version": "0.4.15",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0258",
+          "modified": "2026-10-12T18:00:10.934581Z"
+        }
+      ]
+    },
+    {
+      "name": "heapless",
+      "version": "0.9.3",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0574",
+          "modified": "2026-11-19T09:00:03.915405Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0575",
+          "modified": "2026-11-19T09:00:04.331392Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0576",
+          "modified": "2026-11-19T09:00:03.918246Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0577",
+          "modified": "2026-11-19T09:00:04.328496Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0578",
+          "modified": "2026-11-19T09:00:04.321872Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0579",
+          "modified": "2026-11-19T09:00:03.915731Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0580",
+          "modified": "2026-11-19T09:00:04.526645Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0581",
+          "modified": "2026-11-19T09:00:03.911566Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0582",
+          "modified": "2026-11-19T09:00:04.317864Z"
+        }
+      ]
+    },
+    {
+      "name": "instant",
+      "version": "0.1.13",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2024-0384",
+          "modified": "2024-11-10T13:10:28Z"
+        }
+      ]
+    },
+    {
+      "name": "paste",
+      "version": "1.0.15",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2024-0436",
+          "modified": "2026-01-27T22:03:15.694766Z"
+        }
+      ]
+    },
+    {
+      "name": "pulldown-cmark",
+      "version": "0.13.4",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0414",
+          "modified": "2026-10-28T09:00:02.341043Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0433",
+          "modified": "2026-11-02T11:30:18.315201Z"
+        }
+      ]
+    },
+    {
+      "name": "quinn-proto",
+      "version": "0.11.16",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0338",
+          "modified": "2026-10-12T18:15:01.969514Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0339",
+          "modified": "2026-10-12T18:15:01.956822Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0340",
+          "modified": "2026-10-12T18:15:01.975478Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0341",
+          "modified": "2026-10-12T18:15:01.969505Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0342",
+          "modified": "2026-10-12T18:15:01.956681Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0523",
+          "modified": "2026-11-13T12:45:04.789912Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0524",
+          "modified": "2026-11-13T12:45:06.127108Z"
+        }
+      ]
+    },
+    {
+      "name": "quinn-udp",
+      "version": "0.5.15",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0538",
+          "modified": "2026-11-13T12:45:08.844283Z"
+        }
+      ]
+    },
+    {
+      "name": "rustix",
+      "version": "1.1.4",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0486",
+          "modified": "2026-11-11T08:45:02.466292Z"
+        }
+      ]
+    },
+    {
+      "name": "rustls",
+      "version": "0.23.43",
+      "advisories": [
+        {
+          "id": "GHSA-2mjx-qc3c-rqvc",
+          "modified": "2026-11-08T10:55:54.395419Z"
+        },
+        {
+          "id": "GHSA-c8m5-c952-6cm4",
+          "modified": "2026-11-08T10:55:36.514447Z"
+        },
+        {
+          "id": "GHSA-h2v8-394m-p7vv",
+          "modified": "2026-11-08T10:55:59.261359Z"
+        },
+        {
+          "id": "GHSA-w44r-93j7-qv28",
+          "modified": "2026-11-08T10:55:46.312019Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0285",
+          "modified": "2026-11-09T09:21:20Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0346",
+          "modified": "2026-11-09T09:21:20Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0348",
+          "modified": "2026-11-09T09:21:20Z"
+        },
+        {
+          "id": "RUSTSEC-2026-0349",
+          "modified": "2026-11-09T09:21:20Z"
+        }
+      ]
+    },
+    {
+      "name": "rustls-pemfile",
+      "version": "2.2.0",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2025-0134",
+          "modified": "2025-12-05T19:07:59.622592Z"
+        }
+      ]
+    },
+    {
+      "name": "rustls-webpki",
+      "version": "0.103.14",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0382",
+          "modified": "2026-10-29T10:55:54.096394Z"
+        }
+      ]
+    },
+    {
+      "name": "rustybuzz",
+      "version": "0.20.1",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0206",
+          "modified": "2026-07-12T07:15:04.317501Z"
+        }
+      ]
+    },
+    {
+      "name": "tokio",
+      "version": "1.53.1",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0386",
+          "modified": "2026-10-23T14:45:03.847864Z"
+        }
+      ]
+    },
+    {
+      "name": "ttf-parser",
+      "version": "0.25.1",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0192",
+          "modified": "2026-06-29T21:15:04.384453Z"
+        }
+      ]
+    },
+    {
+      "name": "url",
+      "version": "2.5.8",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0592",
+          "modified": "2026-11-22T10:00:02.260974Z"
+        }
+      ]
+    },
+    {
+      "name": "webpki-root-certs",
+      "version": "1.0.9",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0383",
+          "modified": "2026-10-29T10:55:54.096394Z"
+        }
+      ]
+    },
+    {
+      "name": "zbus_names",
+      "version": "4.3.4",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0371",
+          "modified": "2026-10-17T15:30:02.407875Z"
+        }
+      ]
+    },
+    {
+      "name": "zvariant",
+      "version": "5.14.0",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0370",
+          "modified": "2026-10-17T15:30:02.390032Z"
+        }
+      ]
+    },
+    {
+      "name": "zvariant_derive",
+      "version": "5.14.0",
+      "advisories": [
+        {
+          "id": "RUSTSEC-2026-0372",
+          "modified": "2026-10-17T15:30:02.394812Z"
+        }
+      ]
+    }
+  ]
+}

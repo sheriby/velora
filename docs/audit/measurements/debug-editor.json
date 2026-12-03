@@ -1,0 +1,2387 @@
+{
+  "commit": "c4d541a6ab890036f8b9ede221b20c9876965cad",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "profile": "debug",
+  "mode": "editor",
+  "limits": {
+    "timeout_s": 20,
+    "max_rss_mib": 1536
+  },
+  "results": [
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 91209728,
+      "cpu_user_s": 0.15105,
+      "cpu_system_s": 0.030469999999999997,
+      "wall_s": 0.3011664189398289,
+      "case": "mixed-10KiB",
+      "bytes": 10240,
+      "repetition": 1,
+      "samples": {
+        "editor_constructor_ms": [
+          241.1
+        ],
+        "bytes": [
+          10240.0
+        ],
+        "rows": [
+          54.0
+        ],
+        "construct_ms": [
+          249.5
+        ],
+        "first_draw_ms": [
+          1.2
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          3.6
+        ],
+        "edit_draw_ms": [
+          1.5
+        ],
+        "serialized_bytes": [
+          10243.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 241.1,
+          "p50": 241.1,
+          "p95": 241.1,
+          "p99": 241.1,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10240.0,
+          "p50": 10240.0,
+          "p95": 10240.0,
+          "p99": 10240.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 54.0,
+          "p50": 54.0,
+          "p95": 54.0,
+          "p99": 54.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 249.5,
+          "p50": 249.5,
+          "p95": 249.5,
+          "p99": 249.5,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.2,
+          "p50": 1.2,
+          "p95": 1.2,
+          "p99": 1.2,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 3.6,
+          "p50": 3.6,
+          "p95": 3.6,
+          "p99": 3.6,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.5,
+          "p50": 1.5,
+          "p95": 1.5,
+          "p99": 1.5,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10243.0,
+          "p50": 10243.0,
+          "p95": 10243.0,
+          "p99": 10243.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=241.1\nbytes=10240 rows=54 construct_ms=249.5 first_draw_ms=1.2 steady_p95_ms=1.1\nedit_update_ms=3.6 edit_draw_ms=1.5\nserialized_bytes=10243 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.27s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 91111424,
+      "cpu_user_s": 0.14910099999999998,
+      "cpu_system_s": 0.006692,
+      "wall_s": 0.1811895426362753,
+      "case": "mixed-10KiB",
+      "bytes": 10240,
+      "repetition": 2,
+      "samples": {
+        "editor_constructor_ms": [
+          130.5
+        ],
+        "bytes": [
+          10240.0
+        ],
+        "rows": [
+          54.0
+        ],
+        "construct_ms": [
+          135.9
+        ],
+        "first_draw_ms": [
+          1.2
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.4
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          10243.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 130.5,
+          "p50": 130.5,
+          "p95": 130.5,
+          "p99": 130.5,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10240.0,
+          "p50": 10240.0,
+          "p95": 10240.0,
+          "p99": 10240.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 54.0,
+          "p50": 54.0,
+          "p95": 54.0,
+          "p99": 54.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 135.9,
+          "p50": 135.9,
+          "p95": 135.9,
+          "p99": 135.9,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.2,
+          "p50": 1.2,
+          "p95": 1.2,
+          "p99": 1.2,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10243.0,
+          "p50": 10243.0,
+          "p95": 10243.0,
+          "p99": 10243.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=130.5\nbytes=10240 rows=54 construct_ms=135.9 first_draw_ms=1.2 steady_p95_ms=1.1\nedit_update_ms=1.4 edit_draw_ms=1.1\nserialized_bytes=10243 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.15s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 91095040,
+      "cpu_user_s": 0.149566,
+      "cpu_system_s": 0.006588999999999999,
+      "wall_s": 0.16802950017154217,
+      "case": "mixed-10KiB",
+      "bytes": 10240,
+      "repetition": 3,
+      "samples": {
+        "editor_constructor_ms": [
+          130.9
+        ],
+        "bytes": [
+          10240.0
+        ],
+        "rows": [
+          54.0
+        ],
+        "construct_ms": [
+          136.4
+        ],
+        "first_draw_ms": [
+          1.3
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.4
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          10243.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 130.9,
+          "p50": 130.9,
+          "p95": 130.9,
+          "p99": 130.9,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10240.0,
+          "p50": 10240.0,
+          "p95": 10240.0,
+          "p99": 10240.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 54.0,
+          "p50": 54.0,
+          "p95": 54.0,
+          "p99": 54.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 136.4,
+          "p50": 136.4,
+          "p95": 136.4,
+          "p99": 136.4,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10243.0,
+          "p50": 10243.0,
+          "p95": 10243.0,
+          "p99": 10243.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=130.9\nbytes=10240 rows=54 construct_ms=136.4 first_draw_ms=1.3 steady_p95_ms=1.1\nedit_update_ms=1.4 edit_draw_ms=1.1\nserialized_bytes=10243 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.15s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 91193344,
+      "cpu_user_s": 0.150941,
+      "cpu_system_s": 0.006843999999999999,
+      "wall_s": 0.17344949953258038,
+      "case": "mixed-10KiB",
+      "bytes": 10240,
+      "repetition": 4,
+      "samples": {
+        "editor_constructor_ms": [
+          132.5
+        ],
+        "bytes": [
+          10240.0
+        ],
+        "rows": [
+          54.0
+        ],
+        "construct_ms": [
+          138.1
+        ],
+        "first_draw_ms": [
+          1.3
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.4
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          10243.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 132.5,
+          "p50": 132.5,
+          "p95": 132.5,
+          "p99": 132.5,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10240.0,
+          "p50": 10240.0,
+          "p95": 10240.0,
+          "p99": 10240.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 54.0,
+          "p50": 54.0,
+          "p95": 54.0,
+          "p99": 54.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 138.1,
+          "p50": 138.1,
+          "p95": 138.1,
+          "p99": 138.1,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10243.0,
+          "p50": 10243.0,
+          "p95": 10243.0,
+          "p99": 10243.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=132.5\nbytes=10240 rows=54 construct_ms=138.1 first_draw_ms=1.3 steady_p95_ms=1.1\nedit_update_ms=1.4 edit_draw_ms=1.1\nserialized_bytes=10243 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.15s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 91176960,
+      "cpu_user_s": 0.14964,
+      "cpu_system_s": 0.006441,
+      "wall_s": 0.18602466769516468,
+      "case": "mixed-10KiB",
+      "bytes": 10240,
+      "repetition": 5,
+      "samples": {
+        "editor_constructor_ms": [
+          131.1
+        ],
+        "bytes": [
+          10240.0
+        ],
+        "rows": [
+          54.0
+        ],
+        "construct_ms": [
+          136.5
+        ],
+        "first_draw_ms": [
+          1.2
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.4
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          10243.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 131.1,
+          "p50": 131.1,
+          "p95": 131.1,
+          "p99": 131.1,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10240.0,
+          "p50": 10240.0,
+          "p95": 10240.0,
+          "p99": 10240.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 54.0,
+          "p50": 54.0,
+          "p95": 54.0,
+          "p99": 54.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 136.5,
+          "p50": 136.5,
+          "p95": 136.5,
+          "p99": 136.5,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.2,
+          "p50": 1.2,
+          "p95": 1.2,
+          "p99": 1.2,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10243.0,
+          "p50": 10243.0,
+          "p95": 10243.0,
+          "p99": 10243.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=131.1\nbytes=10240 rows=54 construct_ms=136.5 first_draw_ms=1.2 steady_p95_ms=1.1\nedit_update_ms=1.4 edit_draw_ms=1.1\nserialized_bytes=10243 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.15s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 98926592,
+      "cpu_user_s": 0.183214,
+      "cpu_system_s": 0.008364,
+      "wall_s": 0.19795262441039085,
+      "case": "mixed-100KiB",
+      "bytes": 102400,
+      "repetition": 1,
+      "samples": {
+        "editor_constructor_ms": [
+          161.4
+        ],
+        "bytes": [
+          102400.0
+        ],
+        "rows": [
+          600.0
+        ],
+        "construct_ms": [
+          170.0
+        ],
+        "first_draw_ms": [
+          1.5
+        ],
+        "steady_p95_ms": [
+          1.3
+        ],
+        "edit_update_ms": [
+          1.9
+        ],
+        "edit_draw_ms": [
+          1.2
+        ],
+        "serialized_bytes": [
+          102403.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 161.4,
+          "p50": 161.4,
+          "p95": 161.4,
+          "p99": 161.4,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 102400.0,
+          "p50": 102400.0,
+          "p95": 102400.0,
+          "p99": 102400.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 600.0,
+          "p50": 600.0,
+          "p95": 600.0,
+          "p99": 600.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 170.0,
+          "p50": 170.0,
+          "p95": 170.0,
+          "p99": 170.0,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.5,
+          "p50": 1.5,
+          "p95": 1.5,
+          "p99": 1.5,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.9,
+          "p50": 1.9,
+          "p95": 1.9,
+          "p99": 1.9,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.2,
+          "p50": 1.2,
+          "p95": 1.2,
+          "p99": 1.2,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 102403.0,
+          "p50": 102403.0,
+          "p95": 102403.0,
+          "p99": 102403.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=161.4\nbytes=102400 rows=600 construct_ms=170.0 first_draw_ms=1.5 steady_p95_ms=1.3\nedit_update_ms=1.9 edit_draw_ms=1.2\nserialized_bytes=102403 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.18s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 99024896,
+      "cpu_user_s": 0.18121299999999999,
+      "cpu_system_s": 0.009283,
+      "wall_s": 0.19178475067019463,
+      "case": "mixed-100KiB",
+      "bytes": 102400,
+      "repetition": 2,
+      "samples": {
+        "editor_constructor_ms": [
+          159.9
+        ],
+        "bytes": [
+          102400.0
+        ],
+        "rows": [
+          600.0
+        ],
+        "construct_ms": [
+          168.0
+        ],
+        "first_draw_ms": [
+          1.3
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.7
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          102403.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 159.9,
+          "p50": 159.9,
+          "p95": 159.9,
+          "p99": 159.9,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 102400.0,
+          "p50": 102400.0,
+          "p95": 102400.0,
+          "p99": 102400.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 600.0,
+          "p50": 600.0,
+          "p95": 600.0,
+          "p99": 600.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 168.0,
+          "p50": 168.0,
+          "p95": 168.0,
+          "p99": 168.0,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.7,
+          "p50": 1.7,
+          "p95": 1.7,
+          "p99": 1.7,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 102403.0,
+          "p50": 102403.0,
+          "p95": 102403.0,
+          "p99": 102403.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=159.9\nbytes=102400 rows=600 construct_ms=168.0 first_draw_ms=1.3 steady_p95_ms=1.1\nedit_update_ms=1.7 edit_draw_ms=1.1\nserialized_bytes=102403 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.18s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 99024896,
+      "cpu_user_s": 0.180247,
+      "cpu_system_s": 0.007632,
+      "wall_s": 0.2083724159747362,
+      "case": "mixed-100KiB",
+      "bytes": 102400,
+      "repetition": 3,
+      "samples": {
+        "editor_constructor_ms": [
+          160.0
+        ],
+        "bytes": [
+          102400.0
+        ],
+        "rows": [
+          600.0
+        ],
+        "construct_ms": [
+          167.8
+        ],
+        "first_draw_ms": [
+          1.3
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.7
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          102403.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 160.0,
+          "p50": 160.0,
+          "p95": 160.0,
+          "p99": 160.0,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 102400.0,
+          "p50": 102400.0,
+          "p95": 102400.0,
+          "p99": 102400.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 600.0,
+          "p50": 600.0,
+          "p95": 600.0,
+          "p99": 600.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 167.8,
+          "p50": 167.8,
+          "p95": 167.8,
+          "p99": 167.8,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.7,
+          "p50": 1.7,
+          "p95": 1.7,
+          "p99": 1.7,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 102403.0,
+          "p50": 102403.0,
+          "p95": 102403.0,
+          "p99": 102403.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=160.0\nbytes=102400 rows=600 construct_ms=167.8 first_draw_ms=1.3 steady_p95_ms=1.1\nedit_update_ms=1.7 edit_draw_ms=1.1\nserialized_bytes=102403 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.18s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 98975744,
+      "cpu_user_s": 0.180317,
+      "cpu_system_s": 0.007735,
+      "wall_s": 0.21288666687905788,
+      "case": "mixed-100KiB",
+      "bytes": 102400,
+      "repetition": 4,
+      "samples": {
+        "editor_constructor_ms": [
+          159.6
+        ],
+        "bytes": [
+          102400.0
+        ],
+        "rows": [
+          600.0
+        ],
+        "construct_ms": [
+          167.7
+        ],
+        "first_draw_ms": [
+          1.3
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.8
+        ],
+        "edit_draw_ms": [
+          1.4
+        ],
+        "serialized_bytes": [
+          102403.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 159.6,
+          "p50": 159.6,
+          "p95": 159.6,
+          "p99": 159.6,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 102400.0,
+          "p50": 102400.0,
+          "p95": 102400.0,
+          "p99": 102400.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 600.0,
+          "p50": 600.0,
+          "p95": 600.0,
+          "p99": 600.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 167.7,
+          "p50": 167.7,
+          "p95": 167.7,
+          "p99": 167.7,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.8,
+          "p50": 1.8,
+          "p95": 1.8,
+          "p99": 1.8,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 102403.0,
+          "p50": 102403.0,
+          "p95": 102403.0,
+          "p99": 102403.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=159.6\nbytes=102400 rows=600 construct_ms=167.7 first_draw_ms=1.3 steady_p95_ms=1.1\nedit_update_ms=1.8 edit_draw_ms=1.4\nserialized_bytes=102403 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.18s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 98959360,
+      "cpu_user_s": 0.18189999999999998,
+      "cpu_system_s": 0.008133,
+      "wall_s": 0.2036542110145092,
+      "case": "mixed-100KiB",
+      "bytes": 102400,
+      "repetition": 5,
+      "samples": {
+        "editor_constructor_ms": [
+          161.6
+        ],
+        "bytes": [
+          102400.0
+        ],
+        "rows": [
+          600.0
+        ],
+        "construct_ms": [
+          169.6
+        ],
+        "first_draw_ms": [
+          1.3
+        ],
+        "steady_p95_ms": [
+          1.1
+        ],
+        "edit_update_ms": [
+          1.7
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          102403.0
+        ],
+        "serialize_ms": [
+          0.0
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 161.6,
+          "p50": 161.6,
+          "p95": 161.6,
+          "p99": 161.6,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 102400.0,
+          "p50": 102400.0,
+          "p95": 102400.0,
+          "p99": 102400.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 600.0,
+          "p50": 600.0,
+          "p95": 600.0,
+          "p99": 600.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 169.6,
+          "p50": 169.6,
+          "p95": 169.6,
+          "p99": 169.6,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 1.7,
+          "p50": 1.7,
+          "p95": 1.7,
+          "p99": 1.7,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 102403.0,
+          "p50": 102403.0,
+          "p95": 102403.0,
+          "p99": 102403.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.0,
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=161.6\nbytes=102400 rows=600 construct_ms=169.6 first_draw_ms=1.3 steady_p95_ms=1.1\nedit_update_ms=1.7 edit_draw_ms=1.1\nserialized_bytes=102403 serialize_ms=0.0\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.18s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 185384960,
+      "cpu_user_s": 0.581483,
+      "cpu_system_s": 0.020385,
+      "wall_s": 0.6094443332403898,
+      "case": "mixed-1MiB",
+      "bytes": 1048576,
+      "repetition": 1,
+      "samples": {
+        "editor_constructor_ms": [
+          303.7
+        ],
+        "bytes": [
+          1048576.0
+        ],
+        "rows": [
+          6164.0
+        ],
+        "construct_ms": [
+          575.3
+        ],
+        "first_draw_ms": [
+          5.9
+        ],
+        "steady_p95_ms": [
+          1.4
+        ],
+        "edit_update_ms": [
+          5.9
+        ],
+        "edit_draw_ms": [
+          1.2
+        ],
+        "serialized_bytes": [
+          1048579.0
+        ],
+        "serialize_ms": [
+          0.1
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 303.7,
+          "p50": 303.7,
+          "p95": 303.7,
+          "p99": 303.7,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 1048576.0,
+          "p50": 1048576.0,
+          "p95": 1048576.0,
+          "p99": 1048576.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 6164.0,
+          "p50": 6164.0,
+          "p95": 6164.0,
+          "p99": 6164.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 575.3,
+          "p50": 575.3,
+          "p95": 575.3,
+          "p99": 575.3,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 5.9,
+          "p50": 5.9,
+          "p95": 5.9,
+          "p99": 5.9,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 5.9,
+          "p50": 5.9,
+          "p95": 5.9,
+          "p99": 5.9,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.2,
+          "p50": 1.2,
+          "p95": 1.2,
+          "p99": 1.2,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 1048579.0,
+          "p50": 1048579.0,
+          "p95": 1048579.0,
+          "p99": 1048579.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.1,
+          "p50": 0.1,
+          "p95": 0.1,
+          "p99": 0.1,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=303.7\nbytes=1048576 rows=6164 construct_ms=575.3 first_draw_ms=5.9 steady_p95_ms=1.4\nedit_update_ms=5.9 edit_draw_ms=1.2\nserialized_bytes=1048579 serialize_ms=0.1\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.60s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 185171968,
+      "cpu_user_s": 0.562933,
+      "cpu_system_s": 0.020999999999999998,
+      "wall_s": 0.59502312541008,
+      "case": "mixed-1MiB",
+      "bytes": 1048576,
+      "repetition": 2,
+      "samples": {
+        "editor_constructor_ms": [
+          301.6
+        ],
+        "bytes": [
+          1048576.0
+        ],
+        "rows": [
+          6164.0
+        ],
+        "construct_ms": [
+          553.3
+        ],
+        "first_draw_ms": [
+          5.6
+        ],
+        "steady_p95_ms": [
+          1.4
+        ],
+        "edit_update_ms": [
+          5.7
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          1048579.0
+        ],
+        "serialize_ms": [
+          0.1
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 301.6,
+          "p50": 301.6,
+          "p95": 301.6,
+          "p99": 301.6,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 1048576.0,
+          "p50": 1048576.0,
+          "p95": 1048576.0,
+          "p99": 1048576.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 6164.0,
+          "p50": 6164.0,
+          "p95": 6164.0,
+          "p99": 6164.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 553.3,
+          "p50": 553.3,
+          "p95": 553.3,
+          "p99": 553.3,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 5.6,
+          "p50": 5.6,
+          "p95": 5.6,
+          "p99": 5.6,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 5.7,
+          "p50": 5.7,
+          "p95": 5.7,
+          "p99": 5.7,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 1048579.0,
+          "p50": 1048579.0,
+          "p95": 1048579.0,
+          "p99": 1048579.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.1,
+          "p50": 0.1,
+          "p95": 0.1,
+          "p99": 0.1,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=301.6\nbytes=1048576 rows=6164 construct_ms=553.3 first_draw_ms=5.6 steady_p95_ms=1.4\nedit_update_ms=5.7 edit_draw_ms=1.1\nserialized_bytes=1048579 serialize_ms=0.1\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.58s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 185204736,
+      "cpu_user_s": 0.5678369999999999,
+      "cpu_system_s": 0.019972,
+      "wall_s": 0.5982050001621246,
+      "case": "mixed-1MiB",
+      "bytes": 1048576,
+      "repetition": 3,
+      "samples": {
+        "editor_constructor_ms": [
+          303.5
+        ],
+        "bytes": [
+          1048576.0
+        ],
+        "rows": [
+          6164.0
+        ],
+        "construct_ms": [
+          558.1
+        ],
+        "first_draw_ms": [
+          5.9
+        ],
+        "steady_p95_ms": [
+          1.4
+        ],
+        "edit_update_ms": [
+          5.8
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          1048579.0
+        ],
+        "serialize_ms": [
+          0.1
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 303.5,
+          "p50": 303.5,
+          "p95": 303.5,
+          "p99": 303.5,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 1048576.0,
+          "p50": 1048576.0,
+          "p95": 1048576.0,
+          "p99": 1048576.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 6164.0,
+          "p50": 6164.0,
+          "p95": 6164.0,
+          "p99": 6164.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 558.1,
+          "p50": 558.1,
+          "p95": 558.1,
+          "p99": 558.1,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 5.9,
+          "p50": 5.9,
+          "p95": 5.9,
+          "p99": 5.9,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 5.8,
+          "p50": 5.8,
+          "p95": 5.8,
+          "p99": 5.8,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 1048579.0,
+          "p50": 1048579.0,
+          "p95": 1048579.0,
+          "p99": 1048579.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.1,
+          "p50": 0.1,
+          "p95": 0.1,
+          "p99": 0.1,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=303.5\nbytes=1048576 rows=6164 construct_ms=558.1 first_draw_ms=5.9 steady_p95_ms=1.4\nedit_update_ms=5.8 edit_draw_ms=1.1\nserialized_bytes=1048579 serialize_ms=0.1\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.58s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 185188352,
+      "cpu_user_s": 0.564692,
+      "cpu_system_s": 0.019778999999999998,
+      "wall_s": 0.6021220814436674,
+      "case": "mixed-1MiB",
+      "bytes": 1048576,
+      "repetition": 4,
+      "samples": {
+        "editor_constructor_ms": [
+          302.8
+        ],
+        "bytes": [
+          1048576.0
+        ],
+        "rows": [
+          6164.0
+        ],
+        "construct_ms": [
+          555.4
+        ],
+        "first_draw_ms": [
+          5.7
+        ],
+        "steady_p95_ms": [
+          1.4
+        ],
+        "edit_update_ms": [
+          5.7
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          1048579.0
+        ],
+        "serialize_ms": [
+          0.1
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 302.8,
+          "p50": 302.8,
+          "p95": 302.8,
+          "p99": 302.8,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 1048576.0,
+          "p50": 1048576.0,
+          "p95": 1048576.0,
+          "p99": 1048576.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 6164.0,
+          "p50": 6164.0,
+          "p95": 6164.0,
+          "p99": 6164.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 555.4,
+          "p50": 555.4,
+          "p95": 555.4,
+          "p99": 555.4,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 5.7,
+          "p50": 5.7,
+          "p95": 5.7,
+          "p99": 5.7,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 5.7,
+          "p50": 5.7,
+          "p95": 5.7,
+          "p99": 5.7,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 1048579.0,
+          "p50": 1048579.0,
+          "p95": 1048579.0,
+          "p99": 1048579.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.1,
+          "p50": 0.1,
+          "p95": 0.1,
+          "p99": 0.1,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=302.8\nbytes=1048576 rows=6164 construct_ms=555.4 first_draw_ms=5.7 steady_p95_ms=1.4\nedit_update_ms=5.7 edit_draw_ms=1.1\nserialized_bytes=1048579 serialize_ms=0.1\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.58s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 185253888,
+      "cpu_user_s": 0.5678599999999999,
+      "cpu_system_s": 0.020437999999999998,
+      "wall_s": 0.6078835409134626,
+      "case": "mixed-1MiB",
+      "bytes": 1048576,
+      "repetition": 5,
+      "samples": {
+        "editor_constructor_ms": [
+          303.0
+        ],
+        "bytes": [
+          1048576.0
+        ],
+        "rows": [
+          6164.0
+        ],
+        "construct_ms": [
+          558.2
+        ],
+        "first_draw_ms": [
+          6.0
+        ],
+        "steady_p95_ms": [
+          1.6
+        ],
+        "edit_update_ms": [
+          5.8
+        ],
+        "edit_draw_ms": [
+          1.1
+        ],
+        "serialized_bytes": [
+          1048579.0
+        ],
+        "serialize_ms": [
+          0.1
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 303.0,
+          "p50": 303.0,
+          "p95": 303.0,
+          "p99": 303.0,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 1048576.0,
+          "p50": 1048576.0,
+          "p95": 1048576.0,
+          "p99": 1048576.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 6164.0,
+          "p50": 6164.0,
+          "p95": 6164.0,
+          "p99": 6164.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 558.2,
+          "p50": 558.2,
+          "p95": 558.2,
+          "p99": 558.2,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 6.0,
+          "p50": 6.0,
+          "p95": 6.0,
+          "p99": 6.0,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 1.6,
+          "p50": 1.6,
+          "p95": 1.6,
+          "p99": 1.6,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 5.8,
+          "p50": 5.8,
+          "p95": 5.8,
+          "p99": 5.8,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.1,
+          "p50": 1.1,
+          "p95": 1.1,
+          "p99": 1.1,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 1048579.0,
+          "p50": 1048579.0,
+          "p95": 1048579.0,
+          "p99": 1048579.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.1,
+          "p50": 0.1,
+          "p95": 0.1,
+          "p99": 0.1,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=303.0\nbytes=1048576 rows=6164 construct_ms=558.2 first_draw_ms=6.0 steady_p95_ms=1.6\nedit_update_ms=5.8 edit_draw_ms=1.1\nserialized_bytes=1048579 serialize_ms=0.1\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 0.58s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 1000456192,
+      "cpu_user_s": 7.520261,
+      "cpu_system_s": 0.177424,
+      "wall_s": 7.731790207326412,
+      "case": "mixed-10MiB",
+      "bytes": 10485760,
+      "repetition": 1,
+      "samples": {
+        "editor_constructor_ms": [
+          640.0
+        ],
+        "bytes": [
+          10485760.0
+        ],
+        "rows": [
+          61648.0
+        ],
+        "construct_ms": [
+          7571.8
+        ],
+        "first_draw_ms": [
+          43.0
+        ],
+        "steady_p95_ms": [
+          3.7
+        ],
+        "edit_update_ms": [
+          52.3
+        ],
+        "edit_draw_ms": [
+          1.4
+        ],
+        "serialized_bytes": [
+          10485763.0
+        ],
+        "serialize_ms": [
+          0.9
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 640.0,
+          "p50": 640.0,
+          "p95": 640.0,
+          "p99": 640.0,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10485760.0,
+          "p50": 10485760.0,
+          "p95": 10485760.0,
+          "p99": 10485760.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 61648.0,
+          "p50": 61648.0,
+          "p95": 61648.0,
+          "p99": 61648.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 7571.8,
+          "p50": 7571.8,
+          "p95": 7571.8,
+          "p99": 7571.8,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 43.0,
+          "p50": 43.0,
+          "p95": 43.0,
+          "p99": 43.0,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 3.7,
+          "p50": 3.7,
+          "p95": 3.7,
+          "p99": 3.7,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 52.3,
+          "p50": 52.3,
+          "p95": 52.3,
+          "p99": 52.3,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10485763.0,
+          "p50": 10485763.0,
+          "p95": 10485763.0,
+          "p99": 10485763.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.9,
+          "p50": 0.9,
+          "p95": 0.9,
+          "p99": 0.9,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=640.0\nbytes=10485760 rows=61648 construct_ms=7571.8 first_draw_ms=43.0 steady_p95_ms=3.7\nedit_update_ms=52.3 edit_draw_ms=1.4\nserialized_bytes=10485763 serialize_ms=0.9\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 7.69s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 1164001280,
+      "cpu_user_s": 7.474492,
+      "cpu_system_s": 0.16582,
+      "wall_s": 7.674029000103474,
+      "case": "mixed-10MiB",
+      "bytes": 10485760,
+      "repetition": 2,
+      "samples": {
+        "editor_constructor_ms": [
+          631.6
+        ],
+        "bytes": [
+          10485760.0
+        ],
+        "rows": [
+          61648.0
+        ],
+        "construct_ms": [
+          7509.5
+        ],
+        "first_draw_ms": [
+          43.0
+        ],
+        "steady_p95_ms": [
+          3.8
+        ],
+        "edit_update_ms": [
+          50.9
+        ],
+        "edit_draw_ms": [
+          1.2
+        ],
+        "serialized_bytes": [
+          10485763.0
+        ],
+        "serialize_ms": [
+          0.9
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 631.6,
+          "p50": 631.6,
+          "p95": 631.6,
+          "p99": 631.6,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10485760.0,
+          "p50": 10485760.0,
+          "p95": 10485760.0,
+          "p99": 10485760.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 61648.0,
+          "p50": 61648.0,
+          "p95": 61648.0,
+          "p99": 61648.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 7509.5,
+          "p50": 7509.5,
+          "p95": 7509.5,
+          "p99": 7509.5,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 43.0,
+          "p50": 43.0,
+          "p95": 43.0,
+          "p99": 43.0,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 3.8,
+          "p50": 3.8,
+          "p95": 3.8,
+          "p99": 3.8,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 50.9,
+          "p50": 50.9,
+          "p95": 50.9,
+          "p99": 50.9,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.2,
+          "p50": 1.2,
+          "p95": 1.2,
+          "p99": 1.2,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10485763.0,
+          "p50": 10485763.0,
+          "p95": 10485763.0,
+          "p99": 10485763.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.9,
+          "p50": 0.9,
+          "p95": 0.9,
+          "p99": 0.9,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=631.6\nbytes=10485760 rows=61648 construct_ms=7509.5 first_draw_ms=43.0 steady_p95_ms=3.8\nedit_update_ms=50.9 edit_draw_ms=1.2\nserialized_bytes=10485763 serialize_ms=0.9\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 7.62s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 1021755392,
+      "cpu_user_s": 7.539021,
+      "cpu_system_s": 0.171517,
+      "wall_s": 7.7333421260118484,
+      "case": "mixed-10MiB",
+      "bytes": 10485760,
+      "repetition": 3,
+      "samples": {
+        "editor_constructor_ms": [
+          637.7
+        ],
+        "bytes": [
+          10485760.0
+        ],
+        "rows": [
+          61648.0
+        ],
+        "construct_ms": [
+          7578.3
+        ],
+        "first_draw_ms": [
+          47.1
+        ],
+        "steady_p95_ms": [
+          4.7
+        ],
+        "edit_update_ms": [
+          51.3
+        ],
+        "edit_draw_ms": [
+          1.4
+        ],
+        "serialized_bytes": [
+          10485763.0
+        ],
+        "serialize_ms": [
+          0.8
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 637.7,
+          "p50": 637.7,
+          "p95": 637.7,
+          "p99": 637.7,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10485760.0,
+          "p50": 10485760.0,
+          "p95": 10485760.0,
+          "p99": 10485760.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 61648.0,
+          "p50": 61648.0,
+          "p95": 61648.0,
+          "p99": 61648.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 7578.3,
+          "p50": 7578.3,
+          "p95": 7578.3,
+          "p99": 7578.3,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 47.1,
+          "p50": 47.1,
+          "p95": 47.1,
+          "p99": 47.1,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 4.7,
+          "p50": 4.7,
+          "p95": 4.7,
+          "p99": 4.7,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 51.3,
+          "p50": 51.3,
+          "p95": 51.3,
+          "p99": 51.3,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.4,
+          "p50": 1.4,
+          "p95": 1.4,
+          "p99": 1.4,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10485763.0,
+          "p50": 10485763.0,
+          "p95": 10485763.0,
+          "p99": 10485763.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.8,
+          "p50": 0.8,
+          "p95": 0.8,
+          "p99": 0.8,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=637.7\nbytes=10485760 rows=61648 construct_ms=7578.3 first_draw_ms=47.1 steady_p95_ms=4.7\nedit_update_ms=51.3 edit_draw_ms=1.4\nserialized_bytes=10485763 serialize_ms=0.8\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 7.70s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 973930496,
+      "cpu_user_s": 7.537745,
+      "cpu_system_s": 0.181754,
+      "wall_s": 7.747859790921211,
+      "case": "mixed-10MiB",
+      "bytes": 10485760,
+      "repetition": 4,
+      "samples": {
+        "editor_constructor_ms": [
+          636.1
+        ],
+        "bytes": [
+          10485760.0
+        ],
+        "rows": [
+          61648.0
+        ],
+        "construct_ms": [
+          7598.5
+        ],
+        "first_draw_ms": [
+          43.3
+        ],
+        "steady_p95_ms": [
+          4.2
+        ],
+        "edit_update_ms": [
+          51.4
+        ],
+        "edit_draw_ms": [
+          1.3
+        ],
+        "serialized_bytes": [
+          10485763.0
+        ],
+        "serialize_ms": [
+          0.9
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 636.1,
+          "p50": 636.1,
+          "p95": 636.1,
+          "p99": 636.1,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10485760.0,
+          "p50": 10485760.0,
+          "p95": 10485760.0,
+          "p99": 10485760.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 61648.0,
+          "p50": 61648.0,
+          "p95": 61648.0,
+          "p99": 61648.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 7598.5,
+          "p50": 7598.5,
+          "p95": 7598.5,
+          "p99": 7598.5,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 43.3,
+          "p50": 43.3,
+          "p95": 43.3,
+          "p99": 43.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 4.2,
+          "p50": 4.2,
+          "p95": 4.2,
+          "p99": 4.2,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 51.4,
+          "p50": 51.4,
+          "p95": 51.4,
+          "p99": 51.4,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10485763.0,
+          "p50": 10485763.0,
+          "p95": 10485763.0,
+          "p99": 10485763.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.9,
+          "p50": 0.9,
+          "p95": 0.9,
+          "p99": 0.9,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=636.1\nbytes=10485760 rows=61648 construct_ms=7598.5 first_draw_ms=43.3 steady_p95_ms=4.2\nedit_update_ms=51.4 edit_draw_ms=1.3\nserialized_bytes=10485763 serialize_ms=0.9\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 7.72s\n\n"
+    },
+    {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 902971392,
+      "cpu_user_s": 7.564493,
+      "cpu_system_s": 0.181616,
+      "wall_s": 7.773042706772685,
+      "case": "mixed-10MiB",
+      "bytes": 10485760,
+      "repetition": 5,
+      "samples": {
+        "editor_constructor_ms": [
+          635.6
+        ],
+        "bytes": [
+          10485760.0
+        ],
+        "rows": [
+          61648.0
+        ],
+        "construct_ms": [
+          7628.2
+        ],
+        "first_draw_ms": [
+          42.3
+        ],
+        "steady_p95_ms": [
+          4.0
+        ],
+        "edit_update_ms": [
+          51.2
+        ],
+        "edit_draw_ms": [
+          1.3
+        ],
+        "serialized_bytes": [
+          10485763.0
+        ],
+        "serialize_ms": [
+          0.8
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 635.6,
+          "p50": 635.6,
+          "p95": 635.6,
+          "p99": 635.6,
+          "n": 1
+        },
+        "bytes": {
+          "mean": 10485760.0,
+          "p50": 10485760.0,
+          "p95": 10485760.0,
+          "p99": 10485760.0,
+          "n": 1
+        },
+        "rows": {
+          "mean": 61648.0,
+          "p50": 61648.0,
+          "p95": 61648.0,
+          "p99": 61648.0,
+          "n": 1
+        },
+        "construct_ms": {
+          "mean": 7628.2,
+          "p50": 7628.2,
+          "p95": 7628.2,
+          "p99": 7628.2,
+          "n": 1
+        },
+        "first_draw_ms": {
+          "mean": 42.3,
+          "p50": 42.3,
+          "p95": 42.3,
+          "p99": 42.3,
+          "n": 1
+        },
+        "steady_p95_ms": {
+          "mean": 4.0,
+          "p50": 4.0,
+          "p95": 4.0,
+          "p99": 4.0,
+          "n": 1
+        },
+        "edit_update_ms": {
+          "mean": 51.2,
+          "p50": 51.2,
+          "p95": 51.2,
+          "p99": 51.2,
+          "n": 1
+        },
+        "edit_draw_ms": {
+          "mean": 1.3,
+          "p50": 1.3,
+          "p95": 1.3,
+          "p99": 1.3,
+          "n": 1
+        },
+        "serialized_bytes": {
+          "mean": 10485763.0,
+          "p50": 10485763.0,
+          "p95": 10485763.0,
+          "p99": 10485763.0,
+          "n": 1
+        },
+        "serialize_ms": {
+          "mean": 0.8,
+          "p50": 0.8,
+          "p95": 0.8,
+          "p99": 0.8,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=635.6\nbytes=10485760 rows=61648 construct_ms=7628.2 first_draw_ms=42.3 steady_p95_ms=4.0\nedit_update_ms=51.2 edit_draw_ms=1.3\nserialized_bytes=10485763 serialize_ms=0.8\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3350 filtered out; finished in 7.74s\n\n"
+    },
+    {
+      "status": "timeout",
+      "exit_code": -9,
+      "peak_rss_bytes": 1485209600,
+      "cpu_user_s": 19.347461,
+      "cpu_system_s": 0.68596,
+      "wall_s": 20.085904501378536,
+      "case": "mixed-50MiB",
+      "bytes": 52428800,
+      "repetition": 1,
+      "samples": {
+        "editor_constructor_ms": [
+          2133.7
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 2133.7,
+          "p50": 2133.7,
+          "p95": 2133.7,
+          "p99": 2133.7,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=2133.7\n",
+      "diagnostic": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=2133.7\n"
+    },
+    {
+      "status": "rss_limit",
+      "exit_code": -9,
+      "peak_rss_bytes": 1628225536,
+      "cpu_user_s": 17.738298,
+      "cpu_system_s": 0.6378499999999999,
+      "wall_s": 18.52516937442124,
+      "case": "mixed-100MiB",
+      "bytes": 104857600,
+      "repetition": 1,
+      "samples": {
+        "editor_constructor_ms": [
+          4030.5
+        ]
+      },
+      "summary": {
+        "editor_constructor_ms": {
+          "mean": 4030.5,
+          "p50": 4030.5,
+          "p95": 4030.5,
+          "p99": 4030.5,
+          "n": 1
+        }
+      },
+      "test_output": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=4030.5\n",
+      "diagnostic": "\nrunning 1 test\ntest editor::tests::loading_chunks::manual_markdown_load_probe ... editor_constructor_ms=4030.5\n"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+--- a/src/editor/workspace/search_backend.rs
++++ b/src/editor/workspace/search_backend.rs
+@@ -101,7 +101,16 @@
+-    if query_chars.is_empty() || line.is_empty() {
++    let Some(&last_query_char) = query_chars.last() else {
++        return Vec::new();
++    };
++    if line.is_empty() {
+         return Vec::new();
+     }
+     let positions: Vec<(usize, char)> = line.char_indices().collect();
++    // 缺少最后一个查询字符时，每个起点只能重复检查同一段文本。
++    if !positions.iter().any(|&(_, ch)| {
++        ch.to_lowercase().next().unwrap_or(ch) == last_query_char
++    }) {
++        return Vec::new();
++    }
+     let mut ranges = Vec::new();
+     for start_index in 0..positions.len() {
+         // 起点必须真的命中查询首字符：以前从这里往后扫到能补全子序列就算命中，

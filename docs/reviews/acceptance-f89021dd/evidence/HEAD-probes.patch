@@ -1,0 +1,325 @@
+--- a/src/editor/tests/table_runtime.rs
++++ b/src/editor/tests/table_runtime.rs
+@@ -1422,3 +1422,193 @@
+         assert!(editor.focused_edit_target_entity_id(window, cx).is_none());
+     });
+ }
++
++#[gpui::test]
++fn independent_acceptance_table_hit_after_scrolling(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let source = format!("| A | B |\n|---|---|\n{}", (0..384).map(|i| format!("| row {i} | right {i} |\n")).collect::<String>());
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
++    for _ in 0..4 { redraw(view); }
++    for frac in [0.33, 0.7, 0.1, 0.56, 0.9, 0.25, 0.18, 0.0] {
++        editor.update(view, |editor, cx| {
++            editor.set_vertical_scroll_offset(-editor.scroll_handle.max_offset().y * frac, cx);
++            cx.notify();
++        });
++        for _ in 0..4 { redraw(view); }
++        editor.read_with(view, |editor, cx| {
++            let table = editor.document.first_root().unwrap().read(cx);
++            let runtime = table.table_runtime.as_ref().unwrap();
++            let geometry = runtime.geometry.borrow();
++            let tops = &geometry.as_ref().unwrap().tops;
++            let viewport = editor.scroll_handle.bounds();
++            let origin = table.table_host_bounds.unwrap().origin.y;
++            let row = tops.partition_point(|y| px(*y) + origin < viewport.center().y).saturating_sub(1);
++            let cell = runtime.rows[row][0].read(cx);
++            let point = cell.last_bounds.unwrap().center();
++            assert!(viewport.contains(&point), "测试选点应当可见 {frac} {row} {point:?}");
++            let got = editor.table_cell_at_point(point, cx).map(|(_, p)| p.row);
++            assert_eq!(got, Some(row + 1), "滚动 {frac:.2} 后的屏幕落点 {point:?} 对应正文行 {row}");
++        });
++    }
++}
++
++#[gpui::test]
++fn independent_acceptance_table_offscreen_cell_cannot_claim_hit(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let source = format!("| A | B |\n|---|---|\n{}", "| x | y |\n".repeat(384));
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
++    for _ in 0..4 { redraw(view); }
++    editor.update(view, |editor, cx| {
++        editor.set_vertical_scroll_offset(-editor.scroll_handle.max_offset().y * 0.5, cx);
++        cx.notify();
++    });
++    for _ in 0..4 { redraw(view); }
++    editor.update(view, |editor, cx| {
++        let table = editor.document.first_root().unwrap().read(cx);
++        let runtime = table.table_runtime.as_ref().unwrap();
++        let geometry = runtime.geometry.borrow();
++        let tops = &geometry.as_ref().unwrap().tops;
++        let viewport = editor.scroll_handle.bounds();
++        let origin = table.table_host_bounds.unwrap().origin.y;
++        let row = tops.partition_point(|y| px(*y) + origin < viewport.center().y).saturating_sub(1);
++        assert!(row > 10, "滚动前提不成立 row={row} viewport={viewport:?} first={origin:?} max={:?} offset={:?}",editor.scroll_handle.max_offset(),editor.scroll_handle.offset());
++        let picked = runtime.rows[row][0].read(cx).last_bounds.unwrap();
++        let offscreen = runtime.rows[0][0].clone();
++        drop(geometry);
++        offscreen.update(cx, |cell, _| cell.last_bounds = Some(picked));
++        let got = editor.table_cell_at_point(picked.center(), cx).map(|(_, p)| p.row);
++        assert_eq!(got, Some(row+1), "未挂载的旧行不能认领当帧命中");
++    });
++}
++
++
++fn independent_call_accessible_set_value(target: gpui::Entity<Block>, value: &str, view: &mut VisualTestContext) {
++    use gpui::accesskit::ActionData;
++    view.update(|window, cx| {
++        let generation = target.read(cx).display_generation();
++        let action = ActionData::Value(value.to_owned().into());
++        let data = Some(&action);
++
++                let Some(ActionData::Value(value)) = data else {
++                    return;
++                };
++                target.update(cx, |block, cx| {
++                    if block.display_generation() != generation
++                        || block.is_read_only()
++                        || block.has_marked_text()
++                    {
++                        return;
++                    }
++                    block.focus_handle.focus(window, cx);
++                    let range = block.range_to_utf16(&(0..block.visible_len()));
++                    gpui::EntityInputHandler::replace_text_in_range(
++                        block,
++                        Some(range),
++                        value.as_ref(),
++                        window,
++                        cx,
++                    );
++                });
++    });
++    redraw(view);
++}
++
++#[gpui::test]
++fn independent_acceptance_accesskit_setvalue_literal(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "old".into(), None));
++    redraw(view);
++    let target = editor.read_with(view, |editor, _| editor.document.first_root().unwrap().clone());
++    independent_call_accessible_set_value(target, "(", view);
++    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), "(");
++}
++
++#[gpui::test]
++fn independent_acceptance_accesskit_setvalue_scope(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "first\n\nsecond\n\nthird".into(), None));
++    redraw(view);
++    let target = editor.update(view, |editor, cx| {
++        use crate::editor::{CrossBlockSelection, CrossBlockSelectionEndpoint};
++        let roots = editor.document.root_blocks().to_vec();
++        editor.cross_block_selection = Some(CrossBlockSelection {
++            anchor: CrossBlockSelectionEndpoint { entity_id: roots.first().unwrap().entity_id(), offset: 1 },
++            focus: CrossBlockSelectionEndpoint { entity_id: roots.get(1).unwrap().entity_id(), offset: 1 },
++        });
++        editor.sync_cross_block_selection_visuals(cx);
++        roots.last().unwrap().clone()
++    });
++    independent_call_accessible_set_value(target, "changed", view);
++    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), "first\n\nsecond\n\nchanged");
++}
++
++#[gpui::test]
++fn independent_acceptance_table_hit_after_height_resize(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let source = format!("| A | B |\n|---|---|\n{}", (0..384).map(|i| format!("| row {i} | right {i} |\n")).collect::<String>());
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
++    view.simulate_resize(gpui::size(px(900.), px(400.)));
++    for _ in 0..4 { redraw(view); }
++    editor.update(view, |editor, cx| {
++        editor.set_vertical_scroll_offset(-editor.scroll_handle.max_offset().y * 0.6, cx);
++        cx.notify();
++    });
++    for _ in 0..4 { redraw(view); }
++    view.simulate_resize(gpui::size(px(900.), px(1000.)));
++    for _ in 0..4 { redraw(view); }
++    editor.read_with(view, |editor, cx| {
++        let table = editor.document.first_root().unwrap().read(cx);
++        let runtime = table.table_runtime.as_ref().unwrap();
++        let geometry = runtime.geometry.borrow();
++        let tops = &geometry.as_ref().unwrap().tops;
++        let viewport = editor.scroll_handle.bounds();
++        let origin = table.table_host_bounds.unwrap().origin.y;
++        let mut inspected = 0;
++        for (row, pair) in tops.windows(2).enumerate() {
++            let expected_y = origin + px((pair[0] + pair[1]) / 2.);
++            if expected_y <= viewport.top() + px(24.) || expected_y >= viewport.bottom() - px(24.) { continue; }
++            let point = runtime.rows[row][0].read(cx).last_bounds.unwrap().center();
++            if !viewport.contains(&point) { continue; }
++            inspected += 1;
++            assert_eq!(editor.table_cell_at_point(point, cx).map(|(_,p)| p.row), Some(row+1), "扩大窗口后在 {point:?} 应命中实际显示的第 {} 行", row+1);
++        }
++        assert!(-editor.scroll_handle.offset().y > px(900.), "窗口未滚动到中段");
++        assert!(inspected>=5, "至少应核验五个当前真实显示的行");
++    });
++}
++
++#[gpui::test]
++fn independent_accept_table_pointer_in_current_viewport(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let source = format!("| A | B |\n|---|---|\n{}\n尾段", (0..384).map(|row| format!("| row {row} | right {row} |\n")).collect::<String>());
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
++    let mut checked = 0;
++    let mut furthest = 0;
++    for (height, fraction) in [(400.,0.),(400.,0.61),(1000.,0.61),(1000.,0.33),(600.,0.8),(1200.,0.22),(600.,0.05)] {
++        view.simulate_resize(gpui::size(px(900.),px(height)));
++        for _ in 0..4 {redraw(view);}
++        editor.update(view, |editor,cx| {
++            editor.set_vertical_scroll_offset(-editor.scroll_handle.max_offset().y * fraction,cx);
++        });
++        for _ in 0..4 {redraw(view);}
++        editor.read_with(view, |editor,cx| {
++            let viewport = editor.scroll_handle.bounds();
++            let table=editor.document.first_root().unwrap().read(cx);
++            let runtime=table.table_runtime.as_ref().unwrap();
++            let geometry=runtime.geometry.borrow();
++            let top=table.table_host_bounds.unwrap().origin.y;
++            for (row,pair) in geometry.as_ref().unwrap().tops.windows(2).enumerate() {
++                let y=top+px((pair[0]+pair[1])/2.);
++                if y < viewport.top()+px(15.) || y >= viewport.bottom()-px(15.) {continue}
++                let center=runtime.rows[row][0].read(cx).last_bounds.unwrap().center();
++                if !viewport.contains(&center) || (center.y-y).abs()>px(4.) {continue}
++                furthest=furthest.max(row);
++                checked+=1;
++                let got=editor.table_cell_at_point(center,cx).map(|(_,p)|p.row);
++                assert_eq!(got,Some(row+1),"窗口 {height}, 滚动 {fraction}, 当前屏幕行 {row}，位置 {center:?}");
++            }
++        });
++    }
++    eprintln!("无注入用户滚动与调整窗口：核对 {checked} 个可见格，最远行 {furthest}");
++    assert!(checked>20 && furthest>100);
++}
+--- a/src/editor/tests/ime_lifecycle.rs
++++ b/src/editor/tests/ime_lifecycle.rs
+@@ -355,3 +355,76 @@
+         assert!(editor.redo_history.is_empty(), "重做不能重新写入预编辑");
+     });
+ }
++
++#[gpui::test]
++async fn independent_accept_table_cancel_restores_cell_and_ends_preedit(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let source = "| 甲😀乙 | B |\n| --- | --- |\n| c | d |";
++    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
++    let cell = editor.read_with(cx, |editor, cx| editor.document.first_root().unwrap().read(cx).table_runtime.as_ref().unwrap().header[0].clone());
++    cell.update_in(cx, |block, window, cx| {
++        block.focus_handle.focus(window, cx);
++        block.replace_and_mark_text_in_range(Some(1..3), "pin", Some(3..3), window, cx);
++    });
++    redraw(cx);
++    assert!(editor.read_with(cx, |editor,_| editor.buffer.text().contains("甲pin乙")));
++    cell.update_in(cx, |block, window, cx| block.replace_text_in_range(None, "", window, cx));
++    redraw(cx);
++    let marked = cell.read_with(cx, |block, _| block.has_marked_text());
++    let bytes = editor.read_with(cx, |editor,_| editor.buffer.text());
++    assert_eq!((marked, bytes), (false, source.into()));
++}
++#[gpui::test]
++async fn independent_accept_pipe_table_heading_boundary(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    for following in ["## 正文", "###### 正文", "<div>正文</div>"] {
++        let source = format!("| a | b |\n| - | - |\n| c | d |\n{following}");
++        let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
++        editor.read_with(cx, |editor, cx| {
++            let first = editor.document.first_root().unwrap().read(cx);
++            let count = first.record.table.as_ref().unwrap().rows.len();
++            assert_eq!((editor.document.root_count(), count), (2, 1), "{following}");
++        });
++    }
++}
++
++#[gpui::test]
++async fn independent_accept_first_newline_drains_new_workspace_tab(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let path = temp_markdown_path("independent-open-enter");
++    let source = (0..700).map(|n|format!("第{n}段。\n\n")).collect::<String>();
++    fs::write(&path, &source).unwrap();
++    cx.on_quit({ let path=path.clone(); move || { let _ = fs::remove_file(path); } });
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "开头".into(), None));
++    editor.update_in(view, |editor, window, cx| {
++        editor.open_workspace_file(path.clone(), window, cx);
++        let first = editor.document.first_root().unwrap().clone();
++        editor.on_block_event(first, &BlockEvent::RequestNewline {
++            trailing: InlineTextTree::plain("新段"), source_already_mutated: false
++        }, cx);
++        assert!(editor.buffer.text().contains("新段"));
++        let before = editor.buffer.text();
++        editor.flush_pending_materialization(cx);
++        assert_eq!(editor.buffer.text(), before);
++        assert!(editor.document.root_blocks().iter().any(|root| root.read(cx).display_text()=="第699段。"));
++    });
++}
++
++#[gpui::test]
++async fn independent_accept_workspace_tail_inherits_vim_normal(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let path = temp_markdown_path("independent-open-vim");
++    let source = (0..700).map(|n|format!("段{n}。\n\n")).collect::<String>();
++    fs::write(&path, &source).unwrap();
++    cx.on_quit({ let path=path.clone(); move || { let _=fs::remove_file(path); } });
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "开头".into(), None));
++    editor.update_in(view, |editor, window, cx| {
++        editor.vim_set_enabled(true,cx);
++        editor.open_workspace_file(path.clone(), window, cx);
++        assert!(!editor.document.first_root().unwrap().read(cx).vim_accepts_text_input);
++        editor.flush_pending_materialization(cx);
++        let tail=editor.document.root_blocks().iter().find(|root| root.read(cx).display_text()=="段699。").unwrap().read(cx);
++        assert_eq!((tail.vim_block_caret,tail.vim_accepts_text_input),(true,false));
++    });
++}
++
+--- a/src/editor/workspace/tests/document_find.rs
++++ b/src/editor/workspace/tests/document_find.rs
+@@ -1053,3 +1053,18 @@
+         assert_eq!(editor.document_match_scans.get(), before + 1);
+     });
+ }
++
++#[gpui::test]
++async fn independent_accept_replacement_preserves_vim_normal(cx: &mut TestAppContext) {
++    init_review_workspace_app(cx);
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "甲 abc 乙".into(), None));
++    editor.update_in(view, |editor, window, cx| {
++        editor.vim_set_enabled(true,cx);
++        editor.open_document_find(cx);
++        editor.workspace.search_query="abc".into();
++        editor.workspace.replace_query="def".into();
++        assert_eq!(editor.replace_all_document_matches(window,cx),1);
++        let first=editor.document.first_root().unwrap().read(cx);
++        assert_eq!((first.vim_block_caret,first.vim_accepts_text_input),(true,false));
++    });
++}
+--- a/src/components/mermaid/mod.rs
++++ b/src/components/mermaid/mod.rs
+@@ -1558,3 +1558,26 @@
+         assert_eq!(LAYOUTS.load(Ordering::SeqCst), 1, "同一图表只需布局一次");
+     }
+ }
++
++#[cfg(test)]
++mod independent_acceptance_retries {
++    use super::*;
++    use gpui::{AppContext as _, TestAppContext};
++
++    #[gpui::test]
++    fn independent_acceptance_mermaid_recovers_from_io_error(cx: &mut TestAppContext) {
++        let owner = cx.new(|_| ());
++        let graph = parse_mermaid_fence_source(&format!("```mermaid\nflowchart LR\n A[{}] --> B\n```", uuid::Uuid::new_v4())).unwrap();
++        let path = mermaid_base_cache_path(&mermaid_cache_key(&graph.body)).unwrap();
++        std::fs::create_dir(&path).unwrap();
++        let request = |cx: &mut TestAppContext| cx.update(|cx| request_diagram(&graph, 400., false, owner.entity_id(), cx));
++        assert!(request(cx).is_none());
++        cx.run_until_parked();
++        assert!(matches!(request(cx), Some(Err(_))));
++        std::fs::remove_dir(&path).unwrap();
++        assert!(render_mermaid_svg_for_theme(&graph, 400., false).is_ok(), "恢复后同一生产渲染器应可生成");
++        let _first = request(cx);
++        cx.run_until_parked();
++        assert!(matches!(request(cx), Some(Ok(_))), "磁盘错误已消除，同宽同主题重新打开仍取到旧错误");
++    }
++}

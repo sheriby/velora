@@ -1,0 +1,26 @@
+[
+  {
+    "mode": "bound-autosave",
+    "disk_before": "外部修改后磁盘正文\n",
+    "recovery_before": "程序退出前的恢复草稿\n",
+    "disk_after": "程序退出前的恢复草稿\n",
+    "snapshot_exists_after": false,
+    "startup_log": "[startup] app.run entered: 366.5ms\n[startup] preferences loaded: 376.6ms\n[startup] i18n/theme/settings ready: 377.3ms\n[startup] editor installed: 563.2ms\n[startup] first window opened: 1023.5ms\n"
+  },
+  {
+    "mode": "autosave-off",
+    "disk_before": "外部修改后磁盘正文\n",
+    "recovery_before": "程序退出前的恢复草稿\n",
+    "disk_after": "外部修改后磁盘正文\n",
+    "snapshot_exists_after": true,
+    "startup_log": "[startup] app.run entered: 86.3ms\n[startup] preferences loaded: 94.5ms\n[startup] i18n/theme/settings ready: 94.9ms\n[startup] editor installed: 266.7ms\n[startup] first window opened: 364.9ms\n"
+  },
+  {
+    "mode": "unbound-draft",
+    "disk_before": "外部修改后磁盘正文\n",
+    "recovery_before": "程序退出前的恢复草稿\n",
+    "disk_after": "外部修改后磁盘正文\n",
+    "snapshot_exists_after": true,
+    "startup_log": "[startup] app.run entered: 90.7ms\n[startup] preferences loaded: 100.1ms\n[startup] i18n/theme/settings ready: 100.5ms\n[startup] editor installed: 271.6ms\n[startup] first window opened: 382.2ms\n"
+  }
+]

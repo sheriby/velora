@@ -1,0 +1,23 @@
+[
+  {
+    "case": "utf8",
+    "opened_hex": "e7a381e79b98e6ada3e696870a",
+    "external_hex": "e7a381e79b98e6ada3e696870a",
+    "final_hex": "e9878de590afe5898de79a84e88d89e7a8bf0a",
+    "draft_retained": false
+  },
+  {
+    "case": "utf8bom",
+    "opened_hex": "efbbbfe7a381e79b98e6ada3e696870a",
+    "external_hex": "efbbbfe7a381e79b98e6ada3e696870a",
+    "final_hex": "efbbbfe7a381e79b98e6ada3e696870a",
+    "draft_retained": true
+  },
+  {
+    "case": "utf16le",
+    "opened_hex": "fffec178d876636b87650d000a00",
+    "external_hex": "fffec178d876636b87650d000a00",
+    "final_hex": "fffec178d876636b87650d000a00",
+    "draft_retained": true
+  }
+]

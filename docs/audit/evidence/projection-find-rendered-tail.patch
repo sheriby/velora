@@ -1,0 +1,40 @@
+--- a/src/editor/tests/scroll_window.rs
++++ b/src/editor/tests/scroll_window.rs
+@@ -1,5 +1,37 @@
+ use super::common::*;
+ use crate::editor::FocusIsland;
++
++#[gpui::test]
++async fn audit_projection_find_during_rendered_import_reaches_the_tail(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let marker = "末尾匹配 needle 76dc";
++    let mut source = (0..2_100)
++        .map(|index| format!("paragraph {index}\n\n"))
++        .collect::<String>();
++    let marker_start = source.len();
++    source.push_str(marker);
++    let expected = marker_start..source.len();
++    let editor = cx.add_window(|_window, cx| Editor::from_markdown(cx, source, None));
++    editor.update(cx, |editor, window, cx| {
++        assert!(editor.document.pending_tail().is_some(), "查找开始时末段应仍待续建");
++        editor.on_find_in_document(&crate::components::FindInDocument, window, cx);
++        assert!(editor.document.pending_tail().is_none(), "查找已强制物化尾部");
++        editor.workspace.search_query = marker.to_owned();
++        editor.schedule_workspace_search(cx);
++        assert_eq!(editor.document_match_at(0), Some(expected.clone()), "搜索引擎须命中正确字节");
++        editor.on_find_next_match(&crate::components::FindNextMatch, window, cx);
++
++        let active_text = editor.active_entity_id.and_then(|id| {
++            editor.document.block_entity_by_id(id).map(|block| block.read(cx).display_text().to_owned())
++        });
++        let selection = editor.capture_source_selection_snapshot(cx).range;
++        assert_eq!(
++            (active_text.as_deref(), selection),
++            (Some(marker), expected),
++            "第一次查找应定位并选中刚被强制物化的末段",
++        );
++    }).unwrap();
++}
+ 
+ #[gpui::test]
+ async fn core_repair_cold_blank_rows_fill_the_viewport_without_cursor_repaints(cx: &mut TestAppContext) {

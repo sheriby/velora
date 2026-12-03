@@ -1,0 +1,196 @@
+--- a/src/editor/tree.rs
++++ b/src/editor/tree.rs
+@@ -193,6 +193,13 @@
+     pub(crate) row_meta_version: u64,
+ }
+ 
++#[cfg(test)]
++thread_local! {
++    pub(super) static DAILY_EDIT_USE_ROOT_INDEX: std::cell::Cell<bool> = const {
++        std::cell::Cell::new(false)
++    };
++}
++
+ impl DocumentTree {
+     /// 这一块的源码区间；没有登记过（子块、新建块）返回 `None`。
+     pub(crate) fn source_span_of(&self, entity_id: EntityId) -> Option<std::ops::Range<usize>> {
+@@ -751,6 +758,13 @@
+     pub(crate) fn root_ancestor_of(&self, entity_id: EntityId) -> Option<Entity<Block>> {
+         let location = self.find_block_location(entity_id)?;
+         let Some(parent) = location.parent else {
++            #[cfg(test)]
++            if DAILY_EDIT_USE_ROOT_INDEX.get()
++                && let Some(root) = self.roots.get(location.index)
++                && root.entity_id() == entity_id
++            {
++                return Some(root.clone());
++            }
+             return self
+                 .roots
+                 .iter()
+--- a/src/editor/source_mapping.rs
++++ b/src/editor/source_mapping.rs
+@@ -2096,6 +2096,14 @@
+                 .document
+                 .root_ancestor_of(id)
+                 .and_then(|root| {
++                    #[cfg(test)]
++                    if super::tree::DAILY_EDIT_USE_ROOT_INDEX.get()
++                        && let Some(location) = self.document.find_block_location(root.entity_id())
++                        && location.parent.is_none()
++                        && roots.get(location.index).is_some_and(|block| block.entity_id() == root.entity_id())
++                    {
++                        return Some(location.index);
++                    }
+                     roots.iter().position(|block| block.entity_id() == root.entity_id())
+                 })
+                 .unwrap_or(0),
+--- a/src/editor/tests.rs
++++ b/src/editor/tests.rs
+@@ -56,3 +56,4 @@
+ mod window_menu;
+ mod workspace_shell;
+ mod reading_mode;
++mod daily_edit;
+--- /dev/null
++++ b/src/editor/tests/daily_edit.rs
+@@ -0,0 +1,139 @@
++use super::common::*;
++use crate::editor::tree::DAILY_EDIT_USE_ROOT_INDEX;
++
++fn make_daily_edit_fixture(paragraphs: usize, has_footnote: bool) -> (String, [String; 3]) {
++    let targets = ["首部目标标记", "中部目标标记", "末部目标标记"].map(str::to_string);
++    let positions = [0, paragraphs / 2, paragraphs - 1];
++    let mut source = String::new();
++    for index in 0..paragraphs {
++        if let Some(position) = positions.iter().position(|number| *number == index) {
++            source.push_str(&targets[position]);
++            source.push_str("：项目进展和 English 笔记接着写。");
++            if has_footnote {
++                source.push_str("[^audit]");
++            }
++        } else {
++            if index % 16 == 1 {
++                source.push_str("## 一则笔记\n\n");
++            }
++            source.push_str("讨论过程和 English 摘要。任务记录还有若干内容。");
++            if index % 19 == 2 {
++                source.push_str(" 这一项有 **重点** 和术语。");
++            }
++        }
++        source.push_str("\n\n");
++    }
++    if has_footnote {
++        source.push_str("[^audit]: 参考来源，末尾说明。\n");
++    }
++    (source, targets)
++}
++
++#[gpui::test]
++#[ignore = "审计墙钟探针：单线程重复测量常规 Markdown 输入"]
++async fn audit_daily_edit_closed_search_root_lookup(_test_cx: &mut TestAppContext) {
++    #[cfg(target_os = "macos")]
++    let mut real_text_context = TestAppContext::build_with_text_system(
++        gpui::TestDispatcher::new(0),
++        Some("audit_daily_edit_closed_search_root_lookup"),
++        Arc::new(gpui_apple::AppleTextSystem::new()),
++    );
++    #[cfg(target_os = "macos")]
++    let cx = &mut real_text_context;
++    #[cfg(not(target_os = "macos"))]
++    let cx = _test_cx;
++
++    init_editor_test_app(cx);
++    cx.update(|cx| {
++        crate::config::EditorSettings::init(cx, true);
++        crate::config::EditorSettings::set_autosave_in_memory(false, cx);
++    });
++
++    println!("daily_edit\tparagraphs\tbytes\troots\tvariant\tposition\tmode\ttrial\tinput_ns\tinput_draw_ns\tmapping_ns\tmapping_calls\tmapped_roots\treference_rebuilds");
++    for paragraphs in [192, 1024, 8192, 32768] {
++        for has_footnote in [false, true] {
++            if has_footnote && paragraphs > 8192 {
++                continue;
++            }
++            let variant = if has_footnote { "footnote" } else { "plain" };
++            let (source, targets) = make_daily_edit_fixture(paragraphs, has_footnote);
++            let initial_bytes = source.len();
++            let (editor, view) = cx.add_window_view(|_, cx| {
++                Editor::from_markdown_with_chunk_budget(cx, source.clone(), None, usize::MAX)
++            });
++            redraw(view);
++            let roots = editor.read_with(view, |editor, _| {
++                assert!(editor.workspace.search_query.is_empty());
++                assert!(editor.document.pending_tail().is_none());
++                assert_eq!(editor.footnote_registry.ordinal("audit"), has_footnote.then_some(1));
++                editor.document.root_count()
++            });
++            for (position, target_text) in targets.iter().enumerate() {
++                let target = editor.read_with(view, |editor, cx| {
++                    editor.document.root_blocks().iter()
++                        .find(|block| block.read(cx).display_text().starts_with(target_text))
++                        .expect("当前目标段落在文档根中")
++                        .clone()
++                });
++                let insert_at = source.find(target_text).expect("目标段落有原文");
++                editor.update(view, |editor, _| editor.focus_block(target.entity_id()));
++                target.update(view, |block, block_cx| block.move_to(0, block_cx));
++                redraw(view);
++                redraw(view);
++                view.update(|window, cx| {
++                    let target = target.read(cx);
++                    assert!(target.focus_handle.is_focused(window), "输入必须派给目标段落");
++                    assert!(target.last_bounds.is_some(), "目标段落必须已收集绘制几何");
++                });
++                let counters = |view: &VisualTestContext| {
++                    editor.read_with(view, |editor, _| [
++                        editor.source_mapping_nanos.get(),
++                        editor.source_mapping_builds.get(),
++                        editor.source_mapping_roots_walked.get(),
++                        editor.reference_registry_rebuilds.get(),
++                        editor.source_serializations.get(),
++                    ])
++                };
++                for trial in 0..14 {
++                    for use_index in [trial % 2 == 1, trial % 2 == 0] {
++                        DAILY_EDIT_USE_ROOT_INDEX.set(use_index);
++                        let before = counters(view);
++                        let start = Instant::now();
++                        view.simulate_input("x");
++                        let elapsed = start.elapsed().as_nanos();
++                        view.update(|window, cx| window.draw(cx).clear(cx));
++                        let input_and_draw = start.elapsed().as_nanos();
++                        let after = counters(view);
++                        editor.read_with(view, |editor, cx| {
++                            assert_eq!(editor.buffer.byte_len(), initial_bytes + 1);
++                            assert_eq!(editor.buffer.slice(insert_at..insert_at + 1), "x");
++                            assert_eq!(editor.active_entity_id, Some(target.entity_id()));
++                            assert!(target.read(cx).display_text().starts_with(&format!("x{target_text}")));
++                            assert_eq!(editor.footnote_registry.ordinal("audit"), has_footnote.then_some(1));
++                        });
++                        assert_eq!(after[4], before[4], "普通行内插入不应整篇序列化");
++                        assert!(after[1] > before[1], "未进入真实的位置查找路径");
++                        if trial != 0 {
++                            let mode = if use_index { "indexed" } else { "baseline" };
++                            println!(
++                                "daily_edit\t{paragraphs}\t{initial_bytes}\t{roots}\t{variant}\t{position}\t{mode}\t{trial}\t{elapsed}\t{input_and_draw}\t{}\t{}\t{}\t{}",
++                                after[0] - before[0], after[1] - before[1],
++                                after[2] - before[2], after[3] - before[3],
++                            );
++                        }
++                        view.dispatch_action(DeleteBack);
++                        redraw(view);
++                        editor.read_with(view, |editor, cx| {
++                            assert_eq!(editor.buffer.byte_len(), initial_bytes);
++                            assert!(target.read(cx).display_text().starts_with(target_text));
++                        });
++                    }
++                }
++                editor.read_with(view, |editor, _| assert_eq!(editor.buffer.text(), source));
++            }
++            DAILY_EDIT_USE_ROOT_INDEX.set(false);
++            view.update(|window, _| window.remove_window());
++            view.run_until_parked();
++        }
++    }
++}

@@ -1,0 +1,66 @@
+--- a/src/editor/tests/loading_chunks.rs
++++ b/src/editor/tests/loading_chunks.rs
+@@ -527,3 +527,33 @@
+         }
+     });
+ }
++
++#[gpui::test]
++async fn audit_workspace_markdown_open_leaves_a_pending_tail(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let path = temp_markdown_path("audit-workspace-markdown-load");
++    let root_count = 2_500;
++    let source = "# 章节\n\n".repeat(root_count);
++    fs::write(&path, &source).expect("写入独立 Markdown 夹具");
++    cx.on_quit({
++        let path = path.clone();
++        move || fs::remove_file(path).expect("清理独立 Markdown 夹具")
++    });
++    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
++    cx.update(|window, cx| {
++        editor.update(cx, |editor, cx| {
++            editor.open_workspace_file(path, window, cx);
++            assert_eq!(editor.buffer.text(), source);
++            assert!(
++                editor.document.pending_tail().is_some(),
++                "工作区打开在首个更新中同步建了 {} 根块",
++                editor.document.root_count()
++            );
++        });
++    });
++    cx.run_until_parked();
++    editor.read_with(cx, |editor, _| {
++        assert!(editor.document.pending_tail().is_none());
++        assert!(editor.document.root_count() >= root_count);
++    });
++}
+--- a/src/editor/tests/image_runtime.rs
++++ b/src/editor/tests/image_runtime.rs
+@@ -1875,3 +1875,27 @@
+         after
+     );
+ }
++
++#[gpui::test]
++async fn audit_closed_document_releases_its_body_image_from_the_app_cache(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let root = image_preview_fixture_root(cx);
++    let picture = root.join("picture.png");
++    let note = root.join("note.md");
++    fs::write(&picture, PNG_PREVIEW_BYTES).expect("写入独立图片夹具");
++    fs::write(&note, "段落\n\n![图片](./picture.png)\n").expect("写入独立 Markdown 夹具");
++    let source = gpui::ImageSource::from(picture);
++    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
++    cx.update(|window, cx| {
++        editor.update(cx, |editor, cx| editor.open_workspace_file(note.clone(), window, cx));
++    });
++    redraw(cx);
++    assert!(cx.debug_bounds("image-content").is_some(), "正文图片没有挂载");
++    cx.update(|window, cx| {
++        editor.update(cx, |editor, cx| editor.close_workspace_document(&note, window, cx));
++    });
++    redraw(cx);
++    cx.update(|_, cx| {
++        assert!(!source.is_asset_cached(cx), "关闭最后一个使用者后正文图片仍在 App 资产缓存");
++    });
++}

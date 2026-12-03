@@ -1,0 +1,13 @@
+flowchart LR
+  subgraph outer["外层 👩🏽‍💻"]
+    subgraph inner["内层"]
+      A["很长的节点标签：文档同步与审阅，保留英文标识 documentRevision 和组合字符 é"] -->|提交| B["双向边与空格"]
+      B -->|重试| A
+    end
+    B --> C{"冲突？"}
+  end
+  C -->|接受| D["写回"]
+  C -->|拒绝| A
+  D --> D
+  classDef accent fill:#ffdddd,stroke:#224466
+  class A accent

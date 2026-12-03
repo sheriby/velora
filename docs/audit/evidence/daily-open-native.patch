@@ -1,0 +1,32 @@
+--- a/src/components/markdown/code_highlight.rs
++++ b/src/components/markdown/code_highlight.rs
+@@ -637,6 +637,12 @@
+     #[cfg(test)]
+     CODE_HIGHLIGHT_CALLS.with(|count| count.set(count.get() + 1));
+     let key = resolve_code_language_key(language)?;
++    if key == CodeLanguageKey::PlainText {
++        static SKIP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        if *SKIP.get_or_init(|| std::env::var_os("VELORA_AUDIT_TXT_SKIP_REGISTRY").is_some_and(|value| value == "1")) {
++            return Some(CodeHighlightResult { language: key, spans: Vec::new() });
++        }
++    }
+ 
+     // 排版层会把超长源码行折叠到可视窗口内；高亮也必须遵守同一预算，
+     // 否则打开一个几十 MB 的 JSON/JS 单行文件时，tree-sitter 会先扫描整块。
+--- a/src/editor/mod.rs
++++ b/src/editor/mod.rs
+@@ -860,7 +860,13 @@
+         markdown: String,
+         file_path: Option<PathBuf>,
+     ) -> Self {
+-        Self::from_markdown_with_chunk_budget(cx, markdown, file_path, Self::FIRST_CHUNK_ROOTS)
++        static SMALL_FIRST_CHUNK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        let root_budget = if *SMALL_FIRST_CHUNK.get_or_init(|| std::env::var_os("VELORA_AUDIT_MD_FIRST_ROOTS").is_some_and(|value| value == "128")) {
++            128
++        } else {
++            Self::FIRST_CHUNK_ROOTS
++        };
++        Self::from_markdown_with_chunk_budget(cx, markdown, file_path, root_budget)
+     }
+ 
+     /// Builds an editor that imports at most `first_chunk_roots` root blocks up

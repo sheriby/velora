@@ -1,0 +1,232 @@
+--- a/src/editor/tree.rs
++++ b/src/editor/tree.rs
+@@ -125,6 +125,35 @@
+     pub index: usize,
+ }
+ 
++#[cfg(test)]
++pub(in crate::editor) mod audit_daily_render_focus_probe {
++    thread_local! {
++        static BLOCK_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++        static LOOKUPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++        static CACHE_ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    }
++
++    pub(super) fn visit(count: usize) {
++        BLOCK_VISITS.with(|visits| visits.set(visits.get() + count as u64));
++    }
++
++    pub(super) fn lookup() -> bool {
++        LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
++        CACHE_ENABLED.with(std::cell::Cell::get)
++    }
++
++    pub(in crate::editor) fn set_cache_enabled(enabled: bool) {
++        CACHE_ENABLED.with(|value| value.set(enabled));
++    }
++
++    pub(in crate::editor) fn counts() -> (u64, u64) {
++        (
++            LOOKUPS.with(std::cell::Cell::get),
++            BLOCK_VISITS.with(std::cell::Cell::get),
++        )
++    }
++}
++
+ /// Cached visible-order metadata for the current runtime tree.
+ #[derive(Default, Clone)]
+ pub(super) struct VisibleTreeSnapshot {
+@@ -168,6 +197,8 @@
+     /// [`Self::set_source_span`] 覆盖自己那一条。
+     source_spans: HashMap<EntityId, std::ops::Range<usize>>,
+     snapshot: VisibleTreeSnapshot,
++    // 焦点句柄由块创建时固定，树成员变化时已有行元数据版本。
++    focus_lookup: std::cell::RefCell<Option<(gpui::WeakFocusHandle, u64, Option<EntityId>)>>,
+     pending: Option<PendingTail>,
+     /// P6a：代码/纯文本文档的原始字节尾部（与 `pending` 互斥使用）。
+     pending_source: Option<PendingSourceTail>,
+@@ -227,6 +258,7 @@
+             roots,
+             source_spans: HashMap::new(),
+             snapshot: VisibleTreeSnapshot::default(),
++            focus_lookup: std::cell::RefCell::new(None),
+             pending: None,
+             pending_source: None,
+             whole_document_renders: std::cell::Cell::new(0),
+@@ -403,11 +435,31 @@
+     }
+ 
+     pub(super) fn focused_block_entity_id(&self, window: &Window, cx: &App) -> Option<EntityId> {
+-        self.snapshot
+-            .visible
+-            .iter()
+-            .find(|visible| visible.entity.read(cx).focus_handle.is_focused(window))
+-            .map(|visible| visible.entity.entity_id())
++        #[cfg(test)]
++        if !audit_daily_render_focus_probe::lookup() {
++            return self.scan_focused_block_entity_id(window, cx);
++        }
++
++        let focus = window.focused(cx)?;
++        if let Some((cached_focus, version, entity_id)) = self.focus_lookup.borrow().as_ref()
++            && version == &self.row_meta_version
++            && cached_focus == &focus
++        {
++            return *entity_id;
++        }
++
++        let entity_id = self.scan_focused_block_entity_id(window, cx);
++        *self.focus_lookup.borrow_mut() = Some((focus.downgrade(), self.row_meta_version, entity_id));
++        entity_id
++    }
++
++    fn scan_focused_block_entity_id(&self, window: &Window, cx: &App) -> Option<EntityId> {
++        let blocks = &self.snapshot.visible;
++        let found = blocks.iter().enumerate()
++            .find(|(_, visible)| visible.entity.read(cx).focus_handle.is_focused(window));
++        #[cfg(test)]
++        audit_daily_render_focus_probe::visit(found.map_or(blocks.len(), |(index, _)| index + 1));
++        found.map(|(_, visible)| visible.entity.entity_id())
+     }
+ 
+     pub(super) fn visible_index_for_entity_id(&self, entity_id: EntityId) -> Option<usize> {
+--- a/src/editor/tests/scroll_window.rs
++++ b/src/editor/tests/scroll_window.rs
+@@ -1765,3 +1765,137 @@
+         );
+     });
+ }
++
++#[gpui::test]
++async fn daily_render_focus_follows_window_and_current_document_membership(cx: &mut TestAppContext) {
++    use crate::editor::tree::audit_daily_render_focus_probe as probe;
++
++    probe::set_cache_enabled(true);
++    init_editor_test_app(cx);
++    let (editor, cx) =
++        cx.add_window_view(|_, cx| Editor::from_markdown(cx, "first\n\nlast".into(), None));
++    cx.update(|window, cx| editor.update(cx, |editor, cx| {
++        let first = editor.document.first_root().unwrap().clone();
++        let last = editor.document.root_blocks().last().unwrap().clone();
++        let outside = cx.focus_handle();
++        let last_focus = last.read(cx).focus_handle.clone();
++        window.focus(&last_focus, cx);
++        assert_eq!(editor.document.focused_block_entity_id(window, cx), Some(last.entity_id()));
++        let visits = probe::counts().1;
++        assert_eq!(editor.document.focused_block_entity_id(window, cx), Some(last.entity_id()));
++        assert_eq!(probe::counts().1, visits);
++        window.focus(&outside, cx);
++        assert_eq!(editor.document.focused_block_entity_id(window, cx), None);
++        let first_focus = first.read(cx).focus_handle.clone();
++        window.focus(&first_focus, cx);
++        assert_eq!(editor.document.focused_block_entity_id(window, cx), Some(first.entity_id()));
++        editor.document.replace_root_range(0..1, Vec::new(), cx);
++        assert_eq!(editor.document.focused_block_entity_id(window, cx), None);
++        window.blur(cx);
++        assert_eq!(editor.document.focused_block_entity_id(window, cx), None);
++    }));
++    probe::set_cache_enabled(false);
++}
++
++#[cfg(target_os = "macos")]
++#[gpui::test]
++#[ignore = "墙钟预算闸门：只记录日常正文稳定帧和滚动帧的耗时与工作量"]
++async fn daily_render_focus_lookup_benchmark(cx: &mut TestAppContext) {
++    use crate::editor::tree::audit_daily_render_focus_probe as probe;
++
++    let mut text_context = TestAppContext::build_with_text_system(
++        cx.dispatcher.clone(),
++        Some("daily_render_focus_lookup_benchmark"),
++        Arc::new(gpui_apple::AppleTextSystem::new()),
++    );
++    let cx = &mut text_context;
++    init_editor_test_app(cx);
++    for paragraphs in [2_048usize, 16_384] {
++        for (round, cache_enabled) in [false, true, true, false, false, true].into_iter().enumerate() {
++            probe::set_cache_enabled(cache_enabled);
++            let source = (0..paragraphs)
++                .map(|index| format!("第 {index} 段普通正文，键盘编辑和滚动应保持相同内容。 An ordinary paragraph.\n\n"))
++                .collect::<String>();
++            let bytes = source.len();
++            let original = source.clone();
++            let (editor, cx) = cx.add_window_view(move |_, cx| {
++                Editor::from_markdown_with_chunk_budget(cx, source, None, usize::MAX)
++            });
++            redraw(cx);
++            let caret_id = cx.update(|window, cx| editor.update(cx, |editor, cx| {
++                window.activate_window();
++                let id = editor.document.root_blocks().iter().rev()
++                    .find(|block| !block.read(cx).display_text().is_empty())
++                    .expect("预置正文应有末段").entity_id();
++                editor.focus_block(id);
++                id
++            }));
++            redraw(cx);
++            editor.update(cx, |editor, cx| {
++                let quarter = editor.scroll_handle.max_offset().y / 4.0;
++                editor.set_vertical_scroll_offset(-quarter, cx);
++            });
++            for _ in 0..8 {
++                redraw(cx);
++            }
++            let before_selection = editor.read_with(cx, |editor, cx| {
++                editor.capture_source_selection_snapshot(cx).range
++            });
++            let before_scroll = editor.read_with(cx, |editor, _| editor.scroll_handle.offset().y);
++            cx.update(|window, cx| {
++                assert_eq!(
++                    editor.read(cx).document.focused_block_entity_id(window, cx),
++                    Some(caret_id),
++                );
++            });
++
++            for (scenario, scroll) in [("steady", false), ("scroll", true)] {
++                let mut durations = Vec::with_capacity(48);
++                let mut lookups = 0;
++                let mut block_visits = 0;
++                for _ in 0..48 {
++                    cx.update(|window, cx| {
++                        if scroll {
++                            editor.update(cx, |editor, cx| editor.scroll_viewport_by(px(-24.0), cx));
++                        }
++                        let (lookups_before, visits_before) = probe::counts();
++                        let started = Instant::now();
++                        window.draw(cx).clear(cx);
++                        durations.push(started.elapsed().as_nanos());
++                        let (lookups_after, visits_after) = probe::counts();
++                        lookups += lookups_after - lookups_before;
++                        block_visits += visits_after - visits_before;
++                    });
++                }
++                assert!(lookups >= durations.len() as u64, "每次显式绘制都应查焦点");
++                if cache_enabled {
++                    assert_eq!(block_visits, 0, "稳定焦点不应逐块走查");
++                } else {
++                    assert!(block_visits >= paragraphs as u64 * 48, "基线应走查至末段");
++                }
++                durations.sort_unstable();
++                let mean = durations.iter().sum::<u128>() as f64 / durations.len() as f64;
++                let percentile = |p: usize| durations[(durations.len() * p).div_ceil(100) - 1];
++                editor.read_with(cx, |editor, cx| {
++                    assert!(editor.buffer.matches_text(&original));
++                    assert_eq!(editor.capture_source_selection_snapshot(cx).range, before_selection);
++                    let mounted = editor.prev_mounted_run.expect("正文应存在挂载行");
++                    assert!(mounted.row_start > 0 && mounted.row_end - mounted.row_start < 300);
++                    println!(
++                        "daily-render,{},bytes={},round={},cache={},scenario={},frames={},focus_lookups={},focus_visits={},mean_ns={:.0},p50_ns={},p95_ns={},p99_ns={},offset={},mounted={}..{},caret={}..{}",
++                        paragraphs, bytes, round + 1, cache_enabled, scenario, durations.len(), lookups, block_visits, mean,
++                        percentile(50), percentile(95), percentile(99),
++                        f32::from(editor.scroll_handle.offset().y), mounted.row_start, mounted.row_end,
++                        before_selection.start, before_selection.end,
++                    );
++                });
++            }
++            editor.read_with(cx, |editor, _| {
++                assert!(editor.scroll_handle.offset().y < before_scroll - px(100.0));
++            });
++            cx.update(|window, _| window.remove_window());
++        }
++    }
++    probe::set_cache_enabled(false);
++    cx.quit();
++}

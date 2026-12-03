@@ -181,3 +181,8 @@ certs/
 # =========================================================
 
 fixtures/perf/*.md
+
+# 审计材料直接提交可读原件，本地打包副本与 Python 缓存不入库。
+/docs/audit/**/*.zip
+/docs/reviews/**/*.zip
+__pycache__/

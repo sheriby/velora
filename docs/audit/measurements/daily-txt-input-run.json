@@ -1,0 +1,17 @@
+{
+  "git_revision": "c4d541a6ab890036f8b9ede221b20c9876965cad",
+  "binary_sha256": "fe22a1fca89873e388a9a75b0a6f6d962640d32e0e59d4795668087e46750ba8",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "process_timeout_seconds": 240,
+  "rss_limit_mib": 2048,
+  "runs": {
+    "txt-typing": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 141131776,
+      "cpu_user_s": 3.208419,
+      "cpu_system_s": 0.075053,
+      "wall_s": 3.4895812924951315
+    }
+  }
+}

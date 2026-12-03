@@ -1,0 +1,268 @@
+diff --git a/src/editor/file_drop.rs b/src/editor/file_drop.rs
+--- a/src/editor/file_drop.rs
++++ b/src/editor/file_drop.rs
+@@ -5,7 +5,7 @@
+ use anyhow::{Context as AnyhowContext, Result};
+ use gpui::*;
+ 
+-use super::tree::PendingSourceTail;
++use super::tree::{PendingSourceTail, PendingTail};
+ use super::{DocumentView, Editor, ViewMode};
+ use crate::components::{Block, BlockKind, BlockRecord};
+ use crate::i18n::I18nManager;
+@@ -51,11 +51,18 @@
+     chunks
+ }
+ 
++#[cfg(test)]
++std::thread_local! {
++    pub(in crate::editor) static AUDIT_WORKSPACE_BATCHED_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
+ /// 整篇导入的两种口径。区别只在「阅读现场」：`Open` 是换一篇文档，视图模式、视口、
+ /// 光标归零重来；`Restore` 只换内容，现场按交回来的那份接着用（同一篇从磁盘重载、
+ /// 切回一篇读过的标签都走它）。
+ pub(super) enum ImportKind {
+     Open,
++    #[cfg(test)]
++    AuditBatchedOpen,
+     Restore(DocumentView),
+ }
+ 
+@@ -270,8 +277,14 @@
+         self.pending_materialization_task = None;
+         self.restored_row_start = None;
+         // `Restore` 那份现场由调用方在换内容之前记好，这里只负责在块树重建之后交还。
++        #[cfg(test)]
++        let audit_batched_open = matches!(&kind, ImportKind::AuditBatchedOpen);
++        #[cfg(not(test))]
++        let audit_batched_open = false;
+         let mut restored_view = match kind {
+             ImportKind::Open => None,
++            #[cfg(test)]
++            ImportKind::AuditBatchedOpen => None,
+             ImportKind::Restore(view) => Some(view),
+         };
+         // P6 顺手项：LF 文档（常见日志/代码）零拷贝直通，避免两次全文分配。
+@@ -320,6 +333,7 @@
+             })
+         });
+         let mut pending_code_tail = None;
++        let mut pending_rendered_tail = None;
+         let mut roots = if is_code || source_mode_fallback_required {
+             // 大纯文本文件不再整文件压进单块：按行分块让视口窗口化能裁剪
+             // 屏外内容（docs/architecture/performance.md P2）。各块文本不含
+@@ -395,6 +409,30 @@
+             };
+             self.attach_source_slice_spans(&built, cx);
+             built
++        } else if audit_batched_open {
++            use super::document::{ChunkCursor, MarkdownLookahead};
++            use std::sync::Arc;
++
++            let source = self.buffer.text();
++            let lines = Arc::new(Self::split_markdown_lines(&source));
++            let lookahead = Arc::new(MarkdownLookahead::new(&lines));
++            let (roots, spans, next_line) = Self::build_root_block_chunk(
++                cx,
++                &lines,
++                ChunkCursor { root_budget: 128, is_document_start: true, previous_root_is_list_item: false },
++                &lookahead,
++                0,
++            );
++            self.attach_root_spans(&roots, &spans, 0);
++            if next_line < lines.len() {
++                pending_rendered_tail = Some(PendingTail {
++                    previous_root_is_list_item: roots.last().is_some_and(|block| block.read(cx).kind().is_list_item()),
++                    next_line,
++                    lines,
++                    lookahead,
++                });
++            }
++            roots
+         } else {
+             self.rebuild_root_blocks_from_buffer(cx)
+         };
+@@ -447,6 +485,10 @@
+             self.document.set_pending_source(Some(tail));
+             self.start_pending_materialization_task(cx);
+         }
++        if let Some(tail) = pending_rendered_tail {
++            self.document.set_pending_tail(Some(tail));
++            self.start_pending_materialization_task(cx);
++        }
+         self.table_cells.clear();
+         self.rebuild_table_runtimes(cx);
+         self.rebuild_image_runtimes(cx);
+diff --git a/src/editor/workspace/tabs.rs b/src/editor/workspace/tabs.rs
+--- a/src/editor/workspace/tabs.rs
++++ b/src/editor/workspace/tabs.rs
+@@ -836,6 +836,9 @@
+         }
+         // 这个标签上次离开时的阅读现场。取不到就是本次会话第一次读这篇，按打开新
+         // 文档的口径走（渲染态、文档顶部）。
++        #[cfg(test)]
++        let audit_batched_open = !untitled && !image_file && cached.is_none() && shared.is_none()
++            && crate::editor::file_drop::AUDIT_WORKSPACE_BATCHED_OPEN.with(std::cell::Cell::get);
+         let cached_view = cached.as_ref().and_then(|tab| tab.view.clone());
+         let cached_file_shape = cached.as_ref().filter(|tab| tab.dirty).and_then(|tab| tab.file_shape);
+         // `raw` 是本次读盘拿到的原始字节；脏标签的内容来自内存而不是磁盘，
+@@ -930,7 +933,18 @@
+             let kind = cached_view.map(crate::editor::file_drop::ImportKind::Restore).unwrap_or(crate::editor::file_drop::ImportKind::Open);
+             self.replace_document_content(markdown, None, None, kind, cx);
+         } else if is_markdown_document(&path) {
+-            self.restore_document_from_markdown(markdown, path.clone(), cached_view, cx);
++            #[cfg(test)]
++            let import_markdown = if audit_batched_open {
++                self.replace_document_content(markdown, Some(path.clone()), None, crate::editor::file_drop::ImportKind::AuditBatchedOpen, cx);
++                None
++            } else {
++                Some(markdown)
++            };
++            #[cfg(not(test))]
++            let import_markdown = Some(markdown);
++            if let Some(markdown) = import_markdown {
++                self.restore_document_from_markdown(markdown, path.clone(), cached_view, cx);
++            }
+         } else {
+             self.restore_document_from_code_source(markdown, path.clone(), cached_view, cx);
+         }
+diff --git a/src/editor/tests.rs b/src/editor/tests.rs
+--- a/src/editor/tests.rs
++++ b/src/editor/tests.rs
+@@ -56,3 +56,5 @@
+ mod window_menu;
+ mod workspace_shell;
+ mod reading_mode;
++
++mod audit_workspace_batch_open;
+diff --git a/src/editor/tests/audit_workspace_batch_open.rs b/src/editor/tests/audit_workspace_batch_open.rs
+new file mode 100644
+--- /dev/null
++++ b/src/editor/tests/audit_workspace_batch_open.rs
+@@ -0,0 +1,125 @@
++use super::common::*;
++
++fn create_test_window<'a>(cx: &'a mut TestAppContext, workspace: &std::path::Path, original: &std::path::Path) -> (gpui::Entity<Editor>, &'a mut VisualTestContext) {
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
++    editor.update_in(view, |editor, window, cx| {
++        editor.set_workspace_root(workspace.to_path_buf(), cx);
++        editor.open_workspace_file(original.to_path_buf(), window, cx);
++    });
++    redraw(view);
++    (editor, view)
++}
++
++fn open_new_tab(editor: &gpui::Entity<Editor>, view: &mut VisualTestContext, path: &std::path::Path, batched: bool) -> (usize, bool) {
++    crate::editor::file_drop::AUDIT_WORKSPACE_BATCHED_OPEN.with(|flag| {
++        let previous = flag.replace(batched);
++        let outcome = editor.update_in(view, |editor, window, cx| {
++            editor.open_workspace_file(path.to_path_buf(), window, cx);
++            assert_eq!(editor.file_path.as_deref(), Some(path));
++            assert_eq!(editor.view_mode, ViewMode::Rendered);
++            (editor.document.root_count(), editor.document.pending_tail().is_some())
++        });
++        flag.set(previous);
++        outcome
++    })
++}
++
++fn verify_after_drain(editor: &gpui::Entity<Editor>, view: &mut VisualTestContext, expected: &str, paragraphs: usize) -> usize {
++    let (count, offset, tail) = editor.read_with(view, |editor, cx| {
++        assert!(editor.document.pending_tail().is_none());
++        assert!(editor.buffer.matches_text(expected));
++        assert!(editor.document.root_count() >= paragraphs);
++        let mut previous_end = 0;
++        for root in editor.document.root_blocks() {
++            let span = editor.document.source_span_of(root.entity_id()).expect("根块缺精确源区间");
++            assert!(span.start >= previous_end, "源区间失序：{span:?}");
++            previous_end = span.end;
++            assert_eq!(editor.buffer.slice(span), root.read(cx).display_text());
++        }
++        let offset = expected.rfind("We wrote").expect("目标位于尾段");
++        let tail = editor.block_id_at_source_offset(offset, cx).expect("尾段应有源码锚点");
++        let last_span = editor.document.source_span_of(tail).unwrap();
++        assert!(last_span.contains(&offset) && last_span.end > expected.len() - 5);
++        (editor.document.root_count(), offset, tail)
++    });
++    editor.update(view, |editor, cx| {
++        editor.jump_to_document_search_range(offset..offset + 2, cx);
++        assert_eq!(editor.active_entity_id, Some(tail));
++        assert_eq!(editor.capture_source_selection_snapshot(cx).range, offset..offset + 2);
++    });
++    count
++}
++
++#[cfg(target_os = "macos")]
++#[gpui::test]
++#[ignore = "工作区打开分批对照墙钟测量"]
++async fn audit_daily_new_workspace_open_ab(outer: &mut TestAppContext) {
++    let mut context = TestAppContext::build_with_text_system(
++        outer.dispatcher.clone(), Some("daily-workspace-open-ab"),
++        Arc::new(gpui_apple::AppleTextSystem::new()),
++    );
++    let cx = &mut context;
++    init_editor_test_app(cx);
++    let audit_root = std::env::temp_dir().join(format!("daily-workspace-open-{}", uuid::Uuid::new_v4()));
++    let workspace = audit_root.join("workspace");
++    fs::create_dir_all(&workspace).unwrap();
++    let workspace = crate::file_url::canonical_path(workspace);
++    let _config = crate::config::override_test_config_root(audit_root.join("config"));
++    let original = workspace.join("original.md");
++    fs::write(&original, "已打开工作区里的原标签。\n").unwrap();
++
++    for size_kib in [100, 1024] {
++        let mut text = String::new();
++        let mut paragraphs = 0usize;
++        while text.len() < size_kib * 1024 {
++            text.push_str(&format!("第 {paragraphs} 段记录。今天一起核对文字和标点。 We wrote a few words in this paragraph.\n\n"));
++            paragraphs += 1;
++        }
++        let path = workspace.join(format!("{size_kib}.md"));
++        fs::write(&path, text.as_bytes()).unwrap();
++        for run in 0..7 {
++            let variants = if run % 2 == 0 { [false, true] } else { [true, false] };
++            for batched in variants {
++                let (editor, view) = create_test_window(cx, &workspace, &original);
++                let start = Instant::now();
++                let (initial_roots, has_pending) = open_new_tab(&editor, view, &path, batched);
++                let routed = start.elapsed().as_nanos();
++                view.update(|window, cx| window.draw(cx).clear(cx));
++                let first_scene = start.elapsed().as_nanos();
++                let valid_first_scene = editor.read_with(view, |editor, cx| {
++                    editor.prev_mounted_run.is_some() && editor.document.first_root().unwrap().read(cx).last_bounds.is_some()
++                });
++                view.run_until_parked();
++                let through_drain = start.elapsed().as_nanos();
++                assert!(valid_first_scene, "正文首帧应排版至少首段");
++                assert_eq!(has_pending, batched);
++                let count = verify_after_drain(&editor, view, &text, paragraphs);
++                assert_eq!(initial_roots, if batched { 128 } else { count });
++                println!("workspace-open-ab\t{size_kib}\t{}\t{run}\t{batched}\t{initial_roots}\t{count}\t{routed}\t{first_scene}\t{through_drain}", text.len());
++                view.update(|window, _| window.remove_window());
++                view.run_until_parked();
++            }
++        }
++
++        for batched in [false, true] {
++            let (editor, view) = create_test_window(cx, &workspace, &original);
++            let (_, has_pending) = open_new_tab(&editor, view, &path, batched);
++            view.update(|window, cx| window.draw(cx).clear(cx));
++            assert_eq!(has_pending, batched);
++            editor.update(view, |editor, cx| {
++                assert_eq!(editor.document.pending_tail().is_some(), batched);
++                let first = editor.document.first_root().unwrap().clone();
++                first.update(cx, |block, cx| block.replace_text_in_visible_range(0..0, "先", None, false, cx));
++            });
++            view.run_until_parked();
++            let expected = format!("先{text}");
++            verify_after_drain(&editor, view, &expected, paragraphs);
++            println!("workspace-open-ab-edit\t{size_kib}\t{batched}\tOK");
++            view.update(|window, _| window.remove_window());
++            view.run_until_parked();
++        }
++        fs::remove_file(path).unwrap();
++    }
++    context.quit();
++    fs::remove_dir_all(audit_root).unwrap();
++}

@@ -1,0 +1,10 @@
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Busy: 打开
+  state Busy {
+    [*] --> Render
+    Render --> Render: 刷新
+    Render --> Verify: 完成
+    Verify --> [*]
+  }
+  Busy --> Idle: 关闭

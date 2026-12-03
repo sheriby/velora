@@ -1,0 +1,329 @@
+--- a/src/editor/events/block_event.rs
++++ b/src/editor/events/block_event.rs
+@@ -1320,6 +1320,10 @@
+         self.refresh_rendered_quote_metadata_if_needed(&block, cx);
+         let needs_reference_refresh = !should_normalize_quote
+             && self.changed_block_needs_runtime_context_refresh(&block, cx);
++        #[cfg(test)]
++        let audit_reference = (needs_reference_refresh && !kind_changed && !structure_mutated)
++            .then(|| super::audit_daily_footnote::ReferenceSnapshot::begin(self, &block, cx))
++            .flatten();
+         if should_normalize_quote {
+             self.normalize_rendered_quote_structure(&block, cx);
+             structure_mutated = true;
+@@ -1362,7 +1366,14 @@
+             || (!should_normalize_quote
+                 && self.changed_block_needs_runtime_context_refresh(&block, cx))
+         {
+-            self.rebuild_image_runtimes(cx);
++            #[cfg(test)]
++            let reused = audit_reference
++                .is_some_and(|snapshot| snapshot.reapply(self, &block, cx).is_some());
++            #[cfg(not(test))]
++            let reused = false;
++            if !reused {
++                self.rebuild_image_runtimes(cx);
++            }
+         }
+         self.request_active_block_scroll_into_view(cx);
+         self.finalize_pending_undo_capture_at_end_of_batch(cx);
+--- a/src/editor/events.rs
++++ b/src/editor/events.rs
+@@ -210,6 +210,8 @@
+ 
+ }
+ 
++#[cfg(test)]
++pub(super) mod audit_daily_footnote;
+ mod block_event;
+ mod paste;
+ mod quotes;
+--- a/src/editor/tests/daily_edit.rs
++++ b/src/editor/tests/daily_edit.rs
+@@ -137,3 +137,165 @@
+         }
+     }
+ }
++
++#[gpui::test]
++async fn audit_daily_footnote_registry_controls(cx: &mut TestAppContext) {
++    use crate::editor::events::audit_daily_footnote::REUSE_REGISTRY;
++    init_editor_test_app(cx);
++    REUSE_REGISTRY.set(true);
++    let source = "原句[^audit]\n\n[^audit]: 参考\n\n[^other]: 备用\n";
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
++    let paragraph = editor.read_with(view, |editor, _| editor.document.first_root().unwrap().clone());
++    editor.update(view, |editor, _| editor.focus_block(paragraph.entity_id()));
++    paragraph.update(view, |block, cx| block.move_to(0, cx));
++    redraw(view);
++    let rebuilds = |view: &VisualTestContext| {
++        editor.read_with(view, |editor, _| editor.reference_registry_rebuilds.get())
++    };
++    let before = rebuilds(view);
++    view.simulate_input("写");
++    assert_eq!(rebuilds(view), before, "同一已绑定脚注应复用");
++    editor.read_with(view, |editor, cx| {
++        assert_eq!(editor.buffer.text(), format!("写{source}"));
++        assert_eq!(paragraph.read(cx).display_text(), "写原句¹");
++        assert_eq!(paragraph.read(cx).cursor_offset(), "写".len());
++    });
++
++    // 这次打在段尾，并改变脚注 ID。输入必须重新配号，不能保留旧绑定。
++    let before = rebuilds(view);
++    paragraph.update(view, |block, cx| {
++        let length = block.visible_len();
++        block.replace_text_in_visible_range(0..length, "写原句[^other]", None, false, cx);
++    });
++    view.run_until_parked();
++    assert_eq!(rebuilds(view), before + 1, "脚注 ID 变化应走全量路径");
++    paragraph.update(view, |block, cx| block.move_to(0, cx));
++    redraw(view);
++    editor.read_with(view, |editor, cx| {
++        assert_eq!(editor.buffer.text(), "写原句[^other]\n\n[^audit]: 参考\n\n[^other]: 备用\n");
++        assert_eq!(editor.footnote_registry.ordinal("audit"), None);
++        assert_eq!(editor.footnote_registry.ordinal("other"), Some(1));
++        assert_eq!(paragraph.read(cx).display_text(), "写原句¹");
++    });
++
++    // 同一段开头插入标点也在保守守卫之外，即使脚注仍解析成同一 ID。
++    let before = rebuilds(view);
++    paragraph.update(view, |block, cx| {
++        block.replace_text_in_visible_range(0..0, "，", None, false, cx);
++    });
++    view.run_until_parked();
++    assert_eq!(rebuilds(view), before + 1, "未证明安全的文本形状必须回退");
++    editor.read_with(view, |editor, cx| {
++        assert!(editor.buffer.text().starts_with("，写原句[^other]"));
++        assert_eq!(paragraph.read(cx).display_text(), "，写原句¹");
++    });
++
++    let definition = editor.read_with(view, |editor, _| {
++        editor.footnote_registry.binding("other").unwrap().definition_entity_id
++    });
++    let before = rebuilds(view);
++    editor.read_with(view, |editor, cx| {
++        editor.document.block_entity_at_location(definition, cx).unwrap()
++    }).update(view, |block, cx| {
++        block.record.set_title(InlineTextTree::plain("changed"));
++        block.sync_render_cache();
++        cx.emit(BlockEvent::Changed);
++    });
++    view.run_until_parked();
++    assert!(rebuilds(view) > before, "脚注定义变更应走全量路径");
++    editor.read_with(view, |editor, cx| {
++        assert!(editor.footnote_registry.binding("other").is_none());
++        assert!(editor.footnote_registry.binding("changed").is_some());
++        assert!(editor.buffer.text().contains("[^changed]: 备用"));
++        assert_eq!(paragraph.read(cx).display_text(), "，写原句[^other]");
++    });
++    println!("footnote_controls\tunicode_prefix\tid_change\tpunctuation_fallback\tdefinition_change");
++    REUSE_REGISTRY.set(false);
++}
++
++#[gpui::test]
++#[ignore = "审计墙钟探针：单线程重复测量段首脚注重用"]
++async fn audit_daily_footnote_registry_ab(_test_cx: &mut TestAppContext) {
++    use crate::editor::events::audit_daily_footnote::REUSE_REGISTRY;
++    #[cfg(target_os = "macos")]
++    let mut real_text_context = TestAppContext::build_with_text_system(
++        gpui::TestDispatcher::new(0),
++        Some("audit_daily_footnote_registry_ab"),
++        Arc::new(gpui_apple::AppleTextSystem::new()),
++    );
++    #[cfg(target_os = "macos")]
++    let cx = &mut real_text_context;
++    #[cfg(not(target_os = "macos"))]
++    let cx = _test_cx;
++    init_editor_test_app(cx);
++    cx.update(|cx| {
++        crate::config::EditorSettings::init(cx, true);
++        crate::config::EditorSettings::set_autosave_in_memory(false, cx);
++    });
++
++    let paragraphs = 8192;
++    let (source, targets) = make_daily_edit_fixture(paragraphs, true);
++    let (editor, view) = cx.add_window_view(|_, cx| {
++        Editor::from_markdown_with_chunk_budget(cx, source.clone(), None, usize::MAX)
++    });
++    redraw(view);
++    let roots = editor.read_with(view, |editor, _| {
++        assert!(editor.workspace.search_query.is_empty());
++        assert!(editor.document.pending_tail().is_none());
++        editor.document.root_count()
++    });
++    println!("footnote_ab\tparagraphs\tbytes\troots\tposition\tmode\ttrial\tinput_ns\tinput_draw_ns\tregistry_rebuilds");
++    for (position, tag) in targets.iter().enumerate().skip(1) {
++        let target = editor.read_with(view, |editor, cx| {
++            editor.document.root_blocks().iter()
++                .find(|block| block.read(cx).display_text().starts_with(tag))
++                .expect("探针脚注段落")
++                .clone()
++        });
++        let insert_at = source.find(tag).expect("脚注段落有原始字节");
++        editor.update(view, |editor, _| editor.focus_block(target.entity_id()));
++        target.update(view, |block, cx| block.move_to(0, cx));
++        redraw(view);
++        redraw(view);
++        view.update(|window, cx| {
++            let block = target.read(cx);
++            assert!(block.last_bounds.is_some());
++            assert!(block.focus_handle.is_focused(window));
++        });
++        let expected_display = target.read_with(view, |block, _| block.display_text().to_string());
++        assert!(expected_display.ends_with('¹'));
++        let mut expected_source = source.clone();
++        expected_source.insert(insert_at, 'x');
++        for trial in 0..14 {
++            for use_local in [trial % 2 == 1, trial % 2 == 0] {
++                REUSE_REGISTRY.set(use_local);
++                let before = editor.read_with(view, |editor, _| editor.reference_registry_rebuilds.get());
++                let started = Instant::now();
++                view.simulate_input("x");
++                let input = started.elapsed().as_nanos();
++                view.update(|window, cx| window.draw(cx).clear(cx));
++                let input_draw = started.elapsed().as_nanos();
++                let rebuilds = editor.read_with(view, |editor, cx| {
++                    assert_eq!(editor.buffer.text(), expected_source);
++                    assert_eq!(editor.footnote_registry.ordinal("audit"), Some(1));
++                    let block = target.read(cx);
++                    assert_eq!(block.display_text(), format!("x{expected_display}"));
++                    assert_eq!(block.cursor_offset(), 1);
++                    editor.reference_registry_rebuilds.get() - before
++                });
++                assert_eq!(rebuilds, u64::from(!use_local));
++                if trial != 0 {
++                    let mode = if use_local { "local" } else { "baseline" };
++                    println!("footnote_ab\t{paragraphs}\t{}\t{roots}\t{position}\t{mode}\t{trial}\t{input}\t{input_draw}\t{rebuilds}", source.len());
++                }
++                REUSE_REGISTRY.set(false);
++                view.dispatch_action(DeleteBack);
++                redraw(view);
++                editor.read_with(view, |editor, cx| {
++                    assert_eq!(editor.buffer.text(), source);
++                    assert_eq!(target.read(cx).display_text(), expected_display);
++                });
++            }
++        }
++    }
++}
+--- /dev/null
++++ b/src/editor/events/audit_daily_footnote.rs
+@@ -0,0 +1,118 @@
++use super::*;
++use crate::components::{InlineFootnoteReference, InlineStyle, parse_image_reference_definitions, parse_link_reference_definitions};
++use std::ops::Range;
++
++thread_local! {
++    pub(in crate::editor) static REUSE_REGISTRY: std::cell::Cell<bool> = const {
++        std::cell::Cell::new(false)
++    };
++}
++
++pub(super) struct ReferenceSnapshot {
++    span: Range<usize>,
++    source: String,
++    buffer_length: usize,
++    identity: u64,
++    revision: u64,
++    body_length: usize,
++    footnote_id: String,
++}
++
++fn note_only(tree: &InlineTextTree) -> Option<(&str, &InlineFootnoteReference)> {
++    let [body, terminal] = tree.fragments.as_slice() else {
++        return None;
++    };
++    if body.footnote.is_some()
++        || body.style != InlineStyle::default()
++        || tree.fragments.iter().any(|fragment| {
++            fragment.link.is_some() || fragment.html_style.is_some() || fragment.math.is_some()
++        })
++    {
++        return None;
++    }
++    Some((body.text.as_str(), terminal.footnote.as_ref()?))
++}
++
++impl ReferenceSnapshot {
++    pub(super) fn begin(editor: &Editor, block: &Entity<crate::components::Block>, cx: &App) -> Option<Self> {
++        if !REUSE_REGISTRY.get()
++            || editor.view_mode != crate::editor::ViewMode::Rendered
++            || editor.document.find_block_location(block.entity_id())?.parent.is_some()
++        {
++            return None;
++        }
++        let block_ref = block.read(cx);
++        if block_ref.kind() != BlockKind::Paragraph || block_ref.marked_range.is_some() {
++            return None;
++        }
++        let span = editor.document.source_span_of(block.entity_id())?;
++        if span.len() > 1024 || !editor.buffer.span_is_trustworthy(&span) {
++            return None;
++        }
++        let [known] = editor.footnote_registry.occurrences_for_block(block_ref.record.id)? else {
++            return None;
++        };
++        known.ordinal?;
++        let source = editor.buffer.slice(span.clone());
++        let line = source.trim_end_matches('\n');
++        if line.contains(['\r', '\n'])
++            || !line.chars().next().is_some_and(char::is_alphabetic)
++            || !parse_image_reference_definitions(line).is_empty()
++            || !parse_link_reference_definitions(line).is_empty()
++        {
++            return None;
++        }
++        let old_projection = InlineTextTree::from_markdown_with_link_references(
++            line, &editor.link_reference_definitions,
++        );
++        let (old_body, old_note) = note_only(&old_projection)?;
++        if old_note.id != known.id || line.strip_suffix(&old_note.raw_markdown()) != Some(old_body) {
++            return None;
++        }
++        Some(Self {
++            span, source, buffer_length: editor.buffer.byte_len(),
++            identity: editor.buffer.identity(), revision: editor.buffer.revision(),
++            body_length: old_body.len(), footnote_id: known.id.clone(),
++        })
++    }
++
++    pub(super) fn reapply(self, editor: &Editor, block: &Entity<crate::components::Block>, cx: &mut Context<Editor>) -> Option<()> {
++        let added = editor.buffer.byte_len().checked_sub(self.buffer_length)?;
++        if !(1..=4).contains(&added)
++            || editor.buffer.identity() != self.identity
++            || editor.buffer.revision() != self.revision.wrapping_add(1)
++        {
++            return None;
++        }
++        let span = editor.document.source_span_of(block.entity_id())?;
++        if span.start != self.span.start
++            || span.end != self.span.end.checked_add(added)?
++            || !editor.buffer.span_is_trustworthy(&span)
++        {
++            return None;
++        }
++        let source = editor.buffer.slice(span);
++        let inserted = source.chars().next()?;
++        if !inserted.is_alphabetic()
++            || inserted.len_utf8() != added
++            || source.get(added..) != Some(self.source.as_str())
++        {
++            return None;
++        }
++        let expected_body = source.get(..self.body_length + added)?;
++        let block_ref = block.read(cx);
++        let (body, note) = note_only(&block_ref.record.title)?;
++        if block_ref.kind() != BlockKind::Paragraph
++            || block_ref.marked_range.is_some()
++            || body != expected_body
++            || note.id != self.footnote_id
++        {
++            return None;
++        }
++        block.update(cx, |block, cx| {
++            block.sync_footnote_registry(editor.footnote_registry.clone());
++            cx.notify();
++        });
++        Some(())
++    }
++}

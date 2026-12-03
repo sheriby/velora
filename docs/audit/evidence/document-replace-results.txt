@@ -1,0 +1,46 @@
+基线 c4d541a6，macOS ARM64，Debug 隔离测试二进制。筛选 audit_replace_ --nocapture --test-threads=1，退出码 101。
+
+running 6 tests
+test editor::workspace::tests::document_replace_audit::audit_replace_bench_dense_replace ... ignored, 审计墙钟测量，单进程运行
+test editor::workspace::tests::document_replace_audit::audit_replace_compare_replacement_markup ... markup source="key" replacement="**bold**" original="**bold**" batch="**bold**"
+markup source="head\n\nkey\n\ntail" replacement="- list" original="head\n\n- list\n\ntail" batch="head\n\n- list\n\ntail"
+markup source="__key__" replacement="[x](example.org)" original="[x](example.org)" batch="__[x](example.org)__"
+markup source="key" replacement="(" original="(key)" batch="("
+
+thread 'editor::workspace::tests::document_replace_audit::audit_replace_compare_replacement_markup' (测试线程) panicked at src/editor/workspace/tests/document_replace_audit.rs:266:13:
+assertion `left == right` failed: 查找框的替换文本应从原文中替掉整个命中
+  left: "(key)"
+ right: "("
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test editor::workspace::tests::document_replace_audit::audit_replace_cross_block_replace_then_close ... replace_close dirty=false revision=1
+replace_close prompt=false tab=false disk="head\n\nalpha\n\nmid\n\ntail\n"
+
+thread 'editor::workspace::tests::document_replace_audit::audit_replace_cross_block_replace_then_close' (测试线程) panicked at src/editor/workspace/tests/document_replace_audit.rs:46:5:
+关闭标签应询问保存或保留新正文
+FAILED
+test editor::workspace::tests::document_replace_audit::audit_replace_mixed_hit_order_keeps_all_writes ... mixed-order before="omega here\n\nalpha\n\nmid\n" result="Q\n\nQ\n"
+mixed-order before="alpha\n\nmid\n\nomega here\n" result="Q\n\nomega here\n"
+
+thread 'editor::workspace::tests::document_replace_audit::audit_replace_mixed_hit_order_keeps_all_writes' (测试线程) panicked at src/editor/workspace/tests/document_replace_audit.rs:228:9:
+assertion `left == right` failed
+  left: "Q\n\nomega here\n"
+ right: "Q\n\nQ\n"
+FAILED
+test editor::workspace::tests::document_replace_audit::audit_replace_overlapping_fuzzy_replace_preserves_suffix ... fuzzy_replace actual=""
+
+thread 'editor::workspace::tests::document_replace_audit::audit_replace_overlapping_fuzzy_replace_preserves_suffix' (测试线程) panicked at src/editor/workspace/tests/document_replace_audit.rs:79:5:
+两个命中的并集都没有覆盖 Z
+FAILED
+test editor::workspace::tests::document_replace_audit::audit_replace_replace_current_cross_block ... ok
+
+failures:
+
+failures:
+    editor::workspace::tests::document_replace_audit::audit_replace_compare_replacement_markup
+    editor::workspace::tests::document_replace_audit::audit_replace_cross_block_replace_then_close
+    editor::workspace::tests::document_replace_audit::audit_replace_mixed_hit_order_keeps_all_writes
+    editor::workspace::tests::document_replace_audit::audit_replace_overlapping_fuzzy_replace_preserves_suffix
+
+test result: FAILED. 1 passed; 4 failed; 1 ignored; 0 measured; 3372 filtered out; finished in 0.16s
+

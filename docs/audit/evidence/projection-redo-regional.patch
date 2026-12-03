@@ -1,0 +1,48 @@
+--- a/src/editor/tests/ai_assistant.rs
++++ b/src/editor/tests/ai_assistant.rs
+@@ -166,6 +166,45 @@
+ }
+ 
+ #[gpui::test]
++fn audit_projection_redo_of_two_accepted_hunks_refreshes_both_roots(cx: &mut TestAppContext) {
++    init_ai_test_app(cx);
++    let original = "start old tail\n\nneutral paragraph\n\nend old text";
++    let updated = "start new tail\n\nneutral paragraph\n\nend new text";
++    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, original.into(), None));
++    editor.update_in(cx, |editor, window, cx| {
++        editor.open_ai_assistant(crate::ai::AiCommand::Ask, window, cx);
++        let session = editor.ai_session.as_mut().unwrap();
++        let target = session.saved.target.as_ref().unwrap().document_id.clone();
++        let snapshot = session.saved.workspace.documents[&target].clone();
++        let changes = &mut session.saved.workspace.changes;
++        changes.propose(snapshot.clone(), "start old tail", "start new tail").unwrap();
++        changes.propose(snapshot, "end old text", "end new text").unwrap();
++        assert_eq!(changes.proposals[&target].edit_count(), 2);
++
++        editor.accept_ai_proposals(None, None, window, cx).unwrap();
++        assert_eq!(editor.buffer.text(), updated);
++        editor.on_undo(&crate::components::Undo, window, cx);
++        assert_eq!(editor.buffer.text(), original);
++        let paragraph_texts = |editor: &Editor, cx: &gpui::App| {
++            editor.document.root_blocks().iter().filter_map(|root| {
++                let block = root.read(cx);
++                let text = block.display_text();
++                (!text.is_empty()).then(|| text.to_owned())
++            }).collect::<Vec<_>>()
++        };
++        assert_eq!(paragraph_texts(editor, cx), ["start old tail", "neutral paragraph", "end old text"]);
++
++        editor.on_redo(&crate::components::Redo, window, cx);
++        assert_eq!(editor.buffer.text(), updated, "重做应先把完整文本写回缓冲区");
++        assert_eq!(
++            paragraph_texts(editor, cx),
++            ["start new tail", "neutral paragraph", "end new text"],
++            "两个修改分处文档首尾，重做后两处投影都应刷新",
++        );
++    });
++}
++
++#[gpui::test]
+ fn ai_review_refuses_reading_mode_and_user_edits_without_discarding_the_proposal(
+     cx: &mut TestAppContext,
+ ) {

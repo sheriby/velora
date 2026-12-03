@@ -1,0 +1,12 @@
+diff --git a/src/editor/buffer/file_shape.rs b/src/editor/buffer/file_shape.rs
+--- a/src/editor/buffer/file_shape.rs
++++ b/src/editor/buffer/file_shape.rs
+@@ -167,7 +167,7 @@ fn sniff(raw: &[u8]) -> Option<(FileShape, String)> {
+             _ => encoding_rs::UTF_16BE,
+         };
+         // BOM 自己不进正文（encoding_rs 的 UTF-16 解码器不会替我们剥它）。
+-        let (text, _, had_errors) = decoder.decode(&raw[marker.len()..]);
++        let (text, had_errors) = decoder.decode_without_bom_handling(&raw[marker.len()..]);
+         // 被截断的 code unit、孤立代理项：重编码回去已经不是这几个字节了。
+         return if had_errors {
+             None

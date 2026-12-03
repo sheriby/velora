@@ -1,0 +1,161 @@
+{
+  "git_revision": "c4d541a6ab890036f8b9ede221b20c9876965cad",
+  "binary_sha256": "92de0777d404d95eda11dd3c88a733d8c42540e3222dc87df519d2a466bcb07e",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "process_timeout_seconds": 240,
+  "rss_limit_mib": 2048,
+  "runs": {
+    "focus-check": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 26116096,
+      "cpu_user_s": 0.005899,
+      "cpu_system_s": 0.006745999999999999,
+      "wall_s": 0.06666541658341885
+    },
+    "typing": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 226476032,
+      "cpu_user_s": 3.379456,
+      "cpu_system_s": 0.12700899999999998,
+      "wall_s": 3.742173083126545
+    },
+    "render": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 496451584,
+      "cpu_user_s": 2.188257,
+      "cpu_system_s": 0.152171,
+      "wall_s": 2.4465623311698437
+    },
+    "edit": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 642498560,
+      "cpu_user_s": 4.940621,
+      "cpu_system_s": 0.139119,
+      "wall_s": 5.200189460068941
+    },
+    "txt-10-1": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 69877760,
+      "cpu_user_s": 0.12364599999999999,
+      "cpu_system_s": 0.014313,
+      "wall_s": 0.14464779198169708
+    },
+    "txt-10-2": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 69844992,
+      "cpu_user_s": 0.12369,
+      "cpu_system_s": 0.0048059999999999995,
+      "wall_s": 0.14272600039839745
+    },
+    "txt-10-3": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 69795840,
+      "cpu_user_s": 0.125223,
+      "cpu_system_s": 0.0053289999999999995,
+      "wall_s": 0.14670520834624767
+    },
+    "txt-10-4": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 69779456,
+      "cpu_user_s": 0.12500999999999998,
+      "cpu_system_s": 0.005039999999999999,
+      "wall_s": 0.14953253977000713
+    },
+    "txt-10-5": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 69877760,
+      "cpu_user_s": 0.12550799999999998,
+      "cpu_system_s": 0.005288999999999999,
+      "wall_s": 0.14462712407112122
+    },
+    "txt-100-1": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 87375872,
+      "cpu_user_s": 0.128696,
+      "cpu_system_s": 0.005863,
+      "wall_s": 0.1544543355703354
+    },
+    "txt-100-2": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 87195648,
+      "cpu_user_s": 0.126263,
+      "cpu_system_s": 0.005293,
+      "wall_s": 0.14857029169797897
+    },
+    "txt-100-3": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 87343104,
+      "cpu_user_s": 0.125951,
+      "cpu_system_s": 0.005288999999999999,
+      "wall_s": 0.15101266838610172
+    },
+    "txt-100-4": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 87228416,
+      "cpu_user_s": 0.127116,
+      "cpu_system_s": 0.005249,
+      "wall_s": 0.1372376661747694
+    },
+    "txt-100-5": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 87392256,
+      "cpu_user_s": 0.12813,
+      "cpu_system_s": 0.0056029999999999995,
+      "wall_s": 0.14581083692610264
+    },
+    "txt-1024-1": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 114032640,
+      "cpu_user_s": 0.142889,
+      "cpu_system_s": 0.006547,
+      "wall_s": 0.1705813743174076
+    },
+    "txt-1024-2": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 114180096,
+      "cpu_user_s": 0.14443599999999998,
+      "cpu_system_s": 0.006594,
+      "wall_s": 0.15273600071668625
+    },
+    "txt-1024-3": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 114016256,
+      "cpu_user_s": 0.143707,
+      "cpu_system_s": 0.006756,
+      "wall_s": 0.1696120835840702
+    },
+    "txt-1024-4": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 114016256,
+      "cpu_user_s": 0.143348,
+      "cpu_system_s": 0.006855,
+      "wall_s": 0.1520119160413742
+    },
+    "txt-1024-5": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 114016256,
+      "cpu_user_s": 0.1459,
+      "cpu_system_s": 0.007534,
+      "wall_s": 0.17056679353117943
+    }
+  }
+}

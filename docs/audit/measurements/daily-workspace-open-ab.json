@@ -1,0 +1,152 @@
+{
+  "utc": "2026-12-02T16:48:22.435827+00:00",
+  "git_revision": "c4d541a6ab890036f8b9ede221b20c9876965cad",
+  "binary_sha256": "d05b415a86790cb2352da8c0a5fa7c8697aa16250e57cca7d065e2c0f66704ab",
+  "applied_patch_sha256": "2f0047c3520ff92b71a6c358130e50facbd7d3199ce1ac96519e308a0defe51b",
+  "process_max_rss_bytes": 218611712,
+  "system": {
+    "cpu": "Apple M4",
+    "memory_bytes": 17179869184,
+    "platform": "arm64",
+    "macos_version": "26.5",
+    "macos_build": "25F71",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)"
+  },
+  "profile": {
+    "name": "release",
+    "opt_level": 3,
+    "lto": true,
+    "codegen_units": 1
+  },
+  "input": "UTF-8 LF，交替中英文普通段落及空行，逐样本从同一独立已有文档的工作区打开全新固定标签，进程内每档交错 A/B，无冷盘保证。",
+  "metrics": {
+    "open_call": "打开调用前到更新返回",
+    "first_body_scene": "同一起点到第一遍显式 Window::draw 完成，即 GPUI CPU 场景",
+    "natural_drain": "同一起点到执行器自然停放，包含首场景后的挂载查询；随后验证 pending_tail 为空，无强制物化"
+  },
+  "scheduler_boundary": "测试以显式 draw 保证这一遍正文场景先于推进排空；排空用 GPUI 测试执行器。原生首帧、GPU 提交、系统帧节奏、续建间输入延迟未测。",
+  "verified_for_every_timed_sample": [
+    "目标路径及渲染模式",
+    "首帧正文已挂载及首段布局已写出",
+    "自然物化后开头和末尾在内的全文 UTF-8 字节一致",
+    "每根区间有序且匹配对应段落",
+    "尾段定位和两字节选区映射准确"
+  ],
+  "separate_early_first_paragraph_edit": [
+    {
+      "size_kib": 100,
+      "variant": "baseline_whole_document",
+      "status": "ok"
+    },
+    {
+      "size_kib": 100,
+      "variant": "batched_128",
+      "status": "ok"
+    },
+    {
+      "size_kib": 1024,
+      "variant": "baseline_whole_document",
+      "status": "ok"
+    },
+    {
+      "size_kib": 1024,
+      "variant": "batched_128",
+      "status": "ok"
+    }
+  ],
+  "applied_patch": "../evidence/daily-workspace-open-ab.patch",
+  "rows_csv": "daily-workspace-open-ab.csv",
+  "samples_per_size_and_variant": 7,
+  "summary": {
+    "100": {
+      "file_bytes": 102444,
+      "total_roots": 1047,
+      "variants": {
+        "baseline_whole_document": {
+          "open_call_ms": {
+            "p50": 12.22433,
+            "min": 11.96717,
+            "max": 26.51162
+          },
+          "first_body_scene_ms": {
+            "p50": 13.17633,
+            "min": 12.89908,
+            "max": 27.58646
+          },
+          "natural_drain_ms": {
+            "p50": 20.43996,
+            "min": 19.03075,
+            "max": 35.80921
+          }
+        },
+        "batched_128": {
+          "open_call_ms": {
+            "p50": 5.87329,
+            "min": 5.72963,
+            "max": 6.14163
+          },
+          "first_body_scene_ms": {
+            "p50": 6.7275,
+            "min": 6.57688,
+            "max": 7.03583
+          },
+          "natural_drain_ms": {
+            "p50": 24.15971,
+            "min": 21.56208,
+            "max": 25.67533
+          }
+        }
+      },
+      "p50_paired_gain_ms": {
+        "open_call": 6.48333,
+        "first_body_scene": 6.50237,
+        "natural_drain": -3.20283
+      }
+    },
+    "1024": {
+      "file_bytes": 1048590,
+      "total_roots": 10598,
+      "variants": {
+        "baseline_whole_document": {
+          "open_call_ms": {
+            "p50": 91.18125,
+            "min": 88.99875,
+            "max": 93.34854
+          },
+          "first_body_scene_ms": {
+            "p50": 92.23963,
+            "min": 90.00137,
+            "max": 94.418
+          },
+          "natural_drain_ms": {
+            "p50": 99.63333,
+            "min": 97.90037,
+            "max": 101.09508
+          }
+        },
+        "batched_128": {
+          "open_call_ms": {
+            "p50": 12.57817,
+            "min": 12.27046,
+            "max": 13.1485
+          },
+          "first_body_scene_ms": {
+            "p50": 13.62625,
+            "min": 13.167,
+            "max": 14.15033
+          },
+          "natural_drain_ms": {
+            "p50": 171.47588,
+            "min": 162.57908,
+            "max": 175.98596
+          }
+        }
+      },
+      "p50_paired_gain_ms": {
+        "open_call": 78.31767,
+        "first_body_scene": 78.49467,
+        "natural_drain": -71.08146
+      }
+    }
+  }
+}

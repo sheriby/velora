@@ -1,0 +1,200 @@
+{
+  "samples": [
+    {
+      "branch": "main",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 0,
+      "first_ms": 1031.4,
+      "log": "[startup] app.run entered: 142.1ms\n[startup] preferences loaded: 151.1ms\n[startup] i18n/theme/settings ready: 151.9ms\n[startup] editor installed: 340.1ms\n[startup] first window opened: 1031.4ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 1,
+      "first_ms": 629.6,
+      "log": "[startup] app.run entered: 106.2ms\n[startup] preferences loaded: 115.7ms\n[startup] i18n/theme/settings ready: 116.5ms\n[startup] editor installed: 299.6ms\n[startup] first window opened: 629.6ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 2,
+      "first_ms": 389.5,
+      "log": "[startup] app.run entered: 87.4ms\n[startup] preferences loaded: 97.8ms\n[startup] i18n/theme/settings ready: 98.3ms\n[startup] editor installed: 281.8ms\n[startup] first window opened: 389.5ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 3,
+      "first_ms": 529.4,
+      "log": "[startup] app.run entered: 100.5ms\n[startup] preferences loaded: 107.9ms\n[startup] i18n/theme/settings ready: 108.5ms\n[startup] editor installed: 295.2ms\n[startup] first window opened: 529.4ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 4,
+      "first_ms": 518.3,
+      "log": "[startup] app.run entered: 90.7ms\n[startup] preferences loaded: 99.1ms\n[startup] i18n/theme/settings ready: 99.6ms\n[startup] editor installed: 283.3ms\n[startup] first window opened: 518.3ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 5,
+      "first_ms": 376.8,
+      "log": "[startup] app.run entered: 85.1ms\n[startup] preferences loaded: 93.5ms\n[startup] i18n/theme/settings ready: 94.0ms\n[startup] editor installed: 274.4ms\n[startup] first window opened: 376.8ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 6,
+      "first_ms": 382.2,
+      "log": "[startup] app.run entered: 86.0ms\n[startup] preferences loaded: 95.7ms\n[startup] i18n/theme/settings ready: 96.4ms\n[startup] editor installed: 270.4ms\n[startup] first window opened: 382.2ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 7,
+      "first_ms": 503.9,
+      "log": "[startup] app.run entered: 93.4ms\n[startup] preferences loaded: 102.6ms\n[startup] i18n/theme/settings ready: 103.2ms\n[startup] editor installed: 275.0ms\n[startup] first window opened: 503.9ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 8,
+      "first_ms": 503.0,
+      "log": "[startup] app.run entered: 97.9ms\n[startup] preferences loaded: 106.9ms\n[startup] i18n/theme/settings ready: 107.5ms\n[startup] editor installed: 266.9ms\n[startup] first window opened: 503.0ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 9,
+      "first_ms": 398.6,
+      "log": "[startup] app.run entered: 96.5ms\n[startup] preferences loaded: 104.1ms\n[startup] i18n/theme/settings ready: 104.8ms\n[startup] editor installed: 288.8ms\n[startup] first window opened: 398.6ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 10,
+      "first_ms": 386.7,
+      "log": "[startup] app.run entered: 90.4ms\n[startup] preferences loaded: 97.0ms\n[startup] i18n/theme/settings ready: 97.5ms\n[startup] editor installed: 281.1ms\n[startup] first window opened: 386.7ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "txt",
+      "bytes": 10240,
+      "round": 11,
+      "first_ms": 503.9,
+      "log": "[startup] app.run entered: 96.9ms\n[startup] preferences loaded: 105.3ms\n[startup] i18n/theme/settings ready: 105.8ms\n[startup] editor installed: 287.4ms\n[startup] first window opened: 503.9ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 0,
+      "first_ms": 389.1,
+      "log": "[startup] app.run entered: 86.0ms\n[startup] preferences loaded: 94.9ms\n[startup] i18n/theme/settings ready: 95.4ms\n[startup] editor installed: 278.3ms\n[startup] first window opened: 389.1ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 1,
+      "first_ms": 404.2,
+      "log": "[startup] app.run entered: 93.2ms\n[startup] preferences loaded: 101.5ms\n[startup] i18n/theme/settings ready: 102.1ms\n[startup] editor installed: 290.4ms\n[startup] first window opened: 404.2ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 2,
+      "first_ms": 418.5,
+      "log": "[startup] app.run entered: 103.4ms\n[startup] preferences loaded: 111.8ms\n[startup] i18n/theme/settings ready: 112.3ms\n[startup] editor installed: 299.6ms\n[startup] first window opened: 418.5ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 3,
+      "first_ms": 399.4,
+      "log": "[startup] app.run entered: 92.8ms\n[startup] preferences loaded: 102.2ms\n[startup] i18n/theme/settings ready: 102.7ms\n[startup] editor installed: 288.3ms\n[startup] first window opened: 399.4ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 4,
+      "first_ms": 423.8,
+      "log": "[startup] app.run entered: 93.9ms\n[startup] preferences loaded: 102.4ms\n[startup] i18n/theme/settings ready: 102.9ms\n[startup] editor installed: 293.7ms\n[startup] first window opened: 423.8ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 5,
+      "first_ms": 420.2,
+      "log": "[startup] app.run entered: 103.7ms\n[startup] preferences loaded: 112.7ms\n[startup] i18n/theme/settings ready: 113.4ms\n[startup] editor installed: 299.6ms\n[startup] first window opened: 420.2ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 6,
+      "first_ms": 408.0,
+      "log": "[startup] app.run entered: 93.9ms\n[startup] preferences loaded: 119.7ms\n[startup] i18n/theme/settings ready: 120.3ms\n[startup] editor installed: 307.3ms\n[startup] first window opened: 408.0ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 7,
+      "first_ms": 386.3,
+      "log": "[startup] app.run entered: 85.4ms\n[startup] preferences loaded: 94.0ms\n[startup] i18n/theme/settings ready: 94.6ms\n[startup] editor installed: 273.7ms\n[startup] first window opened: 386.3ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 8,
+      "first_ms": 414.1,
+      "log": "[startup] app.run entered: 98.7ms\n[startup] preferences loaded: 105.2ms\n[startup] i18n/theme/settings ready: 105.9ms\n[startup] editor installed: 296.9ms\n[startup] first window opened: 414.1ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 9,
+      "first_ms": 412.2,
+      "log": "[startup] app.run entered: 95.0ms\n[startup] preferences loaded: 103.4ms\n[startup] i18n/theme/settings ready: 103.9ms\n[startup] editor installed: 292.8ms\n[startup] first window opened: 412.2ms\n"
+    },
+    {
+      "branch": "HEAD",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 10,
+      "first_ms": 396.1,
+      "log": "[startup] app.run entered: 92.7ms\n[startup] preferences loaded: 101.1ms\n[startup] i18n/theme/settings ready: 101.7ms\n[startup] editor installed: 293.9ms\n[startup] first window opened: 396.1ms\n"
+    },
+    {
+      "branch": "main",
+      "ext": "md",
+      "bytes": 1048576,
+      "round": 11,
+      "first_ms": 388.7,
+      "log": "[startup] app.run entered: 84.0ms\n[startup] preferences loaded: 92.4ms\n[startup] i18n/theme/settings ready: 92.9ms\n[startup] editor installed: 273.1ms\n[startup] first window opened: 388.7ms\n"
+    }
+  ],
+  "binaries": {
+    "main": "62e0c6dd54754073d01812e9fc2462432d6e71f38957c319a1bcd3e49b543c78",
+    "HEAD": "7c4ab5a39ae086295e61c0241ac0d78977daf9c36e22055363981efb76a8942a"
+  }
+}

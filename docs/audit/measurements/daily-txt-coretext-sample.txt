@@ -1,0 +1,12 @@
+macOS sample 调用树摘录；采样期间单独重跑含真实字体的 TXT 连续输入用例。
+采样命令：sample <测试进程 PID> 2 1 -file <临时文件>
+Release 测试二进制 SHA-256 fe22a1fca89873e388a9a75b0a6f6d962640d32e0e59d4795668087e46750ba8
+探针线程总样本 1387
+下列节点来自同一分支，按父到子排列。计数包含子调用，不相加。
+样本	CoreText 符号
+624	CTLineCreateWithAttributedString
+596	TTypesetterAttrString::TTypesetterAttrString(__CFAttributedString const*, __CFDictionary const*, bool)
+426	TTypesetterAttrString::Initialize(__CFAttributedString const*, bool)
+234	TGlyphEncoder::EncodeChars(CFRange, TAttributes const&, TGlyphEncoder::Fallbacks)
+83	TGlyphEncoder::RunUnicodeEncoderRecursively(unsigned int, TCFRef<CTRun*>&&, __CTFont const*, CFRange, TInlineVector<long, 30ul>&, TGlyphEncoder::Fallbacks, std::unique_ptr<TFontCascade const>&, __CFString const*, TGlyphEncoder::ClusterMatching, bool)
+30	TFontCascade::CreateFallback(__CTFont const*, __CFString const*, CTEmojiPolicy) const

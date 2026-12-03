@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant E as 编辑器
+  participant D as 磁盘
+  E->>D: 保存文档
+  alt 外部版本未变
+    D-->>E: 已提交
+  else 检测到冲突
+    Note over E,D: 保留两个版本，不自动覆盖
+    D-->>E: 回报冲突
+  end
+  loop 三次以内
+    E->>D: 重试
+  end

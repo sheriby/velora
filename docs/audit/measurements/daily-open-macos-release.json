@@ -1,0 +1,743 @@
+{
+  "git_revision": "c4d541a6ab890036f8b9ede221b20c9876965cad",
+  "executable_sha256": "62e0c6dd54754073d01812e9fc2462432d6e71f38957c319a1bcd3e49b543c78",
+  "platform": "macOS 26.5 arm64",
+  "route": "file",
+  "boundary": "Native process main() to first window opened startup log. No GPU presentation or all-document parse completion timestamp.",
+  "repeat": 5,
+  "timeout_seconds": 8,
+  "samples": [
+    {
+      "round": 1,
+      "index": 0,
+      "format": "txt",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 173.1,
+        "preferences loaded": 184.5,
+        "i18n/theme/settings ready": 185.6,
+        "editor installed": 420.0,
+        "first window opened": 969.9
+      },
+      "observer_elapsed_ms": 2664.560165256262
+    },
+    {
+      "round": 1,
+      "index": 1,
+      "format": "txt",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 85.1,
+        "preferences loaded": 95.4,
+        "i18n/theme/settings ready": 95.9,
+        "editor installed": 274.4,
+        "first window opened": 490.8
+      },
+      "observer_elapsed_ms": 500.6988327950239
+    },
+    {
+      "round": 1,
+      "index": 2,
+      "format": "md",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 81.9,
+        "preferences loaded": 91.3,
+        "i18n/theme/settings ready": 91.8,
+        "editor installed": 270.4,
+        "first window opened": 378.2
+      },
+      "observer_elapsed_ms": 385.4149170219898
+    },
+    {
+      "round": 1,
+      "index": 3,
+      "format": "txt",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 80.5,
+        "preferences loaded": 88.7,
+        "i18n/theme/settings ready": 89.2,
+        "editor installed": 261.4,
+        "first window opened": 483.2
+      },
+      "observer_elapsed_ms": 490.71470834314823
+    },
+    {
+      "round": 1,
+      "index": 4,
+      "format": "md",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 84.7,
+        "preferences loaded": 91.8,
+        "i18n/theme/settings ready": 92.4,
+        "editor installed": 300.8,
+        "first window opened": 428.4
+      },
+      "observer_elapsed_ms": 436.07329204678535
+    },
+    {
+      "round": 1,
+      "index": 5,
+      "format": "md",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 111.8,
+        "preferences loaded": 120.2,
+        "i18n/theme/settings ready": 120.7,
+        "editor installed": 318.6,
+        "first window opened": 427.7
+      },
+      "observer_elapsed_ms": 436.2431690096855
+    },
+    {
+      "round": 1,
+      "index": 6,
+      "format": "txt",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 92.3,
+        "preferences loaded": 98.7,
+        "i18n/theme/settings ready": 99.2,
+        "editor installed": 282.5,
+        "first window opened": 597.4
+      },
+      "observer_elapsed_ms": 605.6690830737352
+    },
+    {
+      "round": 1,
+      "index": 7,
+      "format": "md",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 105.0,
+        "preferences loaded": 113.8,
+        "i18n/theme/settings ready": 114.4,
+        "editor installed": 313.0,
+        "first window opened": 494.6
+      },
+      "observer_elapsed_ms": 502.68520787358284
+    },
+    {
+      "round": 1,
+      "index": 8,
+      "format": "empty",
+      "bytes": 0,
+      "phase_ms": {
+        "app.run entered": 85.1,
+        "preferences loaded": 92.5,
+        "i18n/theme/settings ready": 92.9,
+        "editor installed": 274.8,
+        "first window opened": 365.4
+      },
+      "observer_elapsed_ms": 373.03970754146576
+    },
+    {
+      "round": 2,
+      "index": 0,
+      "format": "md",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 84.8,
+        "preferences loaded": 93.8,
+        "i18n/theme/settings ready": 94.3,
+        "editor installed": 275.4,
+        "first window opened": 369.1
+      },
+      "observer_elapsed_ms": 376.3223756104708
+    },
+    {
+      "round": 2,
+      "index": 1,
+      "format": "md",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 82.9,
+        "preferences loaded": 93.3,
+        "i18n/theme/settings ready": 93.8,
+        "editor installed": 273.3,
+        "first window opened": 442.3
+      },
+      "observer_elapsed_ms": 449.90024715662
+    },
+    {
+      "round": 2,
+      "index": 2,
+      "format": "md",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 84.8,
+        "preferences loaded": 92.2,
+        "i18n/theme/settings ready": 92.8,
+        "editor installed": 277.3,
+        "first window opened": 385.7
+      },
+      "observer_elapsed_ms": 392.99379102885723
+    },
+    {
+      "round": 2,
+      "index": 3,
+      "format": "txt",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 85.9,
+        "preferences loaded": 95.2,
+        "i18n/theme/settings ready": 95.7,
+        "editor installed": 275.4,
+        "first window opened": 492.0
+      },
+      "observer_elapsed_ms": 499.48345869779587
+    },
+    {
+      "round": 2,
+      "index": 4,
+      "format": "txt",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 83.0,
+        "preferences loaded": 92.1,
+        "i18n/theme/settings ready": 92.6,
+        "editor installed": 272.1,
+        "first window opened": 565.6
+      },
+      "observer_elapsed_ms": 573.018291965127
+    },
+    {
+      "round": 2,
+      "index": 5,
+      "format": "txt",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 84.0,
+        "preferences loaded": 92.9,
+        "i18n/theme/settings ready": 93.5,
+        "editor installed": 276.7,
+        "first window opened": 497.1
+      },
+      "observer_elapsed_ms": 504.88374941051006
+    },
+    {
+      "round": 2,
+      "index": 6,
+      "format": "md",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 87.6,
+        "preferences loaded": 98.0,
+        "i18n/theme/settings ready": 98.6,
+        "editor installed": 277.3,
+        "first window opened": 375.7
+      },
+      "observer_elapsed_ms": 383.2607492804527
+    },
+    {
+      "round": 2,
+      "index": 7,
+      "format": "txt",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 83.0,
+        "preferences loaded": 93.4,
+        "i18n/theme/settings ready": 93.9,
+        "editor installed": 272.7,
+        "first window opened": 497.8
+      },
+      "observer_elapsed_ms": 505.0067901611328
+    },
+    {
+      "round": 2,
+      "index": 8,
+      "format": "empty",
+      "bytes": 0,
+      "phase_ms": {
+        "app.run entered": 84.0,
+        "preferences loaded": 92.5,
+        "i18n/theme/settings ready": 93.0,
+        "editor installed": 276.0,
+        "first window opened": 359.5
+      },
+      "observer_elapsed_ms": 367.420457303524
+    },
+    {
+      "round": 3,
+      "index": 0,
+      "format": "md",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 82.7,
+        "preferences loaded": 90.8,
+        "i18n/theme/settings ready": 91.3,
+        "editor installed": 274.3,
+        "first window opened": 446.6
+      },
+      "observer_elapsed_ms": 453.78208346664906
+    },
+    {
+      "round": 3,
+      "index": 1,
+      "format": "empty",
+      "bytes": 0,
+      "phase_ms": {
+        "app.run entered": 78.6,
+        "preferences loaded": 85.1,
+        "i18n/theme/settings ready": 85.6,
+        "editor installed": 264.7,
+        "first window opened": 343.9
+      },
+      "observer_elapsed_ms": 351.45424865186214
+    },
+    {
+      "round": 3,
+      "index": 2,
+      "format": "md",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 83.3,
+        "preferences loaded": 92.7,
+        "i18n/theme/settings ready": 93.2,
+        "editor installed": 272.5,
+        "first window opened": 361.0
+      },
+      "observer_elapsed_ms": 368.60070936381817
+    },
+    {
+      "round": 3,
+      "index": 3,
+      "format": "md",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 84.2,
+        "preferences loaded": 91.7,
+        "i18n/theme/settings ready": 92.2,
+        "editor installed": 270.1,
+        "first window opened": 367.0
+      },
+      "observer_elapsed_ms": 374.8997915536165
+    },
+    {
+      "round": 3,
+      "index": 4,
+      "format": "txt",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 85.8,
+        "preferences loaded": 127.6,
+        "i18n/theme/settings ready": 128.2,
+        "editor installed": 312.1,
+        "first window opened": 539.1
+      },
+      "observer_elapsed_ms": 546.4685428887606
+    },
+    {
+      "round": 3,
+      "index": 5,
+      "format": "txt",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 83.8,
+        "preferences loaded": 91.2,
+        "i18n/theme/settings ready": 91.7,
+        "editor installed": 276.7,
+        "first window opened": 492.4
+      },
+      "observer_elapsed_ms": 500.01583248376846
+    },
+    {
+      "round": 3,
+      "index": 6,
+      "format": "txt",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 84.7,
+        "preferences loaded": 94.0,
+        "i18n/theme/settings ready": 94.5,
+        "editor installed": 275.2,
+        "first window opened": 566.4
+      },
+      "observer_elapsed_ms": 574.6637918055058
+    },
+    {
+      "round": 3,
+      "index": 7,
+      "format": "txt",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 81.7,
+        "preferences loaded": 88.7,
+        "i18n/theme/settings ready": 89.2,
+        "editor installed": 269.5,
+        "first window opened": 488.0
+      },
+      "observer_elapsed_ms": 496.8113359063864
+    },
+    {
+      "round": 3,
+      "index": 8,
+      "format": "md",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 84.0,
+        "preferences loaded": 92.4,
+        "i18n/theme/settings ready": 92.8,
+        "editor installed": 265.4,
+        "first window opened": 372.7
+      },
+      "observer_elapsed_ms": 380.2722096443176
+    },
+    {
+      "round": 4,
+      "index": 0,
+      "format": "txt",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 89.0,
+        "preferences loaded": 98.4,
+        "i18n/theme/settings ready": 98.8,
+        "editor installed": 279.8,
+        "first window opened": 508.3
+      },
+      "observer_elapsed_ms": 515.5302491039038
+    },
+    {
+      "round": 4,
+      "index": 1,
+      "format": "txt",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 83.9,
+        "preferences loaded": 92.3,
+        "i18n/theme/settings ready": 92.7,
+        "editor installed": 275.6,
+        "first window opened": 498.3
+      },
+      "observer_elapsed_ms": 506.3642915338278
+    },
+    {
+      "round": 4,
+      "index": 2,
+      "format": "txt",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 97.9,
+        "preferences loaded": 102.2,
+        "i18n/theme/settings ready": 102.6,
+        "editor installed": 282.6,
+        "first window opened": 498.0
+      },
+      "observer_elapsed_ms": 505.5612903088331
+    },
+    {
+      "round": 4,
+      "index": 3,
+      "format": "md",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 81.7,
+        "preferences loaded": 90.0,
+        "i18n/theme/settings ready": 90.5,
+        "editor installed": 270.6,
+        "first window opened": 377.6
+      },
+      "observer_elapsed_ms": 385.1382490247488
+    },
+    {
+      "round": 4,
+      "index": 4,
+      "format": "md",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 81.7,
+        "preferences loaded": 88.2,
+        "i18n/theme/settings ready": 88.7,
+        "editor installed": 270.2,
+        "first window opened": 362.4
+      },
+      "observer_elapsed_ms": 369.7199169546366
+    },
+    {
+      "round": 4,
+      "index": 5,
+      "format": "md",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 87.2,
+        "preferences loaded": 95.7,
+        "i18n/theme/settings ready": 96.2,
+        "editor installed": 275.2,
+        "first window opened": 378.0
+      },
+      "observer_elapsed_ms": 385.21916791796684
+    },
+    {
+      "round": 4,
+      "index": 6,
+      "format": "txt",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 85.1,
+        "preferences loaded": 92.7,
+        "i18n/theme/settings ready": 93.2,
+        "editor installed": 272.6,
+        "first window opened": 606.4
+      },
+      "observer_elapsed_ms": 613.6279180645943
+    },
+    {
+      "round": 4,
+      "index": 7,
+      "format": "md",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 95.8,
+        "preferences loaded": 104.2,
+        "i18n/theme/settings ready": 104.7,
+        "editor installed": 292.0,
+        "first window opened": 497.2
+      },
+      "observer_elapsed_ms": 505.9340000152588
+    },
+    {
+      "round": 4,
+      "index": 8,
+      "format": "empty",
+      "bytes": 0,
+      "phase_ms": {
+        "app.run entered": 102.9,
+        "preferences loaded": 111.2,
+        "i18n/theme/settings ready": 111.7,
+        "editor installed": 325.1,
+        "first window opened": 434.3
+      },
+      "observer_elapsed_ms": 442.11200065910816
+    },
+    {
+      "round": 5,
+      "index": 0,
+      "format": "txt",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 100.9,
+        "preferences loaded": 109.6,
+        "i18n/theme/settings ready": 110.2,
+        "editor installed": 357.6,
+        "first window opened": 619.3
+      },
+      "observer_elapsed_ms": 628.1517501920462
+    },
+    {
+      "round": 5,
+      "index": 1,
+      "format": "txt",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 97.6,
+        "preferences loaded": 105.3,
+        "i18n/theme/settings ready": 106.0,
+        "editor installed": 294.5,
+        "first window opened": 524.8
+      },
+      "observer_elapsed_ms": 534.0459998697042
+    },
+    {
+      "round": 5,
+      "index": 2,
+      "format": "md",
+      "bytes": 1048576,
+      "phase_ms": {
+        "app.run entered": 105.6,
+        "preferences loaded": 113.2,
+        "i18n/theme/settings ready": 113.8,
+        "editor installed": 325.0,
+        "first window opened": 467.2
+      },
+      "observer_elapsed_ms": 475.10116547346115
+    },
+    {
+      "round": 5,
+      "index": 3,
+      "format": "empty",
+      "bytes": 0,
+      "phase_ms": {
+        "app.run entered": 106.5,
+        "preferences loaded": 114.9,
+        "i18n/theme/settings ready": 115.4,
+        "editor installed": 300.5,
+        "first window opened": 386.3
+      },
+      "observer_elapsed_ms": 396.28829061985016
+    },
+    {
+      "round": 5,
+      "index": 4,
+      "format": "md",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 98.5,
+        "preferences loaded": 106.9,
+        "i18n/theme/settings ready": 107.4,
+        "editor installed": 319.0,
+        "first window opened": 547.0
+      },
+      "observer_elapsed_ms": 554.733918979764
+    },
+    {
+      "round": 5,
+      "index": 5,
+      "format": "txt",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 102.6,
+        "preferences loaded": 110.9,
+        "i18n/theme/settings ready": 111.4,
+        "editor installed": 459.1,
+        "first window opened": 773.7
+      },
+      "observer_elapsed_ms": 781.999833881855
+    },
+    {
+      "round": 5,
+      "index": 6,
+      "format": "md",
+      "bytes": 10240,
+      "phase_ms": {
+        "app.run entered": 129.4,
+        "preferences loaded": 139.6,
+        "i18n/theme/settings ready": 140.1,
+        "editor installed": 341.0,
+        "first window opened": 465.7
+      },
+      "observer_elapsed_ms": 475.4000846296549
+    },
+    {
+      "round": 5,
+      "index": 7,
+      "format": "md",
+      "bytes": 102400,
+      "phase_ms": {
+        "app.run entered": 102.2,
+        "preferences loaded": 107.9,
+        "i18n/theme/settings ready": 108.4,
+        "editor installed": 293.9,
+        "first window opened": 407.2
+      },
+      "observer_elapsed_ms": 416.4005443453789
+    },
+    {
+      "round": 5,
+      "index": 8,
+      "format": "txt",
+      "bytes": 10485760,
+      "phase_ms": {
+        "app.run entered": 92.6,
+        "preferences loaded": 101.1,
+        "i18n/theme/settings ready": 101.7,
+        "editor installed": 287.5,
+        "first window opened": 583.5
+      },
+      "observer_elapsed_ms": 591.9476635754108
+    }
+  ],
+  "failures": [],
+  "summary": [
+    {
+      "format": "empty",
+      "bytes": 0,
+      "n": 5,
+      "startup_mean_ms": 377.9,
+      "startup_p50_ms": 365.4,
+      "startup_min_ms": 343.9,
+      "startup_max_ms": 434.3,
+      "installed_to_window_p50_ms": 85.8,
+      "observer_p50_ms": 373.0
+    },
+    {
+      "format": "md",
+      "bytes": 10240,
+      "n": 5,
+      "startup_mean_ms": 397.3,
+      "startup_p50_ms": 369.1,
+      "startup_min_ms": 361.0,
+      "startup_max_ms": 465.7,
+      "installed_to_window_p50_ms": 93.7,
+      "observer_p50_ms": 376.3
+    },
+    {
+      "format": "md",
+      "bytes": 102400,
+      "n": 5,
+      "startup_mean_ms": 391.1,
+      "startup_p50_ms": 378.0,
+      "startup_min_ms": 367.0,
+      "startup_max_ms": 427.7,
+      "installed_to_window_p50_ms": 102.8,
+      "observer_p50_ms": 385.2
+    },
+    {
+      "format": "md",
+      "bytes": 1048576,
+      "n": 5,
+      "startup_mean_ms": 396.3,
+      "startup_p50_ms": 378.2,
+      "startup_min_ms": 372.7,
+      "startup_max_ms": 467.2,
+      "installed_to_window_p50_ms": 107.8,
+      "observer_p50_ms": 385.4
+    },
+    {
+      "format": "md",
+      "bytes": 10485760,
+      "n": 5,
+      "startup_mean_ms": 485.5,
+      "startup_p50_ms": 494.6,
+      "startup_min_ms": 442.3,
+      "startup_max_ms": 547.0,
+      "installed_to_window_p50_ms": 181.6,
+      "observer_p50_ms": 502.7
+    },
+    {
+      "format": "txt",
+      "bytes": 10240,
+      "n": 5,
+      "startup_mean_ms": 550.5,
+      "startup_p50_ms": 497.1,
+      "startup_min_ms": 490.8,
+      "startup_max_ms": 773.7,
+      "installed_to_window_p50_ms": 220.4,
+      "observer_p50_ms": 504.9
+    },
+    {
+      "format": "txt",
+      "bytes": 102400,
+      "n": 5,
+      "startup_mean_ms": 613.4,
+      "startup_p50_ms": 498.0,
+      "startup_min_ms": 488.0,
+      "startup_max_ms": 969.9,
+      "installed_to_window_p50_ms": 218.5,
+      "observer_p50_ms": 505.6
+    },
+    {
+      "format": "txt",
+      "bytes": 1048576,
+      "n": 5,
+      "startup_mean_ms": 510.6,
+      "startup_p50_ms": 508.3,
+      "startup_min_ms": 483.2,
+      "startup_max_ms": 539.1,
+      "installed_to_window_p50_ms": 227.0,
+      "observer_p50_ms": 515.5
+    },
+    {
+      "format": "txt",
+      "bytes": 10485760,
+      "n": 5,
+      "startup_mean_ms": 583.9,
+      "startup_p50_ms": 583.5,
+      "startup_min_ms": 565.6,
+      "startup_max_ms": 606.4,
+      "installed_to_window_p50_ms": 296.0,
+      "observer_p50_ms": 591.9
+    }
+  ]
+}

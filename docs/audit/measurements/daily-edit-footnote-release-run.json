@@ -1,0 +1,105 @@
+{
+  "git_revision": "c4d541a6ab890036f8b9ede221b20c9876965cad",
+  "binary_sha256": "fe22a1fca89873e388a9a75b0a6f6d962640d32e0e59d4795668087e46750ba8",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "process_timeout_seconds": 240,
+  "rss_limit_mib": 2048,
+  "runs": {
+    "footnote-controls": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 27033600,
+      "cpu_user_s": 0.008248,
+      "cpu_system_s": 0.0073349999999999995,
+      "wall_s": 0.028854666277766228
+    },
+    "footnote-input": {
+      "status": "ok",
+      "exit_code": 0,
+      "peak_rss_bytes": 185581568,
+      "cpu_user_s": 1.030216,
+      "cpu_system_s": 0.050815,
+      "wall_s": 1.1893089562654495
+    }
+  },
+  "fixture": {
+    "paragraphs": 8192,
+    "bytes": 581763,
+    "roots": 8705,
+    "referencing_paragraphs": 3,
+    "footnote_definitions": 1
+  },
+  "experiment": {
+    "rendered_markdown": true,
+    "search_open": false,
+    "autosave": false,
+    "text_system": "AppleTextSystem",
+    "positions": {
+      "1": "middle",
+      "2": "tail"
+    },
+    "retained_samples_per_position_and_mode": 13,
+    "discarded_warmups_per_position_and_mode": 1,
+    "p95_estimator": "nearest_rank",
+    "patch_sha256": {
+      "daily-edit-index-experiment.patch": "a1b0e789f1ba330e29bb757e1a194f34846350750837e8a15afb2d7e99bc35cb",
+      "daily-edit-footnote-experiment.patch": "2604d1cb0ba38296228c2dc1457f9035d15038b67adb7e41569508fade54c943"
+    }
+  },
+  "controls_verified": [
+    "unicode_prefix_keeps_ordinal_and_caret",
+    "change_reference_id_rebuilds_and_rebinds",
+    "punctuation_falls_back",
+    "rename_definition_rebuilds_and_unbinds"
+  ],
+  "summary_ns": {
+    "1-baseline": {
+      "input": {
+        "n": 13,
+        "p50": 7864542,
+        "p95": 8884708
+      },
+      "input_draw": {
+        "n": 13,
+        "p50": 8737417,
+        "p95": 9743166
+      }
+    },
+    "1-local": {
+      "input": {
+        "n": 13,
+        "p50": 1687917,
+        "p95": 2257000
+      },
+      "input_draw": {
+        "n": 13,
+        "p50": 2469000,
+        "p95": 3099625
+      }
+    },
+    "2-baseline": {
+      "input": {
+        "n": 13,
+        "p50": 8024750,
+        "p95": 8793375
+      },
+      "input_draw": {
+        "n": 13,
+        "p50": 8932833,
+        "p95": 9750208
+      }
+    },
+    "2-local": {
+      "input": {
+        "n": 13,
+        "p50": 1720042,
+        "p95": 2283125
+      },
+      "input_draw": {
+        "n": 13,
+        "p50": 2579791,
+        "p95": 3373958
+      }
+    }
+  }
+}

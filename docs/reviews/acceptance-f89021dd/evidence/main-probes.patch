@@ -1,0 +1,100 @@
+--- a/src/editor/tests/ime_lifecycle.rs
++++ b/src/editor/tests/ime_lifecycle.rs
+@@ -333,3 +333,76 @@
+     drop(subscription);
+ }
+ 
++
++#[gpui::test]
++async fn independent_accept_table_cancel_restores_cell_and_ends_preedit(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let source = "| 甲😀乙 | B |\n| --- | --- |\n| c | d |";
++    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
++    let cell = editor.read_with(cx, |editor, cx| editor.document.first_root().unwrap().read(cx).table_runtime.as_ref().unwrap().header[0].clone());
++    cell.update_in(cx, |block, window, cx| {
++        block.focus_handle.focus(window, cx);
++        block.replace_and_mark_text_in_range(Some(1..3), "pin", Some(3..3), window, cx);
++    });
++    redraw(cx);
++    assert!(editor.read_with(cx, |editor,_| editor.buffer.text().contains("甲pin乙")));
++    cell.update_in(cx, |block, window, cx| block.replace_text_in_range(None, "", window, cx));
++    redraw(cx);
++    let marked = cell.read_with(cx, |block, _| block.has_marked_text());
++    let bytes = editor.read_with(cx, |editor,_| editor.buffer.text());
++    assert_eq!((marked, bytes), (false, source.into()));
++}
++#[gpui::test]
++async fn independent_accept_pipe_table_heading_boundary(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    for following in ["## 正文", "###### 正文", "<div>正文</div>"] {
++        let source = format!("| a | b |\n| - | - |\n| c | d |\n{following}");
++        let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
++        editor.read_with(cx, |editor, cx| {
++            let first = editor.document.first_root().unwrap().read(cx);
++            let count = first.record.table.as_ref().unwrap().rows.len();
++            assert_eq!((editor.document.root_count(), count), (2, 1), "{following}");
++        });
++    }
++}
++
++#[gpui::test]
++async fn independent_accept_first_newline_drains_new_workspace_tab(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let path = temp_markdown_path("independent-open-enter");
++    let source = (0..700).map(|n|format!("第{n}段。\n\n")).collect::<String>();
++    fs::write(&path, &source).unwrap();
++    cx.on_quit({ let path=path.clone(); move || { let _ = fs::remove_file(path); } });
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "开头".into(), None));
++    editor.update_in(view, |editor, window, cx| {
++        editor.open_workspace_file(path.clone(), window, cx);
++        let first = editor.document.first_root().unwrap().clone();
++        editor.on_block_event(first, &BlockEvent::RequestNewline {
++            trailing: InlineTextTree::plain("新段"), source_already_mutated: false
++        }, cx);
++        assert!(editor.buffer.text().contains("新段"));
++        let before = editor.buffer.text();
++        editor.flush_pending_materialization(cx);
++        assert_eq!(editor.buffer.text(), before);
++        assert!(editor.document.root_blocks().iter().any(|root| root.read(cx).display_text()=="第699段。"));
++    });
++}
++
++#[gpui::test]
++async fn independent_accept_workspace_tail_inherits_vim_normal(cx: &mut TestAppContext) {
++    init_editor_test_app(cx);
++    let path = temp_markdown_path("independent-open-vim");
++    let source = (0..700).map(|n|format!("段{n}。\n\n")).collect::<String>();
++    fs::write(&path, &source).unwrap();
++    cx.on_quit({ let path=path.clone(); move || { let _=fs::remove_file(path); } });
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "开头".into(), None));
++    editor.update_in(view, |editor, window, cx| {
++        editor.vim_set_enabled(true,cx);
++        editor.open_workspace_file(path.clone(), window, cx);
++        assert!(!editor.document.first_root().unwrap().read(cx).vim_accepts_text_input);
++        editor.flush_pending_materialization(cx);
++        let tail=editor.document.root_blocks().iter().find(|root| root.read(cx).display_text()=="段699。").unwrap().read(cx);
++        assert_eq!((tail.vim_block_caret,tail.vim_accepts_text_input),(true,false));
++    });
++}
++
+--- a/src/editor/workspace/tests/document_find.rs
++++ b/src/editor/workspace/tests/document_find.rs
+@@ -761,3 +761,18 @@
+         assert_eq!(editor.buffer.text(), "needle needle needle");
+     });
+ }
++
++#[gpui::test]
++async fn independent_accept_replacement_preserves_vim_normal(cx: &mut TestAppContext) {
++    super::tabs_sessions::init_review_workspace_app(cx);
++    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "甲 abc 乙".into(), None));
++    editor.update_in(view, |editor, window, cx| {
++        editor.vim_set_enabled(true,cx);
++        editor.open_document_find(cx);
++        editor.workspace.search_query="abc".into();
++        editor.workspace.replace_query="def".into();
++        assert_eq!(editor.replace_all_document_matches(window,cx),1);
++        let first=editor.document.first_root().unwrap().read(cx);
++        assert_eq!((first.vim_block_caret,first.vim_accepts_text_input),(true,false));
++    });
++}

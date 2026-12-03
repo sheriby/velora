@@ -1,0 +1,25 @@
+基线 c4d541a6，macOS ARM64，Debug 隔离测试二进制。筛选 audit_projection_ --nocapture --test-threads=1，退出码 101。
+
+running 2 tests
+test editor::tests::ai_assistant::audit_projection_redo_of_two_accepted_hunks_refreshes_both_roots ... 
+thread 'editor::tests::ai_assistant::audit_projection_redo_of_two_accepted_hunks_refreshes_both_roots' (测试线程) panicked at src/editor/tests/ai_assistant.rs:199:9:
+assertion `left == right` failed: 两个修改分处文档首尾，重做后两处投影都应刷新
+  left: ["start old tail", "neutral paragraph", "end new text"]
+ right: ["start new tail", "neutral paragraph", "end new text"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test editor::tests::scroll_window::audit_projection_find_during_rendered_import_reaches_the_tail ... 
+thread 'editor::tests::scroll_window::audit_projection_find_during_rendered_import_reaches_the_tail' (测试线程) panicked at src/editor/tests/scroll_window.rs:28:9:
+assertion `left == right` failed: 第一次查找应定位并选中刚被强制物化的末段
+  left: (Some("paragraph 1999"), 30888..30888)
+ right: (Some("末尾匹配 needle 76dc"), 32490..32514)
+FAILED
+
+failures:
+
+failures:
+    editor::tests::ai_assistant::audit_projection_redo_of_two_accepted_hunks_refreshes_both_roots
+    editor::tests::scroll_window::audit_projection_find_during_rendered_import_reaches_the_tail
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 3376 filtered out; finished in 0.12s
+

@@ -1,0 +1,48 @@
+基线 c4d541a6，macOS ARM64，Debug 隔离测试二进制。筛选 audit_persist_ --nocapture --test-threads=1，退出码 101。
+
+running 5 tests
+test editor::tests::persist_audit::audit_persist_cached_tab_close_keeps_edits_made_after_confirmation ... 旧快照完成后磁盘："确认时的草稿"，标签仍开：false，活动缓冲区："磁盘初稿"
+
+thread 'editor::tests::persist_audit::audit_persist_cached_tab_close_keeps_edits_made_after_confirmation' (测试线程) panicked at src/editor/tests/persist_audit.rs:252:5:
+assertion failed: disk == "确认后的新输入" ||
+    (still_open && latest_draft == "确认后的新输入")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test editor::tests::persist_audit::audit_persist_clean_tab_reloads_events_for_a_symlink_target ... 目标路径事件正文："原始文件\n"，标签路径事件正文："外部修改\n"
+
+thread 'editor::tests::persist_audit::audit_persist_clean_tab_reloads_events_for_a_symlink_target' (测试线程) panicked at src/editor/tests/persist_audit.rs:181:5:
+assertion `left == right` failed
+  left: "原始文件\n"
+ right: "外部修改\n"
+FAILED
+test editor::tests::persist_audit::audit_persist_history_corruption_does_not_block_document_save ... 历史元数据故障时写盘：Err(Custom { kind: Other, error: Error("EOF while parsing an object", line: 1, column: 1) })，正文："盘上初稿\n"
+
+thread 'editor::tests::persist_audit::audit_persist_history_corruption_does_not_block_document_save' (测试线程) panicked at src/editor/tests/persist_audit.rs:50:5:
+assertion `left == right` failed
+  left: "盘上初稿\n"
+ right: "用户要求保存的正文\n"
+FAILED
+test editor::tests::persist_audit::audit_persist_manual_save_does_not_stop_other_tabs_autosave ... 另页手动保存后后台磁盘："磁盘初稿"，恢复快照：false，仍脏：true
+
+thread 'editor::tests::persist_audit::audit_persist_manual_save_does_not_stop_other_tabs_autosave' (测试线程) panicked at src/editor/tests/persist_audit.rs:305:5:
+assertion `left == right` failed
+  left: "磁盘初稿"
+ right: "尚待自动保存的后台编辑"
+FAILED
+test editor::tests::persist_audit::audit_persist_retained_history_keeps_a_stable_reference_after_pruning ... 保留版本换表示后，旧引用结果：Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+
+thread 'editor::tests::persist_audit::audit_persist_retained_history_keeps_a_stable_reference_after_pruning' (测试线程) panicked at src/editor/tests/persist_audit.rs:130:5:
+旧引用仍需读取被保留的版本：Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+FAILED
+
+failures:
+
+failures:
+    editor::tests::persist_audit::audit_persist_cached_tab_close_keeps_edits_made_after_confirmation
+    editor::tests::persist_audit::audit_persist_clean_tab_reloads_events_for_a_symlink_target
+    editor::tests::persist_audit::audit_persist_history_corruption_does_not_block_document_save
+    editor::tests::persist_audit::audit_persist_manual_save_does_not_stop_other_tabs_autosave
+    editor::tests::persist_audit::audit_persist_retained_history_keeps_a_stable_reference_after_pruning
+
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 3373 filtered out; finished in 0.70s
+
