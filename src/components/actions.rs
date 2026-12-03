@@ -1316,6 +1316,13 @@ pub(crate) fn resolved_keybindings(config: &BTreeMap<String, Vec<String>>) -> Ve
             keys.iter()
                 .map(|key| key_binding_for(definition.command, key, definition.context)),
         );
+        if definition.context == BLOCK_CONTEXT {
+            // 子控件持有焦点时，正文可自定义的删除、移动与格式动作均不能落到父块。
+            bindings.extend(
+                keys.iter()
+                    .map(|key| KeyBinding::new(key, gpui::NoAction {}, Some("BlockControl"))),
+            );
+        }
     }
     bindings.push(KeyBinding::new(
         "f2",

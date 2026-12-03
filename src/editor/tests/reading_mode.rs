@@ -460,3 +460,45 @@ fn audit_ui02_heading_and_task_expose_named_controls(cx: &mut TestAppContext) {
         });
     }
 }
+
+#[gpui::test]
+fn audit_ui02_control_does_not_edit_parent_selection(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    init_editor_test_app(cx);
+    let text = "# 章节\n\n正文";
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, text.into(), None));
+    let heading = editor.read_with(view, |editor, _| {
+        editor.document.first_root().unwrap().clone()
+    });
+    heading.update_in(view, |heading, window, cx| {
+        heading.focus_handle.focus(window, cx);
+        heading.move_to(0, cx);
+        heading.select_to("章".len(), cx);
+    });
+    for _ in 0..64 {
+        redraw(view);
+        if view.update(|window, _| window.find("heading-fold-chevron").focused()) == Some(true) {
+            break;
+        }
+        view.update(|window, cx| window.focus_next(cx));
+    }
+    assert_eq!(
+        view.update(|window, _| window.find("heading-fold-chevron").focused()),
+        Some(true)
+    );
+    view.simulate_keystrokes("backspace");
+    redraw(view);
+    editor.read_with(view, |editor, _| assert_eq!(editor.buffer.text(), text));
+    let escape = gpui::Keystroke::parse("escape").unwrap();
+    view.simulate_event(gpui::KeyDownEvent {
+        keystroke: escape.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    view.simulate_event(gpui::KeyUpEvent { keystroke: escape });
+    redraw(view);
+    heading.update_in(view, |heading, window, _| {
+        assert!(heading.focus_handle.is_focused(window));
+        assert_eq!(heading.selected_range, 0.."章".len());
+    });
+}

@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 47 项、 In Progress 3 项、 Blocked 6 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 46 项、 In Progress 4 项、 Blocked 6 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -40,7 +40,7 @@
 | --- | --- | --- | --- |
 | [FS-11](18-remediation-report.md) | Fixed | 外部在首次校验前或暂存后只变 BOM、换行仍可能被覆盖。 | 打开时以原始字节建立 SHA-256，后台标签、共享缓冲区、保存完成和重启快照沿用。旧数字版本独立恢复。三条窗口回归与[四组原生进程验证](measurements/fs11-native-recovery.json)均通过。 |
 | [FS-03](10-data-safety-audit.md) | Fixed | 跨文件替换等最终校验到 rename 间隔较长，源码确认 | 接入已有 staging 和 checked commit，用同步钩子造无损冲突，覆盖剪切工作区及同路径另存 |
-| [PERF-11](02-gpui-audit.md) | Fixed | 光标在文末时正文每帧扫描至文末，读块数随文档增长，正文视口大小固定 | 用窗口焦点及树结构版本复用焦点定位；验证得到和失去焦点、删除、切页、离屏输入、表格及滚动帧 P95 |
+| [PERF-11](02-gpui-audit.md) | In Progress | 光标在文末时正文每帧扫描至文末，读块数随文档增长，正文视口大小固定 | 用窗口焦点及树结构版本复用焦点定位；验证得到和失去焦点、删除、切页、离屏输入、表格及滚动帧 P95 |
 | [PERF-13](01-performance-audit.md) | Fixed | 在已有脚注的段首输入普通字也重建整份注册表。同文档局部对照，中部每键到绘制 8.74 → 2.47 ms | 对有可信区间且引用 ID／顺序未变的段落更新本块；验证普通字及定义、重复脚注、全局顺序、撤销 |
 | [PERF-04](01-performance-audit.md) | In Progress | 主线程仍验整盘文件、提交并登记历史，源码确认 | 保留最终校验和原子化语义，先把版本化历史放后台队列，量慢盘前台占用 |
 | [PERF-05](01-performance-audit.md) | In Progress | 巨型单块突破外层开窗预算，包含 [GPUI 长文本绘制](02-gpui-audit.md) | 分别做表格行虚拟化与长文本按可见行提前裁剪，保持编辑、选择和滚动锚 |
@@ -55,7 +55,7 @@
 | [MD-02](04-markdown-correctness.md) | Fixed | 从 2 起步的有序项误打断段落，隔离复现 | 区分列表起始和段落中断，覆盖顶层、容器与独立 2 起步列表 |
 | [MD-03](04-markdown-correctness.md) | Fixed | GFM 短表格正文行落到段落，隔离复现 | 统一正文行收集判据，保持格映射、分隔与 HTML 结构 |
 | [IME-02](09-ime-and-unicode-audit.md) | Blocked | Windows 组合收尾和候选光标依赖消息组合，待实机 | 采集实际 IMM 消息，覆盖焦点转移、候选移动与缩放 |
-| [UI-02](08-ui-ux-audit.md) | Fixed | 折叠和任务框缺键盘及可操作语义，源码确认 | 复用现有动作与稳定焦点，检查 Space、Enter、读屏状态和撤销 |
+| [UI-02](08-ui-ux-audit.md) | Fixed | 折叠和任务框缺键盘及可操作语义，源码确认 | Kit 公布折叠和勾选状态。子控件隔离所有正文自定义键位，退格保留原选区，Escape 返回原块。[回归](20-regression-report.md) |
 | [UI-03](08-ui-ux-audit.md) | Fixed | 部分浅色文字对比偏低，基于主题计算 | 微调语义 token，验证明暗和各种状态对比与辨识 |
 | [ARCH-02](07-architecture-audit.md) | Fixed | 会话写锁未约束修订顺序，源码确认 | 单写者或单调修订，模拟保存逆序，重启恢复最近状态 |
 | [PLATFORM-01](11-cross-platform-audit.md) | Blocked | Windows 监听溢出后缺重扫语义，源码确认 | 处理系统丢事件完成状态，验证回退重扫与脏文档一致 |
