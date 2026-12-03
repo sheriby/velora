@@ -49,7 +49,7 @@
 | MER-02 | Fixed | 本次 SVG 缓存修复 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 | `audit_mer02_continuous_writes_bound_both_svg_directories` |
 | MER-03 | Fixed | 本次图表预览修复 | 旧预览把受 4,096 px 限制的正文缩略图尺寸用于 100%。现按 SVG 固有大小布局画布，用原始 viewBox 偏移和缩放生成当前视口的矢量切片。128 px 对齐让小幅平移复用同一片。 | `audit_mer03_original_size_of_a_wide_diagram_keeps_native_coordinates`、`audit_mer03_rasterizes_the_selected_vector_region_at_zoom` |
 | IME-02 | Blocked | — | Windows 组合结束、候选位置及焦点迁移依赖 IMM 消息顺序，本机为 macOS ARM64。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
-| UI-02 | In Progress | — | 折叠按钮、任务框有鼠标入口，缺键盘焦点和展开或勾选状态的可访问操作。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| UI-02 | Fixed | 本次正文子控件修复 | 标题与任务框使用可聚焦的具名 Kit 控件，暴露展开与勾选状态，在子控件内隔离正文的换行和缩进绑定。鼠标和键盘操作进同一事务。 | 真实 KeyDown/KeyUp 回归，阅读模式 14、折叠 5、复选框 2、撤销差量 18 项通过；系统朗读同 UI-01 尚待平台验收。 |
 | UI-03 | Fixed | 6483f684、6d1be6ee | 三个浅色预设提深次要文字，源码行号和标签复用可读 token；主题编辑器导出同步更新。 | `audit_light_tab_and_line_number_contrast`、`theme_editor_tokens_file_is_up_to_date` |
 | ARCH-02 | Fixed | 71ef2c50 | 锁只保证互斥，迟到的旧写入仍能覆盖新现场。采集时分配单调序号，拒收乱序旧任务。 | `audit_session_late_old_write_preserves_newest_snapshot` |
 | PLATFORM-01 | Blocked | — | Windows 监听器溢出会丢事件，macOS 的 FSEvents 无法触发相同的系统完成状态。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |

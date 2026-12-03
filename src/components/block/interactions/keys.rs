@@ -847,20 +847,6 @@ impl Block {
         }
     }
 
-    pub(crate) fn on_task_checkbox_mouse_up(
-        &mut self,
-        _: &MouseUpEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.kind().is_task_list_item() || self.is_source_raw_mode() {
-            return;
-        }
-
-        cx.stop_propagation();
-        cx.emit(BlockEvent::ToggleTaskChecked);
-    }
-
     pub(crate) fn on_bold_selection(
         &mut self,
         _: &BoldSelection,

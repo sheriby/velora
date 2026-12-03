@@ -554,6 +554,7 @@ impl Render for Block {
                 ])
                 .into_any_element(),
             BlockKind::TaskListItem { checked } => {
+                let owner = cx.entity().downgrade();
                 focused_base
                     .text_size(px(t.text_size))
                     .text_color(c.text_default)
@@ -566,7 +567,13 @@ impl Render for Block {
                     .children([
                         self.list_marker_column(&theme)
                             .child(
-                                div()
+                                gpui_kit::base::Checkbox::new("task-checkbox")
+                                    .key_context("BlockControl")
+                                    .on_key_down(cx.listener(Self::on_control_key_down))
+                                    .accessibility_label(self.shared_display_text())
+                                    .checked(checked)
+                                    .disabled(self.is_read_only())
+                                    .focus_visible(|style| style.border_color(c.text_default))
                                     .size(px(d.task_checkbox_size))
                                     .flex()
                                     .items_center()
@@ -586,10 +593,14 @@ impl Render for Block {
                                         MouseButton::Left,
                                         cx.listener(Self::on_task_checkbox_mouse_down),
                                     )
-                                    .on_mouse_up(
-                                        MouseButton::Left,
-                                        cx.listener(Self::on_task_checkbox_mouse_up),
-                                    )
+                                    .on_change(move |_, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if let Err(error) = owner.update(cx, |block, cx| {
+                                            if !block.is_read_only() && block.kind().is_task_list_item() && !block.is_source_raw_mode() {
+                                                cx.emit(BlockEvent::ToggleTaskChecked);
+                                            }
+                                        }) { eprintln!("任务项已关闭：{error}"); }
+                                    })
                                     .child(if checked {
                                         SharedString::new(TASK_CHECKMARK)
                                     } else {

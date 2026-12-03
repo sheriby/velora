@@ -1,6 +1,22 @@
 use super::*;
 
 impl Block {
+    pub(super) fn on_control_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        match stroke.key.as_str() {
+            "tab" if !stroke.modifiers.modified() || stroke.modifiers == Modifiers::shift() => {
+                if stroke.modifiers.shift { window.focus_prev(cx); } else { window.focus_next(cx); }
+            }
+            "escape" if !stroke.modifiers.modified() => {
+                self.focus_handle.focus(window, cx);
+                cx.emit(BlockEvent::RequestFocus);
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
     /// 标题折叠 chevron（roadmap C7）：绝对定位在标题行左侧留白里，不改变
     /// 正文起始位置；只有含章节内容的标题（或已折叠的标题）才渲染它。
     /// 点击只发出事件，折叠状态由编辑器统一翻转，避免顺带移动光标。
@@ -18,8 +34,12 @@ impl Block {
         }
         let c = &theme.colors;
         let folded = self.folded;
-        let chevron = div()
-            .id("heading-fold-chevron")
+        let chevron = gpui_kit::base::Button::new("heading-fold-chevron")
+            .key_context("BlockControl")
+            .on_key_down(cx.listener(Self::on_control_key_down))
+            .accessibility_label(self.shared_display_text())
+            .aria_expanded(!folded)
+            .focus_visible(|style| style.border_1().border_color(c.text_default))
             .debug_selector(|| "heading-fold-chevron".to_string())
             .absolute()
             .left(px(-HEADING_FOLD_CHEVRON_GUTTER))
@@ -34,11 +54,12 @@ impl Block {
             .hover(|style| style.bg(c.dialog_secondary_button_hover))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|_block, _event, _window, cx| {
-                    cx.stop_propagation();
-                    cx.emit(BlockEvent::RequestToggleFold);
-                }),
+                |_, _, cx| cx.stop_propagation(),
             )
+            .on_click(cx.listener(|_, _, _, cx| {
+                cx.stop_propagation();
+                cx.emit(BlockEvent::RequestToggleFold);
+            }))
             .child(
                 svg()
                     .path(if folded {

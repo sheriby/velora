@@ -428,3 +428,35 @@ fn reading_mode_applies_to_tabs_splits_and_only_the_current_window(cx: &mut Test
         group.read_with(cx, |editor, _| assert!(!editor.is_read_only()));
     }
 }
+
+#[gpui::test]
+fn audit_ui02_heading_and_task_expose_named_controls(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "# 章节\n\n- [ ] 校对\n\n正文".into(), None));
+    redraw(view);
+    view.update(|window, _| {
+        for (id, role, name) in [("heading-fold-chevron", gpui::Role::Button, "章节"), ("task-checkbox", gpui::Role::CheckBox, "校对")] {
+            let control = window.try_find(id).unwrap_or_else(|| panic!("应有控件 {id}"));
+            assert_eq!(control.role(), Some(role), "{id} 缺少语义角色");
+            assert!(control.label().is_some_and(|label| label.contains(name)));
+        }
+    });
+    for (id, key) in [("task-checkbox", "space"), ("heading-fold-chevron", "enter")] {
+        let mut reached = false;
+        for _ in 0..64 {
+            view.update(|window, cx| window.focus_next(cx));
+            redraw(view);
+            if view.update(|window, _| window.find(id).focused()) == Some(true) { reached = true; break; }
+        }
+        assert!(reached, "Tab 顺序应能到达 {id}");
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        view.simulate_event(gpui::KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false });
+        view.simulate_event(gpui::KeyUpEvent { keystroke });
+        redraw(view);
+        editor.read_with(view, |editor, cx| {
+            assert!(editor.buffer.text().contains("- [x] 校对"));
+            if id == "heading-fold-chevron" { assert!(editor.document.first_root().unwrap().read(cx).folded); }
+        });
+    }
+}

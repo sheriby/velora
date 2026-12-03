@@ -145,3 +145,7 @@ cargo test --bin velora -- --ignored \
 ## UI-01 正文文本语义
 
 运行 `audit_plain_body_registers_an_accessibility_element` 与 `accessibility_runs_round_trip_multiline_grapheme_selections`。原元素无 ID 与角色；修复后有稳定 MultilineTextInput，中文、组合字符、ZWJ、跨硬行正反向端点和超长字簇长度通过。macOS 的 `swift -e 'import ApplicationServices; print(AXIsProcessTrusted())'` 返回 false，读屏端动作派发未验收。
+
+## UI-02 标题折叠与任务控件
+
+`audit_ui02_heading_and_task_expose_named_controls` 原先找不到具名角色；换用控件后首轮键盘测试暴露 Enter 仍落入正文换行动作。分离子控件键位上下文后，遍历焦点、发送完整的按下和松开事件，Space 将缓冲改为已勾选，Enter 将标题标为折叠。另跑 `heading_fold`、`checkbox`、`reading_mode`、`undo_history_deltas`。

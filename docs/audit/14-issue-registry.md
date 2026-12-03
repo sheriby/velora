@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 46 项、 In Progress 2 项、 Deferred 2 项、 Blocked 6 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 47 项、 In Progress 1 项、 Deferred 2 项、 Blocked 6 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -55,7 +55,7 @@
 | [MD-02](04-markdown-correctness.md) | Fixed | 从 2 起步的有序项误打断段落，隔离复现 | 区分列表起始和段落中断，覆盖顶层、容器与独立 2 起步列表 |
 | [MD-03](04-markdown-correctness.md) | Fixed | GFM 短表格正文行落到段落，隔离复现 | 统一正文行收集判据，保持格映射、分隔与 HTML 结构 |
 | [IME-02](09-ime-and-unicode-audit.md) | Blocked | Windows 组合收尾和候选光标依赖消息组合，待实机 | 采集实际 IMM 消息，覆盖焦点转移、候选移动与缩放 |
-| [UI-02](08-ui-ux-audit.md) | In Progress | 折叠和任务框缺键盘及可操作语义，源码确认 | 复用现有动作与稳定焦点，检查 Space、Enter、读屏状态和撤销 |
+| [UI-02](08-ui-ux-audit.md) | Fixed | 折叠和任务框缺键盘及可操作语义，源码确认 | 复用现有动作与稳定焦点，检查 Space、Enter、读屏状态和撤销 |
 | [UI-03](08-ui-ux-audit.md) | Fixed | 部分浅色文字对比偏低，基于主题计算 | 微调语义 token，验证明暗和各种状态对比与辨识 |
 | [ARCH-02](07-architecture-audit.md) | Fixed | 会话写锁未约束修订顺序，源码确认 | 单写者或单调修订，模拟保存逆序，重启恢复最近状态 |
 | [PLATFORM-01](11-cross-platform-audit.md) | Blocked | Windows 监听溢出后缺重扫语义，源码确认 | 处理系统丢事件完成状态，验证回退重扫与脏文档一致 |

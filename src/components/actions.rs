@@ -1322,6 +1322,10 @@ pub(crate) fn resolved_keybindings(config: &BTreeMap<String, Vec<String>>) -> Ve
         crate::editor::workspace::RenameWorkspaceEntry,
         Some("WorkspaceTree"),
     ));
+    // 正文子控件自己处理激活和焦点移动，父级的换行与缩进动作不能先消费按键。
+    for key in ["enter", "space", "tab", "shift-tab", "escape"] {
+        bindings.push(KeyBinding::new(key, gpui::NoAction {}, Some("BlockControl")));
+    }
     bindings.push(KeyBinding::new("cmd-p", QuickOpen, None));
     bindings.push(KeyBinding::new("ctrl-p", QuickOpen, None));
     bindings.push(KeyBinding::new("cmd-shift-p", OpenCommandPalette, None));
