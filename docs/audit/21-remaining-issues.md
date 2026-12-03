@@ -12,4 +12,4 @@
 | IME-02 | P2 · Blocked | Windows 组合结束、候选位置及焦点迁移依赖 IMM 消息顺序，本机为 macOS ARM64。 | 本机登记的 Windows 11 虚拟机状态为 invalid。需可运行的 Windows MSVC、实际中文输入法、不同缩放显示器；采集开始、更新、结果及结束的消息，记录选区、候选框和保存结果。 |
 | PLATFORM-01 | P2 · Blocked | Windows 监听器溢出会丢事件，macOS 的 FSEvents 无法触发相同的系统完成状态。 | 需 Windows MSVC 原生监听器和可批量造事件的目录；确认溢出后重扫、文件列表与磁盘一致，脏页保留草稿。 |
 | DEP-02 | P2 · Blocked | ARM64 上修正 Apple Blocks 的外部静态符号绑定，测试包使用一级优化，将展开表从 21,459,396 压至 14,612,996 字节。受控失败能回溯到导出函数和断言。两种架构的 Blocks 测试分别通过，x86_64 应用已交叉检查。 | 缺物理 Intel Mac 完成剪贴板、窗口与 CoreText 运行验收。Rosetta 已执行 x86_64 C 互操作，不能代表 Intel 原生系统。 |
-| DEP-03 | P2 · In Progress | 归属与构建输入清单已接入 macOS、Windows 打包，发布工作流的四个 action 已固定。 | 检查 macOS 两次构建的二进制、解包文件与容器摘要。Windows x64 NSIS 安装卸载及 Intel 原生出包仍缺平台。 |
+| DEP-03 | P2 · Blocked | 两次 ARM64 安装包已实际出包，逐文件与应用目录核对，包外 SHA 可复算。五个载荷文件均逐字节一致，pkg 容器摘要不同。 | 需要原生 Windows x64 的 MSVC、FXC、NSIS 进行安装卸载，以及 Intel macOS 原生出包对比。 |

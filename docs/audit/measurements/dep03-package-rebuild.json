@@ -1,0 +1,128 @@
+{
+  "命令": "分别在独立输出目录运行 bash scripts/package-macos.sh；第二轮 touch src/main.rs 并设置 SCCACHE_RECACHE=1 重编应用。依赖构建目录和同一台机器共享。pkgutil --expand-full 后逐文件对照应用目录和包外封签。",
+  "构建": [
+    {
+      "轮次": "a",
+      "提交": "99565d85d485ffcf4372a63506506360beb565e3",
+      "平台": "aarch64-apple-darwin",
+      "工具": {
+        "Clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)\nTarget: arm64-apple-darwin25.5.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin",
+        "SDK": "26.5",
+        "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+        "pkgbuild": "7da3193c7b8444aa195ecb1a7fabcdfc50ac08a58c9571d39a22b4474694b525",
+        "productbuild": "be04a49bec18f08c8b73dc1c21dfb766249496386181c7cbcc2f4d73f0e4c570",
+        "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: aarch64-apple-darwin\nrelease: 1.99.0\nLLVM version: 23.1.1",
+        "系统": "macOS-26.5-arm64-arm-64bit",
+        "链接器": "{\n\t\"version\": \"1267\",\n\t\"architectures\": [\n\t\t\"armv6\",\n\t\t\"armv7\",\n\t\t\"armv7s\",\n\t\t\"arm64\",\n\t\t\"arm64e\",\n\t\t\"arm64_32\",\n\t\t\"i386\",\n\t\t\"x86_64\",\n\t\t\"x86_64h\",\n\t\t\"armv6m\",\n\t\t\"armv7k\",\n\t\t\"armv7m\",\n\t\t\"armv7em\",\n\t\t\"armv8m.main\",\n\t\t\"armv8.1m.main\"\n\t],\n\t\"lto\": {\n\t\t\"runtime_api_version\": 30,\n\t\t\"static_api_version\": 30,\n\t\t\"version_string\": \"LLVM version 21.0.0\"\n\t},\n\t\"tapi\": {\n\t\t\"version\": \"21.0.0\",\n\t\t\"version_string\": \"Apple TAPI version 21.0.0 (tapi-2100.0.2.6)\"\n\t}\n}"
+      },
+      "安装包字节": 22253444,
+      "封签": {
+        "包内BUILD-INPUTS.json的SHA256": "f3cb7bea4bd307b92382ed56639710f5817b1f1030ce470cd22ea88d664a4463",
+        "安装包SHA256": "054cdd2846abed088e32d1a7012baeaa6faa51cf7c12012cc8f1b5cd3159739d"
+      },
+      "解包文件": {
+        "Contents/Info.plist": "c1d20a5e8c003f738f58dc51eed75b3b2599816c7d35ce94d7800bba6a894ff1",
+        "Contents/MacOS/velora": "7c4ab5a39ae086295e61c0241ac0d78977daf9c36e22055363981efb76a8942a",
+        "Contents/Resources/BUILD-INPUTS.json": "f3cb7bea4bd307b92382ed56639710f5817b1f1030ce470cd22ea88d664a4463",
+        "Contents/Resources/THIRD-PARTY.txt": "3b4650d9f1c053793e46c715de1d9bc7554cbca65eea80cd9868f9d0cb89f262",
+        "Contents/Resources/velora.icns": "013fd726e73c451c996b8ebfb46343963a016e8b188f8df97bf626dac78365d0"
+      },
+      "输入文件数": 515,
+      "依赖数": 669,
+      "xar目录创建时间UTC": "2026-12-03T04:12:52",
+      "xar条目": {
+        "Distribution": {
+          "type": "file",
+          "data/length": "581",
+          "data/archived-checksum": "c760c345f172c8d5cb011988044c3d9a91e9cc40"
+        },
+        "velora-component.pkg": {
+          "type": "directory",
+          "inode": "0",
+          "mtime": "1970-01-01T00:00:00Z"
+        },
+        "Bom": {
+          "type": "file",
+          "inode": "30785511",
+          "mtime": "2026-12-03T04:12:50Z",
+          "data/length": "1593",
+          "data/archived-checksum": "d66b0478898da766303882d2b2e7b93dc522554d"
+        },
+        "Payload": {
+          "type": "file",
+          "inode": "30785512",
+          "mtime": "2026-12-03T04:12:52Z",
+          "data/length": "22249787",
+          "data/archived-checksum": "db5867300041d02a75e9063786d472063fd51666"
+        },
+        "PackageInfo": {
+          "type": "file",
+          "data/length": "357",
+          "data/archived-checksum": "e397a119a5aa5f0f6404aae6ea10e73e1db40331"
+        }
+      }
+    },
+    {
+      "轮次": "b",
+      "提交": "99565d85d485ffcf4372a63506506360beb565e3",
+      "平台": "aarch64-apple-darwin",
+      "工具": {
+        "Clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)\nTarget: arm64-apple-darwin25.5.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin",
+        "SDK": "26.5",
+        "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+        "pkgbuild": "7da3193c7b8444aa195ecb1a7fabcdfc50ac08a58c9571d39a22b4474694b525",
+        "productbuild": "be04a49bec18f08c8b73dc1c21dfb766249496386181c7cbcc2f4d73f0e4c570",
+        "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: aarch64-apple-darwin\nrelease: 1.99.0\nLLVM version: 23.1.1",
+        "系统": "macOS-26.5-arm64-arm-64bit",
+        "链接器": "{\n\t\"version\": \"1267\",\n\t\"architectures\": [\n\t\t\"armv6\",\n\t\t\"armv7\",\n\t\t\"armv7s\",\n\t\t\"arm64\",\n\t\t\"arm64e\",\n\t\t\"arm64_32\",\n\t\t\"i386\",\n\t\t\"x86_64\",\n\t\t\"x86_64h\",\n\t\t\"armv6m\",\n\t\t\"armv7k\",\n\t\t\"armv7m\",\n\t\t\"armv7em\",\n\t\t\"armv8m.main\",\n\t\t\"armv8.1m.main\"\n\t],\n\t\"lto\": {\n\t\t\"runtime_api_version\": 30,\n\t\t\"static_api_version\": 30,\n\t\t\"version_string\": \"LLVM version 21.0.0\"\n\t},\n\t\"tapi\": {\n\t\t\"version\": \"21.0.0\",\n\t\t\"version_string\": \"Apple TAPI version 21.0.0 (tapi-2100.0.2.6)\"\n\t}\n}"
+      },
+      "安装包字节": 22253419,
+      "封签": {
+        "包内BUILD-INPUTS.json的SHA256": "f3cb7bea4bd307b92382ed56639710f5817b1f1030ce470cd22ea88d664a4463",
+        "安装包SHA256": "a22f6cb891b45388af8c2566a18c241d269e98326861576978bd3c3aa9bc7e6c"
+      },
+      "解包文件": {
+        "Contents/Info.plist": "c1d20a5e8c003f738f58dc51eed75b3b2599816c7d35ce94d7800bba6a894ff1",
+        "Contents/MacOS/velora": "7c4ab5a39ae086295e61c0241ac0d78977daf9c36e22055363981efb76a8942a",
+        "Contents/Resources/BUILD-INPUTS.json": "f3cb7bea4bd307b92382ed56639710f5817b1f1030ce470cd22ea88d664a4463",
+        "Contents/Resources/THIRD-PARTY.txt": "3b4650d9f1c053793e46c715de1d9bc7554cbca65eea80cd9868f9d0cb89f262",
+        "Contents/Resources/velora.icns": "013fd726e73c451c996b8ebfb46343963a016e8b188f8df97bf626dac78365d0"
+      },
+      "输入文件数": 515,
+      "依赖数": 669,
+      "xar目录创建时间UTC": "2026-12-03T04:18:17",
+      "xar条目": {
+        "Distribution": {
+          "type": "file",
+          "data/length": "581",
+          "data/archived-checksum": "c760c345f172c8d5cb011988044c3d9a91e9cc40"
+        },
+        "velora-component.pkg": {
+          "type": "directory",
+          "inode": "0",
+          "mtime": "1970-01-01T00:00:00Z"
+        },
+        "Bom": {
+          "type": "file",
+          "inode": "30785667",
+          "mtime": "2026-12-03T04:18:16Z",
+          "data/length": "1596",
+          "data/archived-checksum": "dba84fe2b7a3db694ea2a1067b2f7bc45a03c3f3"
+        },
+        "Payload": {
+          "type": "file",
+          "inode": "30785668",
+          "mtime": "2026-12-03T04:18:17Z",
+          "data/length": "22249762",
+          "data/archived-checksum": "6be4fbb56effc343fffe936402f561e032f6e660"
+        },
+        "PackageInfo": {
+          "type": "file",
+          "data/length": "357",
+          "data/archived-checksum": "e397a119a5aa5f0f6404aae6ea10e73e1db40331"
+        }
+      }
+    }
+  ],
+  "容器边界": "xar 目录中的创建时间、条目的 inode 和修改时间、Bom 与压缩 Payload 摘要均不相同。各自解出的 .app 的五个普通文件内容相同。"
+}

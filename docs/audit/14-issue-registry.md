@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 46 项、 In Progress 4 项、 Blocked 6 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 46 项、In Progress 3 项、Blocked 7 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -60,7 +60,7 @@
 | [ARCH-02](07-architecture-audit.md) | Fixed | 会话写锁未约束修订顺序，源码确认 | 单写者或单调修订，模拟保存逆序，重启恢复最近状态 |
 | [PLATFORM-01](11-cross-platform-audit.md) | Blocked | Windows 监听溢出后缺重扫语义，源码确认 | 处理系统丢事件完成状态，验证回退重扫与脏文档一致 |
 | [DEP-02](12-dependency-and-build-audit.md) | Blocked | macOS FFI 未来兼容及测试链接告警，构建复现 | 绑定与测试展开表已修正。ARM64 及 Rosetta 各通过 8 项 Blocks 测试，Intel 应用交叉检查通过，待物理 Intel Mac 原生验证 |
-| [DEP-03](12-dependency-and-build-audit.md) | In Progress | 工具链和发布输入随时间漂移，源码确认 | 生成构建溯源与许可证清单，记录并固定需要重现的工具 |
+| [DEP-03](12-dependency-and-build-audit.md) | Blocked | 工具链和发布输入随时间漂移，源码确认 | ARM64 的两次应用重编及打包已解包核验。五个载荷文件均逐字节一致，两份 pkg 容器摘要不同。缺 Intel 与 Windows MSVC 原生打包。[原始封签](measurements/dep03-package-rebuild.json) |
 | [REL-02](13-testing-and-reliability.md) | Fixed | 成功导出用例能因失败提前通过，源码确认 | 固定 Chromium 路径的至少一组实际产物冒烟断言，保留缺浏览器的专门用例 |
 | [FS-05](10-data-safety-audit.md) | Fixed | 一项损坏的历史元数据阻断普通保存 | `src/editor/persistence.rs:StagedDocumentWrite::prepare_with_baseline` 依赖 `src/config/file_history.rs:capture_baseline_with` 枚举旧历史。隔离损坏元数据、保留其余可恢复字节，仍为当前磁盘正文建立可靠基线，再允许保存。验收须保留“恢复历史前备份失败就中止”的现有契约。 |
 | [FS-06](10-data-safety-audit.md) | Fixed | 剪枝使尚保留的历史版本引用失效 | `src/config/file_history.rs:load_and_prune` 与 `src/editor/file_history.rs:select_file_history_version` 应通过稳定的版本序号衔接，在历史锁内解析当前表示。分别验收版本已删除与版本已转换。 |

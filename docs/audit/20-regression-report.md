@@ -183,3 +183,7 @@ PERF-02 的新对照先在两个断言失败。200 个可见块中有 100 个标
 同一组 PERF-02 断言修复后，追加 293 行只规划 293 行，回车后的块读取从 301 到 100，恰为标题数。折叠边界、提示容器、段落变图片再变回正文、表格权重、前缀和追加与截短均通过。运行 `audit_perf02_` 5 项、`loading_chunks` 17 项、`scroll_window` 59 项、`table_runtime` 42 项、`stride_prefix` 3 项。
 
 PERF-04 更换 SHA 后端前后，独立生成的 80,003 字节 UTF-8 BOM／CRLF 样本通过同一个持久化摘要断言，流式读取跨过 64 KiB 缓冲边界。`audit_fs11` 7 项、`file_history` 65 项、`update_flow` 6 项、`verified_download` 1 项、`ai::session` 7 项通过。锁文件 963 个包的身份及校验和与前一提交相同。已检查 Intel 应用交叉构建，并在 Rosetta 运行同一 x86_64 两版本探针，三档 36 对摘要均相等。
+
+## ARM64 安装包
+
+`99565d85` 分别使用独立的 `VELORA_PACKAGE_OUTPUT_DIR` 运行两次 `bash scripts/package-macos.sh`，共用依赖构建目录。第二次先 `touch src/main.rs` 并设置 `SCCACHE_RECACHE=1`，实际重编 Velora 应用。`pkgutil --expand-full` 解包后逐一核对载荷、应用目录、内部构建输入和包外封签。五个载荷文件均逐字节一致，pkg 容器摘要不同。清单收录 669 个活跃构建依赖、515 个输入文件。xar 容器的目录创建时间、文件 inode 和修改时间，以及 Bom 和压缩 Payload 的摘要在两次构建间发生变化。[各文件摘要与工具链](measurements/dep03-package-rebuild.json)
