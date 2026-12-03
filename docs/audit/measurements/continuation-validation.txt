@@ -1,0 +1,54 @@
+99565d85 · Apple M4 · macOS 26.5 arm64
+摘要是完整命令输出文件的 SHA-256，以下保留命令和实际结果。
+
+cargo build
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 26s
+输出SHA256 bc969727766908b757fa8cc3681a873de3df11acbd31f666a49b8ca12f7c1b84
+
+cargo test --bin velora
+test result: ok. 3379 passed; 0 failed; 65 ignored; 0 measured; 0 filtered out; finished in 19.51s
+输出SHA256 34933e6a4793c88a4cf9c42b4aa8f3e22c76fe18f07e4ff93537162a2c5d85e0
+
+node scripts/generate-fixtures.mjs fixtures/perf
+生成夹具字节数 1048576, 10485760
+输出SHA256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" cargo test --bin velora -- --ignored --skip perf_budgets --skip perf_bench --skip search_bench --skip loading_chunks::manual --skip an_edit_on_an_eight_mib_buffer_costs_nothing_proportional_to_the_text --skip searching_a_ten_mib_document_stays_within_budget
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 3408 filtered out; finished in 13.60s
+输出SHA256 8da4acea106b4e489132cb7ef35e0aa7528ec3cf313c3ab1403b7f404bb3e8ef
+
+node --test tools/theme-editor/theme-editor.test.cjs
+ℹ tests 21；ℹ pass 21；ℹ fail 0；ℹ skipped 0
+输出SHA256 7f65d808c49107e0fabbdd694a93ae2e0ad53677bf6908b0ffa98aabb2ef59db
+
+CARGO_TARGET_DIR="$PWD/target/remediation-intel" cargo check --locked --bin velora --target x86_64-apple-darwin -j 2
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.16s
+输出SHA256 30350231cb660ff95fc3cfbb984ab3428429fd60f8d2ac3c00c46d7fa3af4267
+
+cargo test --locked --bin velora audit_fs11 -- --test-threads=1
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 3437 filtered out; finished in 0.22s
+输出SHA256 f6b2c57f5f23f34930d08edce679315b02198851e27f3912652106b58fee084f
+
+<最终 Debug 测试程序> audit_ --test-threads=1
+test result: ok. 79 passed; 0 failed; 7 ignored; 0 measured; 3358 filtered out; finished in 10.51s
+输出SHA256 c3a8b1c5b6d1c3bb33b395b679c19d478c1491ea69fffa85afed6414da84f35d
+
+<最终 Debug 测试程序> author_report --test-threads=1
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 3415 filtered out; finished in 2.34s
+输出SHA256 d2a05d95462674e15cb2367a90b0d1ed47e0120935f7b75d51306ac2ca4c9bdd
+
+<最终 Debug 测试程序> ai::session --test-threads=1
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 3437 filtered out; finished in 0.07s
+输出SHA256 701507309fae484a31ad1248efb0485d4124b69bc5e795f12a837ebc182fcfef
+
+<最终 Debug 测试程序> verified_download --test-threads=1
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3443 filtered out; finished in 0.03s
+输出SHA256 ba08823035ae0ffedbb988024c4488aa715bdaf811e1abe4144e3686f8c45059
+
+<最终 Debug 测试程序> update_flow --test-threads=1
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 3438 filtered out; finished in 0.86s
+输出SHA256 52511c1ead91d11e917d98556cda9cec4c63a68704728c971a477bcc27c40898
+
+<最终 Debug 测试程序> file_history --test-threads=1
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 3379 filtered out; finished in 3.92s
+输出SHA256 674dbc92a8423a9ab59b026d6c68189e5d3f9e1ae9516c074aa671c4c6012011

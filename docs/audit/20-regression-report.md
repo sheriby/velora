@@ -184,8 +184,30 @@ PERF-02 的新对照先在两个断言失败。200 个可见块中有 100 个标
 
 PERF-04 更换 SHA 后端前后，独立生成的 80,003 字节 UTF-8 BOM／CRLF 样本通过同一个持久化摘要断言，流式读取跨过 64 KiB 缓冲边界。`audit_fs11` 7 项、`file_history` 65 项、`update_flow` 6 项、`verified_download` 1 项、`ai::session` 7 项通过。锁文件 963 个包的身份及校验和与前一提交相同。已检查 Intel 应用交叉构建，并在 Rosetta 运行同一 x86_64 两版本探针，三档 36 对摘要均相等。
 
+## 当前分支的收尾门禁
+
+在 `99565d85` 的生产与测试代码上，`cargo build` 零警告；`cargo test --bin velora` 通过 3,379 项、失败 0、默认忽略 65 项。重新生成 1,048,576 和 10,485,760 字节的两份夹具，设置 Chrome 后执行 CI 的确定性慢用例，36 项通过。主题编辑器 21 项通过，作者原文回归单跑 29 项通过。`audit_` 定向测试通过 79 项、手工基准忽略 7 项。Intel 目标交叉检查通过，Windows 11 本地虚拟机仍登记为 invalid，本进程的 `AXIsProcessTrusted()` 返回 false。命令、跳过条件和输出摘要见[本轮门禁记录](measurements/continuation-validation.txt)。
+
+### 重跑本轮 Release 探针
+
+用 `cargo test --release --locked --bin velora --no-run` 取得当前版本的测试可执行文件。以下筛选串均传给该程序，并加 `--ignored --nocapture --test-threads=1`。基准轮之间停下编译，原始纳秒与程序摘要在[性能对照](19-performance-comparison.md)各节链接中。
+
+| 筛选串 | 输入与检查 |
+| --- | --- |
+| `audit_daily_new_workspace_open_ab` | 100 KiB 和 1 MiB 新标签。计首帧、续建排空、直接及排队首键，切回已有选区并检查首段和尾段。 |
+| `daily_large_block_redraw` | 100、1,000、4,000 行的八列表格及中英文超长段。先打开，再独立触发稳定绘制。 |
+| `audit_perf04_final_version_check_cost` | 1、8、32 MiB，分别计首次字节核对、暂存同步、最终校验与改名，并重读文件验字节。 |
+| `audit_perf04_save_history_frontend_and_disk` | 同一程序交替执行同步与排队写历史，核验线程身份、版本字节、前台返回及实际完成。 |
+| `perf_bench::daily::`、`perf_bench_dense_replace` | 日常窗口矩阵与单独的搜索替换基准。 |
+
+保存分段和大块绘制的前版由 `git archive bae9d8d9` 导出，使用该提交锁定的 GPUI 子模块，分别将最终版的同名计时用例加在原测试模块。其它开页对照直接使用 19 报告中标明的各版测试程序。两个版本各运行两个独立进程，顺序为旧、新、新、旧。
+
 ## ARM64 安装包
 
 `99565d85` 分别使用独立的 `VELORA_PACKAGE_OUTPUT_DIR` 运行两次 `bash scripts/package-macos.sh`，共用依赖构建目录。第二次先 `touch src/main.rs` 并设置 `SCCACHE_RECACHE=1`，实际重编 Velora 应用。`pkgutil --expand-full` 解包后逐一核对载荷、应用目录、内部构建输入和包外封签。五个载荷文件均逐字节一致，pkg 容器摘要不同。清单收录 669 个活跃构建依赖、515 个输入文件。xar 容器的目录创建时间、文件 inode 和修改时间，以及 Bom 和压缩 Payload 的摘要在两次构建间发生变化。[各文件摘要与工具链](measurements/dep03-package-rebuild.json)
 
+### 最终版的原生恢复和启动
+
 `python3 -B scripts/audit/recovery_byte_versions.py target/release/velora --output docs/audit/measurements/fs11-final-native.json` 在最终生产 Release 上运行四组独立 macOS 进程。只改 BOM 和只改换行的两组均留下外部原字节和完整草稿；相同字节的基线正常保存草稿；只有旧数字基线的会话保留独立草稿。[最终字节](measurements/fs11-final-native.json)
+
+最终生产程序还用 `daily-open-macos.py` 按 `--route file` 和 `--route workspace-session` 分别运行 `--repeat 5 --rss-limit-mib 768`，45 次文件启动与 35 次工作区启动均成功。最终 Release 窗口矩阵通过 7 项，独立全部替换基准通过 1 项。两组开页交错对照中，每版每个大小 14 次，最终 1 MiB 组每次初始挂载 128 根、累计规划 10,598 行。排队首键的 P95 与 P50 分别记录。[完整样本与程序标识](19-performance-comparison.md)
