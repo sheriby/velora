@@ -411,7 +411,7 @@ impl Editor {
             self.attach_source_slice_spans(&built, cx);
             built
         } else if let Some((lines, lookahead)) = markdown_input {
-            let budget = if fresh_tab { 128 } else { usize::MAX };
+            let budget = if fresh_tab || restored_view.is_some() { 128 } else { usize::MAX };
             let (roots, spans, tail) = Self::initial_rendered_roots(cx, lines, lookahead, budget);
             self.attach_root_spans(&roots, &spans, 0);
             pending_rendered_tail = tail;
@@ -513,10 +513,7 @@ impl Editor {
                 // 落点按文档首块，与打开新文档同口径）。
                 self.pending_focus = None;
                 self.active_entity_id = None;
-                // 刚打开的大文件只同步建了首块（512 行），其余还在后台续建：落点在
-                // 未物化的部分时选区找不到归属块，会被钳进首块末尾（与搜索跳转同一处
-                // 报修）。先把续建落地，已物化的文档这里是空操作。
-                self.flush_pending_materialization(cx);
+                self.materialize_restored_view(&view, cx);
                 self.apply_selection_snapshot_in_current_mode(&view.selection, cx);
                 if self.active_entity_id.is_none() {
                     self.pending_focus = self.first_focusable_entity_id(cx);
@@ -543,6 +540,25 @@ impl Editor {
         }
         self.sync_workspace_after_document_path_change(cx);
         cx.notify();
+    }
+
+    fn materialize_restored_view(&mut self, view: &DocumentView, cx: &mut Context<Self>) {
+        let mounted_end = view.row_layout.as_ref().and_then(|layout| layout.mounted_visible_end);
+        // 旧布局无法解释非零滚动量时，首帧必须有足够的内容让滚动句柄还原像素偏移。
+        if self.view_mode != ViewMode::Rendered || (view.scroll_y != 0.0 && mounted_end.is_none()) {
+            self.flush_pending_materialization(cx);
+            return;
+        }
+        let state_end = view.editing_state.iter().flat_map(|state| &state.blocks)
+            .map(|block| block.visible_index.saturating_add(1)).max().unwrap_or(0);
+        let required_visible = mounted_end.unwrap_or(0).max(state_end);
+        while let Some(tail) = self.document.pending_tail() {
+            let selection_ready = self.buffer.line_start(tail.next_line) > view.selection.range.end;
+            if selection_ready && self.document.visible_blocks().len() >= required_visible {
+                break;
+            }
+            self.materialize_next_pending_chunk(cx);
+        }
     }
 
     pub(crate) fn cancel_drop_replace_dialog(&mut self, cx: &mut Context<Self>) {

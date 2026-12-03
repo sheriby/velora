@@ -99,3 +99,9 @@ cargo test --bin velora -- --ignored \
 ## PERF-02 续建期间的表格
 
 `cargo test --bin velora audit_perf02 -- --test-threads=1` 在普通的 800 段尾部完成后，首屏单元格的实体从 4v1 变为 806v1。修复后同一用例通过，断言实体与编辑绑定保留、全文字节相等、普通尾部的注册表重建次数为零。Release 窗口探针新旧各 14 轮，首键写入并自然排空后，全文、段数和末段定位均通过。[逐次测量](measurements/perf02-runtime-ab.json)
+
+## PERF-02 缓存标签的阅读位置
+
+`cargo test --bin velora switching_tabs_restores_the_first_frame_without_followup_scrolling` 覆盖 400 段文档、滚动到 −3000 像素和连续三次切换。旧版在切回时已经物化全文。首版按需构建实现保持了首帧，但第 1 帧原段落从 12 移至 66 像素。续建现在保留既有前缀的挂载起点，回归确认尾部待建，随后连续 16 帧滚动量和原段顶部逐帧相等。
+
+同一测试二进制按 `--test-threads=1` 运行 `tabs_sessions::` 36 条、`import_perf::` 9 条、`loading_chunks::` 15 条、`file_drop::` 4 条、`footnote_registry` 1 条均通过，忽略 4 条手动或慢探针。

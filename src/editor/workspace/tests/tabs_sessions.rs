@@ -2030,6 +2030,10 @@ async fn switching_tabs_restores_the_first_frame_without_followup_scrolling(
             editor.open_workspace_file(alpha, window, cx);
         })
     });
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.document.pending_tail().is_some(),
+            "切回靠近开头的阅读现场时，屏外余页应留待续建");
+    });
     for frame in 0..16 {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         editor.read_with(cx, |editor, cx| {

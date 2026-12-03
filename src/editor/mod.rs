@@ -653,6 +653,7 @@ pub(crate) struct DocumentRowLayout {
     theme: Arc<crate::theme::Theme>,
     rendered_mode: bool,
     row_start: Option<usize>,
+    mounted_visible_end: Option<usize>,
     rows: Vec<DocumentRowMeasurement>,
 }
 
@@ -662,6 +663,7 @@ impl PartialEq for DocumentRowLayout {
             && Arc::ptr_eq(&self.theme, &other.theme)
             && self.rendered_mode == other.rendered_mode
             && self.row_start == other.row_start
+            && self.mounted_visible_end == other.mounted_visible_end
             && self.rows == other.rows
     }
 }

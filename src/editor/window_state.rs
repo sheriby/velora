@@ -671,6 +671,8 @@ impl Editor {
             theme: self.row_stride_theme.clone()?,
             rendered_mode: plan.rendered_mode,
             row_start: mounted.map(|run| run.row_start),
+            mounted_visible_end: mounted.and_then(|run| run.row_end.checked_sub(1))
+                .and_then(|row| rows.get(row)).map(|row| row.visible_end),
             rows,
         }))
     }

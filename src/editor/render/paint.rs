@@ -260,7 +260,14 @@ impl Render for Editor {
                     .zip(&self.prev_visible_block_ids)
                     .any(|(row, prev)| row.first_id != *prev));
         if structural_change {
-            self.restored_row_start = None;
+            // 续建只在末尾增加行，原来首屏的挂载起点仍然有效。
+            if self.restored_row_start.is_some()
+                && !(rows.len() > self.prev_visible_block_ids.len()
+                    && rows.iter().zip(&self.prev_visible_block_ids)
+                        .all(|(row, previous)| row.first_id == *previous))
+            {
+                self.restored_row_start = None;
+            }
             self.prev_visible_block_ids = rows.iter().map(|row| row.first_id).collect();
         }
 
