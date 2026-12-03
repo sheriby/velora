@@ -103,9 +103,35 @@ pub(crate) fn fuzzy_subsequence_ranges(line: &str, query: &str) -> Vec<Range<usi
 }
 
 fn fuzzy_ranges_up_to(line: &str, query: &str, limit: usize) -> Vec<Range<usize>> {
+    let letters: Vec<_> = query.chars().filter(|ch| !ch.is_whitespace()).flat_map(char::to_lowercase).collect();
+    if letters.is_empty() {
+        return Vec::new();
+    }
+    // 短查询只需保留每个后缀在右侧的最近终点，密集的相邻命中无需反复二分。
+    const SHORT_QUERY: usize = 8;
+    if letters.len() <= SHORT_QUERY && limit == usize::MAX {
+        let mut ends = [0; SHORT_QUERY];
+        let mut ranges = Vec::new();
+        for (offset, character) in line.char_indices().rev() {
+            #[cfg(test)]
+            FUZZY_STEPS.set(FUZZY_STEPS.get() + 1);
+            let folded = character.to_lowercase().next().unwrap_or(character);
+            // 从左到右更新，重复字符不能用同一字节补全两个位置。
+            for (index, &required) in letters.iter().enumerate() {
+                if folded == required {
+                    ends[index] = if index + 1 == letters.len() { offset + character.len_utf8() } else { ends[index + 1] };
+                    if index == 0 && ends[0] != 0 {
+                        ranges.push(offset..ends[0]);
+                    }
+                }
+            }
+        }
+        ranges.reverse();
+        return ranges;
+    }
     let mut runs: Vec<(char, usize)> = Vec::new();
     let mut positions = std::collections::HashMap::<char, Vec<Range<usize>>>::new();
-    for required in query.chars().filter(|ch| !ch.is_whitespace()).flat_map(char::to_lowercase) {
+    for required in letters {
         if let Some((previous, count)) = runs.last_mut() && required == *previous {
             *count += 1;
         } else {
@@ -642,8 +668,8 @@ pub(crate) fn is_code_file(path: &Path) -> bool {
 mod tests {
     #[test]
     fn indexed_fuzzy_ranges_agree_with_greedy_matching_for_each_start() {
-        for line in ["", "aaa", "aBa巴bA", "甲x甲乙中乙", "İi\u{307} İ"] {
-            for query in ["", " a ", "aa", "aaa", "aba", "a巴a", "甲乙", "乙中乙", "İ"] {
+        for line in ["", "aaa", "aBa巴bA", "甲x甲乙中乙", "İi\u{307} İ", "aBbAaBbAaBbAaBbA"] {
+            for query in ["", " a ", "aa", "aaa", "aba", "a巴a", "甲乙", "乙中乙", "İ", "abbaabbaa", "aaaaaaaaa"] {
                 let chars: Vec<_> = query.chars().filter(|ch| !ch.is_whitespace())
                     .flat_map(char::to_lowercase).collect();
                 let mut expected = Vec::new();
@@ -658,6 +684,7 @@ mod tests {
                     }) { expected.push(start..end); }
                 }
                 assert_eq!(super::fuzzy_subsequence_ranges(line, query), expected, "{line} / {query}");
+                assert_eq!(super::fuzzy_ranges_up_to(line, query, 1), expected.into_iter().take(1).collect::<Vec<_>>());
             }
         }
     }
@@ -675,6 +702,18 @@ mod tests {
             assert!(super::FUZZY_STEPS.get() + super::FUZZY_INDEX_PROBES.get() <= 4 * 4097,
                 "高密度成功匹配访问了 {} 次字符", super::FUZZY_STEPS.get());
         }
+    }
+
+    #[test]
+    fn dense_nearby_fuzzy_hits_have_linear_search_work() {
+        let line = "ab".repeat(600);
+        super::FUZZY_STEPS.set(0);
+        super::FUZZY_INDEX_PROBES.set(0);
+        let hits = super::fuzzy_subsequence_ranges(&line, "ababa");
+        let expected: Vec<_> = (0..=line.len() - 5).step_by(2).map(|start| start..start + 5).collect();
+        assert_eq!(hits, expected);
+        let visits = super::FUZZY_STEPS.get() + super::FUZZY_INDEX_PROBES.get();
+        assert!(visits <= line.len() * 8, "近邻匹配执行了 {visits} 次查找");
     }
 
     #[test]
