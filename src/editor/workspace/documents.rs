@@ -20,7 +20,7 @@ impl Editor {
         self.workspace
             .open_documents
             .iter()
-            .map(|tab| (tab.path.clone(), tab.markdown.clone()))
+            .map(|tab| (tab.path.clone(), tab.markdown.to_string()))
             .collect()
     }
 
@@ -57,7 +57,7 @@ impl Editor {
         bound: Option<&Path>,
     ) -> Option<String> {
         self.ai_cached_document_for_id(id, root, bound)
-            .map(|tab| tab.markdown.clone())
+            .map(|tab| tab.markdown.to_string())
     }
 
     pub(in crate::editor) fn ai_cached_source_path_for_id(
@@ -72,11 +72,11 @@ impl Editor {
 
     pub(in crate::editor) fn ai_prepare_cached_document(&self, path: &Path) -> Option<(String, Option<DocumentView>, Option<super::super::buffer::FileShape>, DiskVersion, uuid::Uuid)> {
         self.workspace.open_documents.iter().find(|tab| tab.path == path)
-            .map(|tab| (tab.markdown.clone(), tab.view.clone(), tab.file_shape, tab.file_version, tab.recovery_id))
+            .map(|tab| (tab.markdown.to_string(), tab.view.clone(), tab.file_shape, tab.file_version, tab.recovery_id))
     }
 
     pub(in crate::editor) fn ai_store_prepared_tab(&mut self, path: PathBuf, markdown: String, shape: Option<super::super::buffer::FileShape>, version: DiskVersion, recovery_id: uuid::Uuid, view: DocumentView) {
-        let tab = WorkspaceDocumentTab { path: path.clone(), recovery_id, file_version: version, markdown, file_shape: shape, dirty: true, preview: false, view: Some(view) };
+        let tab = WorkspaceDocumentTab { path: path.clone(), recovery_id, file_version: version, markdown: markdown.into(), file_shape: shape, dirty: true, preview: false, view: Some(view) };
         if let Some(existing) = self.workspace.open_documents.iter_mut().find(|tab| tab.path == path) { *existing = tab; }
         else { self.workspace.open_documents.push(tab); }
     }
@@ -229,7 +229,7 @@ impl Editor {
                         let tab = &mut self.workspace.open_documents[current_index];
                         tab.recovery_id = self.recovery_id;
                         tab.file_version = file_version;
-                        tab.markdown = markdown;
+                        tab.markdown = markdown.into();
                         tab.dirty = false;
                         tab.view = Some(view.clone());
                     } else {
@@ -237,7 +237,7 @@ impl Editor {
                         tab.path = path.clone();
                         tab.recovery_id = self.recovery_id;
                         tab.file_version = file_version;
-                        tab.markdown = markdown;
+                        tab.markdown = markdown.into();
                         tab.dirty = false;
                         tab.view = Some(view.clone());
                     }
@@ -245,7 +245,7 @@ impl Editor {
                     let tab = &mut self.workspace.open_documents[current_index];
                     tab.recovery_id = self.recovery_id;
                     tab.file_version = file_version;
-                    tab.markdown = markdown;
+                    tab.markdown = markdown.into();
                     tab.dirty = false;
                     tab.view = Some(view.clone());
                 } else {
@@ -253,7 +253,7 @@ impl Editor {
                         path: path.clone(),
                         recovery_id: self.recovery_id,
                         file_version,
-                        markdown,
+                        markdown: markdown.into(),
                         file_shape: self.buffer.file_shape(),
                         dirty: false,
                         preview: false,
@@ -314,7 +314,7 @@ impl Editor {
                 path: path.clone(),
                 recovery_id: self.recovery_id,
                 file_version,
-                markdown,
+                markdown: markdown.into(),
                 file_shape: self.buffer.file_shape(),
                 dirty: self.document_dirty,
                 preview: false,
@@ -345,7 +345,7 @@ impl Editor {
     /// 记下这一篇的内容和阅读现场，写进它的标签：离开这一篇的入口用它（换标签、关
     /// 闭、外部改动重载），切回来按 `WorkspaceDocumentTab::view` 交还。
     pub(crate) fn snapshot_current_document(&mut self, cx: &App) {
-        let markdown = self.document_text_for_save();
+        let markdown = self.buffer.text_snapshot();
         let view = self.capture_document_view(&markdown, cx);
         self.write_current_document_tab(markdown, Some(view));
     }
@@ -354,11 +354,11 @@ impl Editor {
     /// 全文哈希、每行一条目的行测量、逐个块读实体和撤销栈的深拷贝，而这些在自动保
     /// 存之后没有任何人读（读它的是换标签那一步，那一步自己会重新采）。
     pub(crate) fn sync_current_document_content(&mut self) {
-        let markdown = self.document_text_for_save();
+        let markdown = self.buffer.text_snapshot();
         self.write_current_document_tab(markdown, None);
     }
 
-    fn write_current_document_tab(&mut self, markdown: String, view: Option<DocumentView>) {
+    fn write_current_document_tab(&mut self, markdown: std::sync::Arc<String>, view: Option<DocumentView>) {
         let Some(path) = self.active_document_path().cloned() else {
             return;
         };
@@ -407,7 +407,7 @@ impl Editor {
                 recovery_id: tab.recovery_id,
                 file_version: tab.file_version,
                 path: tab.path.clone(),
-                markdown: tab.markdown.clone(),
+                markdown: tab.markdown.to_string(),
                 bytes: self.split_document_bytes_for_save(&tab.path)
                     .or_else(|| (active_path.as_ref() == Some(&tab.path)).then(|| active_bytes.clone())),
             })
@@ -430,7 +430,7 @@ impl Editor {
             self.document_dirty && self.buffer.matches_text(text)
         } else {
             self.workspace.open_documents.iter().any(|tab| {
-                tab.recovery_id == id && tab.path == path && tab.dirty && tab.markdown == text
+                tab.recovery_id == id && tab.path == path && tab.dirty && tab.markdown.as_str() == text
             })
         }
     }
@@ -448,7 +448,7 @@ impl Editor {
             else {
                 continue;
             };
-            tab.markdown = document.markdown.clone();
+            tab.markdown = document.markdown.clone().into();
             tab.dirty = false;
             tab.file_version = document.file_version;
             if self.file_path.as_ref() == Some(&tab.path) {
@@ -483,7 +483,7 @@ impl Editor {
             .find(|tab| tab.path == path)
         {
             tab.file_version = file_version;
-            tab.markdown = markdown.to_string();
+            tab.markdown = markdown.to_string().into();
             tab.dirty = false;
         }
     }

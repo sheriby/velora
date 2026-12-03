@@ -121,3 +121,7 @@ cargo test --bin velora -- --ignored \
 旧版在单进程连续生成 520 个公式、并行写 264 对基础图和显示图后，即使等待两秒，三个目录仍分别有 520、264、264 项。修复后回落到 512、256、256。另用八字节预算验证按旧到新驱逐，保留新暂存文件与无关文件。两个 GPUI 测试窗口在文件删除后首次挂载同一个 SVG，仍能解码并共享，关闭最后一个窗口释放解码缓存。
 
 运行 `cargo test --bin velora continuous_writes`、`byte_budget_evicts`、`audit_generated_svg`、`latex_svg_disk_cache`、`mermaid`、`formula_editor_preview`、`audit_closed_document_releases` 的对应 bin 测试过滤器，分别通过 2、1、1、2、50、1、1 项。使用 UUID 临时目录，覆盖文件与字节限额及两窗口持有期。
+
+## RES-04 分屏的正文快照
+
+两个组打开同一路径并分别从编辑器同步标签正文。旧版返回两个不同分配地址，每份 1,114,112 字节。修复版两者指针、长度及完整内容一致。运行 `audit_res04_clean_split_tabs_retain_one_copy_of_the_same_revision` 及 `workspace::split::tests`，通过 58 项，包含共享编辑、撤销、后台重载、关闭以及自动保存。节省的 1,114,112 字节仅指这对正文快照的有效数据，总进程驻留另计。

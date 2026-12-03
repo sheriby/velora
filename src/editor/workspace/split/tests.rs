@@ -2355,3 +2355,26 @@ fn audit_fs11_split_save_keeps_external_line_endings_and_shared_draft(cx: &mut T
         }
     });
 }
+
+#[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
+fn audit_res04_clean_split_tabs_retain_one_copy_of_the_same_revision(cx: &mut TestAppContext) {
+    fixture(cx, |host, view, notes| {
+        let path = notes.with_file_name("large.md");
+        let text = "共享段落。\n\n".repeat(65_536);
+        std::fs::write(&path, &text).unwrap();
+        host.update_in(view, |editor, window, cx| {
+            editor.open_workspace_file(path.clone(), window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        let groups = host.read_with(view, |editor, _| editor.split_groups());
+        assert_eq!(groups.len(), 2);
+        let snapshots: Vec<_> = groups.iter().map(|group| group.update(view, |editor, _| {
+            editor.sync_current_document_content();
+            let tab = editor.workspace.open_documents.iter().find(|tab| tab.path == path).unwrap();
+            assert_eq!(tab.markdown.as_bytes(), text.as_bytes());
+            (tab.markdown.as_ptr() as usize, tab.markdown.len())
+        })).collect();
+        assert_eq!(snapshots[0], snapshots[1], "同修订的两组缓存各保留了一份完整正文");
+    });
+}

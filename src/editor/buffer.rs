@@ -296,6 +296,7 @@ pub(crate) struct TextBuffer {
     view_dirty: Option<SharedDirtyRegion>,
     shared_views: Vec<Weak<RefCell<Option<Range<usize>>>>>,
     shared_changes: Vec<BufferChange>,
+    snapshot: RefCell<Option<(u64, std::sync::Weak<String>)>>,
 }
 
 impl Clone for TextBuffer {
@@ -317,6 +318,7 @@ impl Clone for TextBuffer {
             view_dirty: None,
             shared_views: Vec::new(),
             shared_changes: Vec::new(),
+            snapshot: RefCell::default(),
         }
     }
 }
@@ -381,6 +383,7 @@ impl TextBuffer {
             view_dirty: None,
             shared_views: Vec::new(),
             shared_changes: Vec::new(),
+            snapshot: RefCell::default(),
         }
     }
 
@@ -481,6 +484,20 @@ impl TextBuffer {
             offset += len;
         }
         true
+    }
+
+    /// 同一修订的分屏与后台标签共享不可变正文，最后一个标签释放后即可回收。
+    pub(crate) fn text_snapshot(&self) -> Arc<String> {
+        shared_read!(self.text_snapshot());
+        if let Some((revision, weak)) = self.snapshot.borrow().as_ref()
+            && *revision == self.revision
+            && let Some(text) = weak.upgrade()
+        {
+            return text;
+        }
+        let text = Arc::new(self.text());
+        *self.snapshot.borrow_mut() = Some((self.revision, Arc::downgrade(&text)));
+        text
     }
 
     /// 缓冲区当前全文。

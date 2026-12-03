@@ -128,7 +128,7 @@ pub(crate) struct WorkspaceDocumentTab {
     path: PathBuf,
     recovery_id: uuid::Uuid,
     file_version: DiskVersion,
-    markdown: String,
+    markdown: std::sync::Arc<String>,
     file_shape: Option<super::buffer::FileShape>,
     dirty: bool,
     /// 预览标签（用户需求）：单击树节点打开，切换到其它文件时未修改的

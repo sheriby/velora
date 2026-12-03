@@ -679,7 +679,7 @@ impl Editor {
                         .iter()
                         .find(|tab| tab.path == path && tab.dirty)
                     {
-                        tab.markdown.clone()
+                        tab.markdown.to_string()
                     } else {
                         // 与侧栏搜索共用内容缓存（mtime+len 校验）：刚搜过的文件
                         // 在确认阶段零读盘，不再整篇重新解码一遍。
@@ -783,7 +783,7 @@ impl Editor {
             let (source, expected_version) = match open_tab_index {
                 Some(index) if self.workspace.open_documents[index].dirty => {
                     let tab = &self.workspace.open_documents[index];
-                    (tab.markdown.clone(), tab.file_version)
+                    (tab.markdown.to_string(), tab.file_version)
                 }
                 _ => match crate::editor::encoding::load_document(&path) {
                     Ok(document) => {
@@ -812,7 +812,7 @@ impl Editor {
                     total += count_matches_in_source(&source, &matcher);
                     if let Some(index) = open_tab_index {
                         let tab = &mut self.workspace.open_documents[index];
-                        tab.markdown = updated;
+                        tab.markdown = updated.into();
                         tab.dirty = false;
                         tab.file_version = DiskVersion::of(&bytes);
                     }

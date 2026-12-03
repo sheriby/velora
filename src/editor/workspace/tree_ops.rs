@@ -149,7 +149,7 @@ impl Editor {
             .iter_mut()
             .find(|tab| tab.path == path)
         {
-            tab.markdown = markdown.to_string();
+            tab.markdown = markdown.to_string().into();
             tab.dirty = true;
             tab.recovery_id = recovery_id;
         }
@@ -167,7 +167,7 @@ impl Editor {
             .open_documents
             .iter()
             .find(|tab| tab.path == path)
-            .map(|tab| (tab.dirty, tab.recovery_id, tab.markdown.clone()))
+            .map(|tab| (tab.dirty, tab.recovery_id, tab.markdown.to_string()))
     }
 
     /// 测试用：按路径设置树选中项（等价于点击该节点）。

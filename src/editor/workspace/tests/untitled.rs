@@ -351,8 +351,8 @@ fn restarting_restores_untitled_tabs_without_opening_duplicate_recovery_windows(
                     .expect("恢复后的编辑器")
             });
             assert_eq!(drafts.len(), 2);
-            assert!(drafts.iter().any(|text| text == "恢复第一份"));
-            assert!(drafts.iter().any(|text| text == "恢复第二份"));
+            assert!(drafts.iter().any(|text| text.as_str() == "恢复第一份"));
+            assert!(drafts.iter().any(|text| text.as_str() == "恢复第二份"));
             assert_eq!(current, "恢复第二份", "恢复上次活动标签");
             cx.cx.update(|cx| {
                 restored
@@ -546,7 +546,7 @@ fn audit_fs11_background_close_keeps_external_bom_and_dirty_tab(cx: &mut TestApp
         editor.read_with(view, |editor, _| {
             let tab = editor.workspace.open_documents.iter().find(|tab| tab.path == path).unwrap();
             assert!(tab.dirty);
-            assert_eq!(tab.markdown, draft);
+            assert_eq!(tab.markdown.as_str(), draft);
         });
     });
 }

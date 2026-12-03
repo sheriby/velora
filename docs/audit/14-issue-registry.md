@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 42 项、 In Progress 1 项、 Deferred 8 项、 Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 42 项、 In Progress 3 项、 Deferred 6 项、 Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -25,7 +25,7 @@
 | [PERF-02](01-performance-audit.md) | Fixed | 工作区打开和切页同期全量构建。前台更新测试一次建 2501 根 | 工作区替换文档走全量投影，窗口新建已有分批机制 | 首批与按需恢复保住选区和滚动位置，续建复用表格实体，普通段免逐字符归一化。同机 1 MiB 新标签首屏 10.28 → 9.76 ms，全文就绪 147.57 → 120.19 ms。[14 次交错对照](measurements/perf02-prose-ab.json) |
 | [PERF-03](01-performance-audit.md) | Fixed | 全部替换对每条命中线性查映射，跨块时重复整篇建表。正常入口源码确认和工作区探针 | 分散命中使查找近似平方增长，范围映射失配时全量回退 | 用按序的一次遍历找区间，批量套用字节编辑和区域重投影，验收正则／零宽／跨块与一次撤销 |
 | [RES-01](05-memory-and-resource-audit.md) | Fixed | 最后使用者关闭后正文解码图仍在应用缓存。GPUI 隔离测试复现 | 未提供作用域图片缓存，默认 `App.loading_assets` 延长寿命 | 共享的、以解码字节约束的缓存，最后引用释放；基于缓存键、解码内存、Atlas 分开验收 |
-| [MER-01](06-mermaid-audit.md) | Deferred | 可见图表首次生成阻塞前台。512 节点基线及调用链交叉确认 | 正文渲染和预览中的同步布局、读写和生成，两种主题冷缓存各重算 | 有界可取消后台任务、合并同键请求并校验修订，验收冷布局不在绘制回调中 |
+| [MER-01](06-mermaid-audit.md) | In Progress | 可见图表首次生成阻塞前台。512 节点基线及调用链交叉确认 | 正文渲染和预览中的同步布局、读写和生成，两种主题冷缓存各重算 | 有界可取消后台任务、合并同键请求并校验修订，验收冷布局不在绘制回调中 |
 | [UI-01](08-ui-ux-audit.md) | Deferred | 正文缺少 AccessKit 文本语义。元素红测与供应商源码确认 | 自绘正文无稳定 ID／角色，外层聚焦不创建可访问内容 | 提供稳定 TextInput／TextRun、选择与编辑操作，实机验证 VoiceOver、Narrator 键盘与输入 |
 | [FS-04](10-data-safety-audit.md) | Fixed | 后台标签保存关闭期间产生新输入，旧快照提交后标签被关 | `src/editor/workspace/tabs.rs:stage_and_close_cached_tabs` 校验磁盘版本，却缺少与当前草稿的比较 | 提交前复用 `src/editor/workspace/documents.rs:workspace_save_snapshot_is_current`；真正移除前按文档身份及当前版本复核，过期时保留脏标签。回归须含改内容、关闭重开同路径、部分成功三种情形。 |
 | [FS-08](10-data-safety-audit.md) | Fixed | 保存当前页时取消后台脏页的自动保存和恢复快照 | `src/editor/persistence.rs:apply_successful_save` 清掉窗口共用的 `autosave_task`，随后没有给其余脏标签补排 | 只完成本次文档的保存，按剩余脏文档重排任务。验证手动保存、另存及同时有 IME 组合输入时各文档独立结算。 |
@@ -48,7 +48,7 @@
 | [PERF-07](01-performance-audit.md) | Fixed | 旧工作区扫描在后台继续读盘，源码确认 | 在每文件和分片间检查取消，复测迅速换词、切根和关窗 |
 | [GPUI-02](02-gpui-audit.md) | Fixed | 正文图片每帧复制完整主题与语言表，源码确认 | 占位闭包只携带必要 token 和字符串，保持失败提示、缩放和重试 |
 | [RES-02](05-memory-and-resource-audit.md) | Fixed | 搜索驱逐元数据随文件版本无界增长，独立复现 | 清理旧槽，按版本或稳定键更新，限制条数及正文许可；10,000 次同路径更新后与有效条目数同阶 |
-| [RES-04](05-memory-and-resource-audit.md) | Deferred | 干净标签与分屏存多份正文及测量数据，源码确认 | 优先共享只读正文和现场，按预算保留；不牺牲未保存稿与撤销，测打开／切换／关闭 |
+| [RES-04](05-memory-and-resource-audit.md) | In Progress | 干净标签与分屏存多份正文及测量数据，源码确认 | 优先共享只读正文和现场，按预算保留；不牺牲未保存稿与撤销，测打开／切换／关闭 |
 | [MER-02](06-mermaid-audit.md) | Fixed | 图表磁盘缓存随版本积累，源码确认 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 |
 | [MER-03](06-mermaid-audit.md) | Deferred | 极宽图缩至约 1.5 px 高，预览放大使用同位图。尺寸实测 | 可读性阈值、键盘预览入口与按需矢量／分块渲染，覆盖宽图与 2× 像素密度 |
 | [MD-01](04-markdown-correctness.md) | Fixed | 带空格分隔线被列表吞掉，隔离复现 | 共用块优先级判据，保持原文和容器范围 |

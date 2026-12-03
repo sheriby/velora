@@ -442,7 +442,7 @@ impl Editor {
                 .as_ref()
                 .and_then(|workspace| workspace.documents.get(&path))
             {
-                tab.markdown = document.buffer.text();
+                tab.markdown = document.buffer.text_snapshot();
                 tab.dirty = document.dirty;
                 tab.file_shape = document.buffer.file_shape();
             }
@@ -668,7 +668,7 @@ impl Editor {
                     .iter_mut()
                     .find(|tab| tab.path == path)
                 {
-                    tab.markdown = buffer.text();
+                    tab.markdown = buffer.text_snapshot();
                     tab.file_shape = buffer.file_shape();
                     tab.dirty = dirty;
                     tab.recovery_id = recovery_id;
@@ -801,7 +801,7 @@ impl Editor {
         if let Some(workspace) = &self.split_workspace {
             for tab in &mut tabs {
                 if let Some(document) = workspace.documents.get(&tab.path) {
-                    tab.markdown = document.buffer.text();
+                    tab.markdown = document.buffer.text_snapshot();
                     tab.dirty = document.dirty;
                     if let Ok(view) = document.owner.read_with(cx, |editor, _| {
                         editor
@@ -1074,7 +1074,7 @@ impl Editor {
                 .as_ref()
                 .and_then(|workspace| workspace.documents.get(&path))
             {
-                tab.markdown = document.buffer.text();
+                tab.markdown = document.buffer.text_snapshot();
                 tab.dirty = document.dirty;
                 tab.file_shape = document.buffer.file_shape();
             }

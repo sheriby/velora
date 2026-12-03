@@ -1655,7 +1655,7 @@ fn tree_drop_preserves_dirty_untitled_content_when_opening_an_external_file(
             editor.workspace.open_documents.iter().any(|tab| {
                 super::super::untitled_document_id(&tab.path).is_some()
                     && tab.dirty
-                    && tab.markdown == "未命名的未保存正文\n"
+                    && tab.markdown.as_str() == "未命名的未保存正文\n"
             }),
             "拖入应打开新标签，并保留未命名文档"
         );

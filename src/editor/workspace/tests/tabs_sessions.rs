@@ -268,7 +268,7 @@ async fn review_workspace_replace_preserves_all_supported_file_shapes(cx: &mut T
         editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
             path: files[0].clone(), recovery_id: uuid::Uuid::new_v4(),
             file_version: crate::config::DiskVersion::of(before.as_bytes()),
-            markdown: before.replace("\r\n", "\n"), file_shape: None, dirty: true, preview: false, view: None,
+            markdown: before.replace("\r\n", "\n").into(), file_shape: None, dirty: true, preview: false, view: None,
         });
         editor.workspace.search_query = "old".into();
         editor.workspace.replace_query = "new".into();
@@ -292,13 +292,13 @@ async fn review_workspace_replace_does_not_overwrite_external_changes(cx: &mut T
         editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
             path: path.clone(), recovery_id: uuid::Uuid::new_v4(),
             file_version: crate::config::DiskVersion::of("old".as_bytes()),
-            markdown: "old".into(), file_shape: None, dirty: true, preview: false, view: None,
+            markdown: "old".to_owned().into(), file_shape: None, dirty: true, preview: false, view: None,
         });
         editor.workspace.search_query = "old".into(); editor.workspace.replace_query = "new".into();
         editor.replace_all_workspace_matches(window, cx);
         assert_eq!(fs::read_to_string(&path).unwrap(), "external");
         assert!(editor.modal_is_open());
-        assert_eq!(editor.workspace.open_documents[0].markdown, "old");
+        assert_eq!(editor.workspace.open_documents[0].markdown.as_str(), "old");
     }));
 }
 
@@ -379,7 +379,7 @@ async fn review_save_as_onto_another_dirty_tab_is_refused(cx: &mut TestAppContex
             .find(|tab| tab.path == beta)
             .expect("beta 标签还得在");
         assert!(beta_tab.dirty, "beta 的未保存状态不能被抹成干净");
-        assert_eq!(beta_tab.markdown, "beta edits\n", "beta 的未保存内容不能被换成我们的");
+        assert_eq!(beta_tab.markdown.as_str(), "beta edits\n", "beta 的未保存内容不能被换成我们的");
     });
 }
 
@@ -442,7 +442,7 @@ async fn review_save_and_close_keeps_tabs_when_a_write_fails(cx: &mut TestAppCon
             editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
                 path: path.clone(), recovery_id: uuid::Uuid::new_v4(),
                 file_version: crate::config::DiskVersion::of("old".as_bytes()),
-                markdown: "edited".into(), file_shape: None, dirty: true, preview: false, view: None,
+                markdown: "edited".to_owned().into(), file_shape: None, dirty: true, preview: false, view: None,
             });
         }
         let closing = editor.workspace.open_documents.clone();
@@ -454,7 +454,7 @@ async fn review_save_and_close_keeps_tabs_when_a_write_fails(cx: &mut TestAppCon
     assert!(blocked.is_dir());
     editor.read_with(cx, |editor, _| {
         assert_eq!(editor.workspace.open_documents.len(), 2);
-        assert_eq!(editor.workspace.open_documents[1].markdown, "edited");
+        assert_eq!(editor.workspace.open_documents[1].markdown.as_str(), "edited");
         assert!(editor.workspace.open_documents[1].dirty);
         assert!(!editor.workspace.open_documents[0].dirty);
         assert!(editor.modal_is_open());
@@ -482,7 +482,7 @@ async fn closing_cached_tabs_defers_their_writes_to_the_background(cx: &mut Test
                     path: path.clone(),
                     recovery_id: uuid::Uuid::new_v4(),
                     file_version: crate::config::DiskVersion::of(previous.as_bytes()),
-                    markdown: next.into(),
+                    markdown: next.to_owned().into(),
                     file_shape: None,
                     dirty: true,
                     preview: false,
@@ -897,7 +897,7 @@ async fn switching_workspace_saves_dirty_stale_tabs_instead_of_losing_them(
     // 造一个未保存的脏标签。
     editor.update(cx, |editor, _cx| {
         editor.workspace.open_documents[0].dirty = true;
-        editor.workspace.open_documents[0].markdown = "# 未保存的修改\n".into();
+        editor.workspace.open_documents[0].markdown = "# 未保存的修改\n".to_owned().into();
     });
     cx.update(|_window, cx| {
         editor.update(cx, |editor, cx| {
@@ -1801,7 +1801,7 @@ async fn switching_workspace_keeps_the_shape_of_dirty_tabs(cx: &mut TestAppConte
     // 缓冲区文本（LF），形状只在盘上那份文件里。
     editor.update(cx, |editor, _cx| {
         editor.workspace.open_documents[0].dirty = true;
-        editor.workspace.open_documents[0].markdown = "# 未保存的修改\n".into();
+        editor.workspace.open_documents[0].markdown = "# 未保存的修改\n".to_owned().into();
     });
     cx.update(|_window, cx| {
         editor.update(cx, |editor, cx| {

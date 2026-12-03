@@ -100,7 +100,7 @@ impl Editor {
                 file_version: DiskVersion::default(),
                 markdown: snapshot
                     .map(|snapshot| snapshot.markdown.clone())
-                    .unwrap_or_default(),
+                    .unwrap_or_default().into(),
                 file_shape: None,
                 dirty: snapshot.is_some(),
                 preview: false,
@@ -170,7 +170,7 @@ impl Editor {
             path: path.clone(),
             recovery_id: self.recovery_id,
             file_version: DiskVersion::default(),
-            markdown: markdown.clone(),
+            markdown: markdown.clone().into(),
             file_shape: self.buffer.file_shape(),
             dirty: self.document_dirty,
             preview: false,
@@ -499,7 +499,7 @@ impl Editor {
             .iter_mut()
             .find(|tab| tab.path == path)
         {
-            tab.markdown = disk.clone();
+            tab.markdown = disk.clone().into();
             tab.file_version = disk_version;
         }
         if is_active {
@@ -533,7 +533,7 @@ impl Editor {
             else {
                 return;
             };
-            (tab.markdown.clone(), tab.recovery_id)
+            (tab.markdown.to_string(), tab.recovery_id)
         };
         let snapshot = crate::config::RecoverySnapshot {
             base_version: None,
@@ -566,7 +566,7 @@ impl Editor {
             .open_documents
             .iter()
             .find(|tab| crate::file_url::canonical_path(&tab.path) == target)
-            .map(|tab| (tab.markdown.clone(), tab.dirty))
+            .map(|tab| (tab.markdown.to_string(), tab.dirty))
     }
 
     pub(crate) fn cached_tab_is_dirty_for_path(&self, path: &Path, _: &App) -> bool {
@@ -831,12 +831,12 @@ impl Editor {
             .cloned();
         if let Some((buffer, dirty, version, recovery_id)) = &shared {
             if let Some(tab) = cached.as_mut() {
-                tab.markdown = buffer.text(); tab.dirty = *dirty; tab.recovery_id = *recovery_id;
+                tab.markdown = buffer.text_snapshot(); tab.dirty = *dirty; tab.recovery_id = *recovery_id;
                 tab.file_shape = buffer.file_shape();
                 if let Some(version) = version { tab.file_version = *version; }
             } else {
                 cached = Some(WorkspaceDocumentTab { path: path.clone(), recovery_id: *recovery_id,
-                    file_version: version.unwrap_or_default(), markdown: buffer.text(), file_shape: buffer.file_shape(),
+                    file_version: version.unwrap_or_default(), markdown: buffer.text_snapshot(), file_shape: buffer.file_shape(),
                     dirty: *dirty, preview: false, view: None });
             }
         }
@@ -861,7 +861,7 @@ impl Editor {
             (String::new(), None, false, recovery_id, DiskVersion::default())
         } else if let Some(tab) = cached {
             if untitled || tab.dirty || shared.is_some() {
-                (tab.markdown, None, tab.dirty, tab.recovery_id, tab.file_version)
+                (tab.markdown.to_string(), None, tab.dirty, tab.recovery_id, tab.file_version)
             } else {
                 match crate::editor::encoding::load_document(&path) {
                     Ok(document) => {
@@ -904,7 +904,7 @@ impl Editor {
                 path: path.clone(),
                 recovery_id,
                 file_version,
-                markdown: markdown.clone(),
+                markdown: markdown.clone().into(),
                 file_shape: cached_file_shape,
                 dirty,
                 preview,
@@ -917,7 +917,7 @@ impl Editor {
             .iter_mut()
             .find(|tab| tab.path == path)
         {
-            tab.markdown = markdown.clone();
+            tab.markdown = markdown.clone().into();
             tab.dirty = dirty;
             tab.file_version = file_version;
             if mode == WorkspaceOpenMode::Pinned {
@@ -1010,7 +1010,7 @@ impl Editor {
             path: path.clone(),
             recovery_id: uuid::Uuid::new_v4(),
             file_version: DiskVersion::default(),
-            markdown: String::new(),
+            markdown: Default::default(),
             file_shape: None,
             dirty: false,
             preview: false,

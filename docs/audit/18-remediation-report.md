@@ -39,13 +39,13 @@
 | DEP-01 | Blocked | 14c47899 | 锁定 rustls 0.23.46、rustls-webpki 0.103.16 与 h2 0.4.16；三者在 ARM64 的正常依赖树中。跨平台和真实端点验收待补。 | `cargo tree --locked` |
 | PERF-01 | In Progress | c75e78c5 | 编辑后原先在防抖前同步匹配。120 ms 后后台扫描最新快照，回写校验查询、身份、选项和修订。显式导航的立即可用和全文匹配表保留。834c6ddc 在最早起点已失配时即结束该行，覆盖末字符存在但中间缺字的退化。 | `audit_find_typing_defers_content_scans_until_the_latest_revision` |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
-| MER-01 | Deferred | — | 正文图和预览的首次布局、SVG 缓存读写仍占前台；同步导出也复用底层渲染函数。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| MER-01 | In Progress | — | 正文图和预览的首次布局、SVG 缓存读写仍占前台；同步导出也复用底层渲染函数。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | UI-01 | Deferred | — | 自绘正文缺少有稳定 ID 的文本语义，读屏无法按文本范围编辑。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-04 | Deferred | — | 磁盘版本的最后校验、提交和历史登记仍有前台 I/O。FS-03 缩短了覆盖窗口，FS-05 证明恢复前备份失败必须阻断替换。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |
-| RES-04 | Deferred | — | 干净标签、分屏各自保留正文或测量数据，切换恢复依赖独立焦点、选区和撤销现场。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| RES-04 | In Progress | 本次分屏正文修复 | 标签持有不可变共享正文，共享缓冲按修订提供弱引用快照。两个组的 1,114,112 字节缓存由两份降为一份。行测量的留存继续单独验证。 | `audit_res04_clean_split_tabs_retain_one_copy_of_the_same_revision` |
 | MER-02 | Fixed | 本次 SVG 缓存修复 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 | `audit_mer02_continuous_writes_bound_both_svg_directories` |
 | MER-03 | Deferred | — | 宽链全图缩略后高度约 1.49 像素，预览继续放大该位图会损失文字清晰度。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | IME-02 | Blocked | — | Windows 组合结束、候选位置及焦点迁移依赖 IMM 消息顺序，本机为 macOS ARM64。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |

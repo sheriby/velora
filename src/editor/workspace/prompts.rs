@@ -138,11 +138,11 @@ impl Editor {
                                 editor.workspace.active_document = Some(tab.path.clone());
                                 if is_code_file(&tab.path) {
                                     editor.restore_document_from_code_source(
-                                        tab.markdown, tab.path, view, cx,
+                                        tab.markdown.to_string(), tab.path, view, cx,
                                     );
                                 } else {
                                     editor.restore_document_from_markdown(
-                                        tab.markdown, tab.path, view, cx,
+                                        tab.markdown.to_string(), tab.path, view, cx,
                                     );
                                 }
                                 editor.document_dirty = tab.dirty;

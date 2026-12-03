@@ -157,6 +157,7 @@ impl Editor {
         if let Some(shape) = loaded.shape {
             buffer.set_file_origin(loaded.raw, shape);
         }
+        let snapshot = buffer.text_snapshot();
         document.buffer = buffer.shared_view();
         document.file_version = Some(version);
         for group in groups {
@@ -167,7 +168,7 @@ impl Editor {
                     .iter_mut()
                     .find(|tab| tab.path == path)
                 {
-                    tab.markdown = text.clone();
+                    tab.markdown = snapshot.clone();
                     tab.file_shape = loaded.shape;
                     tab.file_version = version;
                     if let Some(view) = &mut tab.view {
@@ -276,7 +277,7 @@ impl Editor {
                         if editor.active_document_path() == Some(&tab.path) {
                             editor.buffer.text()
                         } else {
-                            tab.markdown.clone()
+                            tab.markdown.to_string()
                         }
                     });
                 snapshots.insert(
@@ -435,7 +436,7 @@ impl Editor {
                     {
                         tab.dirty = false;
                         tab.file_version = version;
-                        tab.markdown = saved.markdown.clone();
+                        tab.markdown = saved.markdown.clone().into();
                         changed = true;
                     }
                     if editor.active_document_path() == Some(&saved.path) {
