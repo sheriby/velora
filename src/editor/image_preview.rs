@@ -56,7 +56,8 @@ impl ImageFilePreview {
 }
 
 pub(super) struct MermaidPreview {
-    rendered: crate::components::MermaidSvgRender,
+    rendered: Option<crate::components::MermaidSvgRender>,
+    document_identity: u64,
     source: crate::components::MermaidSource,
     dark: bool,
     scale: Option<f32>,
@@ -70,9 +71,13 @@ pub(super) struct MermaidPreview {
 }
 
 impl MermaidPreview {
+    fn image_size(&self) -> (f32, f32) {
+        self.rendered.as_ref().map(|image| (image.display_width, image.display_height)).unwrap_or((1.0, 1.0))
+    }
+
     fn fit_scale(&self) -> f32 {
-        (f32::from(self.viewport.width) / self.rendered.display_width)
-            .min(f32::from(self.viewport.height) / self.rendered.display_height)
+        (f32::from(self.viewport.width) / self.image_size().0)
+            .min(f32::from(self.viewport.height) / self.image_size().1)
             .min(1.0)
     }
 
@@ -85,8 +90,8 @@ impl MermaidPreview {
     fn clamp_pan(&mut self) {
         let scale = self.scale();
         let maximum_x =
-            ((self.rendered.display_width * scale - f32::from(self.viewport.width)) / 2.0).max(0.0);
-        let maximum_y = ((self.rendered.display_height * scale - f32::from(self.viewport.height))
+            ((self.image_size().0 * scale - f32::from(self.viewport.width)) / 2.0).max(0.0);
+        let maximum_y = ((self.image_size().1 * scale - f32::from(self.viewport.height))
             / 2.0)
             .max(0.0);
         self.pan.x = px(f32::from(self.pan.x).clamp(-maximum_x, maximum_x));
@@ -97,28 +102,16 @@ impl MermaidPreview {
 impl Editor {
     pub(super) fn open_mermaid_preview(&mut self, markdown: &str, cx: &mut Context<Self>) {
         let dark = cx.global::<crate::theme::ThemeManager>().current().is_dark();
-        let result = crate::components::parse_mermaid_fence_source(markdown)
-            .ok_or_else(|| anyhow::anyhow!("无法读取图表源码"))
-            .and_then(|source| {
-                crate::components::render_mermaid_svg_for_theme(&source, f32::MAX, dark).map(|rendered| (source, rendered))
-            });
-        match result {
-            Ok((source, rendered)) => {
-                self.mermaid_preview = Some(MermaidPreview {
-                    rendered,
-                    source,
-                    dark,
-                    scale: None,
-                    viewport: size(px(1.0), px(1.0)),
-                    pan: point(px(0.0), px(0.0)),
-                    drag_start: None,
-                    focus: cx.focus_handle(),
-                    restore_focus: None,
-                });
-                cx.notify();
-            }
-            Err(error) => self.show_message_modal("Mermaid", error.to_string(), cx),
-        }
+        let Some(source) = crate::components::parse_mermaid_fence_source(markdown) else {
+            self.show_message_modal("Mermaid", "无法读取图表源码", cx);
+            return;
+        };
+        self.mermaid_preview = Some(MermaidPreview {
+            rendered: None, source, dark, document_identity: self.buffer.identity(), scale: None,
+            viewport: size(px(1.0), px(1.0)), pan: point(px(0.0), px(0.0)), drag_start: None,
+            focus: cx.focus_handle(), restore_focus: None,
+        });
+        cx.notify();
     }
 
     /// 关掉预览并把焦点还给打开前那个控件（正文块）；浮层占走焦点，退出就得交回。
@@ -136,16 +129,21 @@ impl Editor {
 
     pub(super) fn sync_mermaid_preview_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dark = cx.global::<crate::theme::ThemeManager>().current().is_dark();
-        let Some(preview) = self.mermaid_preview.as_mut().filter(|preview| preview.dark != dark) else {
+        if self.mermaid_preview.as_ref().is_some_and(|preview| preview.document_identity != self.buffer.identity()) {
+            self.close_mermaid_preview(window, cx);
+            return;
+        }
+        let Some(preview) = self.mermaid_preview.as_mut().filter(|preview| preview.rendered.is_none() || preview.dark != dark) else {
             return;
         };
-        match crate::components::render_mermaid_svg_for_theme(&preview.source, f32::MAX, dark) {
-            Ok(rendered) => {
-                preview.rendered = rendered;
+        match crate::components::mermaid::request_diagram(&preview.source, f32::MAX, dark, cx.entity_id(), cx) {
+            None => {}
+            Some(Ok(rendered)) => {
+                preview.rendered = Some(rendered);
                 preview.dark = dark;
                 preview.clamp_pan();
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 // 关闭走正式出口：浮层已经把焦点从正文抢走，直接置空会让焦点
                 // 悬空，用户得用鼠标点回正文才能继续打字。
                 self.close_mermaid_preview(window, cx);
@@ -215,13 +213,13 @@ impl Editor {
         preview.viewport = viewport;
         preview.clamp_pan();
         let scale = preview.scale();
-        let width = px(preview.rendered.display_width * scale);
-        let height = px(preview.rendered.display_height * scale);
+        let width = px(preview.image_size().0 * scale);
+        let height = px(preview.image_size().1 * scale);
         let origin = point(
             (viewport.width - width) / 2.0 + preview.pan.x,
             (viewport.height - height) / 2.0 + preview.pan.y,
         );
-        let source = preview.rendered.image.clone();
+        let source = preview.rendered.as_ref().map(|rendered| rendered.image.clone());
         let overlay_focus = preview.focus.clone();
         let owner = cx.entity().downgrade();
         let c = &theme.colors;
@@ -395,15 +393,15 @@ impl Editor {
                     }
                 }),
             )
-            .child(
+            .children(source.map(|source|
                 document_image(source)
                     .debug_selector(|| "mermaid-preview-image".into())
                     .absolute()
                     .left(origin.x)
                     .top(origin.y)
                     .w(width)
-                    .h(height),
-            );
+                    .h(height)
+            ));
         Some(
             div()
                 .id("mermaid-preview")
@@ -671,7 +669,7 @@ mod theme_tests {
                 .mermaid_preview
                 .as_ref()
                 .unwrap()
-                .rendered
+                .rendered.as_ref().unwrap()
                 .image.path
                 .clone()
         });
@@ -685,7 +683,7 @@ mod theme_tests {
         editor.read_with(cx, |editor, _| {
             let preview = editor.mermaid_preview.as_ref().unwrap();
             assert_ne!(
-                preview.rendered.image.path, path,
+                preview.rendered.as_ref().unwrap().image.path, path,
                 "预览已打开时也要按新外观更新图表"
             );
             assert_eq!(preview.scale(), 2.0, "换主题不能清除用户缩放");

@@ -8,6 +8,9 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+mod display;
+pub(crate) use display::request_diagram;
+
 use anyhow::{Context as _, anyhow};
 use merman::svg::SvgPipeline;
 use merman::{
@@ -272,6 +275,23 @@ fn render_mermaid_to_svg_cached_with(
         return Ok(svg);
     }
 
+    // 正文宽度和预览宽度可以不同，但各自缩放前使用同一份基础布局。
+    type LayoutLocks = HashMap<PathBuf, std::sync::Weak<Mutex<()>>>;
+    static IN_FLIGHT: OnceLock<Mutex<LayoutLocks>> = OnceLock::new();
+    let lock = {
+        let mut locks = IN_FLIGHT.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+        locks.retain(|_, weak| weak.strong_count() > 0);
+        let entry = locks.entry(path.to_owned()).or_default();
+        entry.upgrade().unwrap_or_else(|| {
+            let lock = std::sync::Arc::new(Mutex::new(()));
+            *entry = std::sync::Arc::downgrade(&lock);
+            lock
+        })
+    };
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(svg) = read_svg_cache(path) {
+        return Ok(svg);
+    }
     let svg = renderer(source)?;
     write_svg_cache(path, &svg)?;
     Ok(svg)
@@ -285,7 +305,19 @@ fn render_mermaid_dark_raw(source: &str) -> anyhow::Result<String> {
     render_mermaid_with_theme(source, true)
 }
 
+#[cfg(test)]
+pub(crate) fn audit_mermaid_raw_calls() -> usize {
+    RAW_CALLS.get()
+}
+
+#[cfg(test)]
+thread_local! {
+    static RAW_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn render_mermaid_with_theme(source: &str, dark: bool) -> anyhow::Result<String> {
+    #[cfg(test)]
+    RAW_CALLS.set(RAW_CALLS.get() + 1);
     if !looks_like_supported_mermaid_source(source) {
         return Err(anyhow::anyhow!("unsupported Mermaid diagram"));
     }
@@ -1469,3 +1501,31 @@ flowchart TD
         assert!(leftovers.is_empty(), "成功路径不得留临时文件：{leftovers:?}");
         let _ = std::fs::remove_dir_all(root);
     }
+
+#[cfg(test)]
+mod concurrent_layout_tests {
+    use super::*;
+
+    #[test]
+    fn audit_mer01_two_cold_consumers_share_the_base_layout() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static LAYOUTS: AtomicUsize = AtomicUsize::new(0);
+        fn render(_: &str) -> anyhow::Result<String> {
+            LAYOUTS.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            Ok("<svg width=\"20\" height=\"10\"></svg>".into())
+        }
+        let key = uuid::Uuid::new_v4().to_string();
+        let path = mermaid_base_cache_path(&key).unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    start.wait();
+                    assert!(render_mermaid_to_svg_cached_with(&key, &path, render).unwrap().contains("</svg>"));
+                });
+            }
+        });
+        assert_eq!(LAYOUTS.load(Ordering::SeqCst), 1, "同一图表只需布局一次");
+    }
+}

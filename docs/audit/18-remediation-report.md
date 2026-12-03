@@ -39,7 +39,7 @@
 | DEP-01 | Blocked | 14c47899 | 锁定 rustls 0.23.46、rustls-webpki 0.103.16 与 h2 0.4.16；三者在 ARM64 的正常依赖树中。跨平台和真实端点验收待补。 | `cargo tree --locked` |
 | PERF-01 | In Progress | c75e78c5 | 编辑后原先在防抖前同步匹配。120 ms 后后台扫描最新快照，回写校验查询、身份、选项和修订。显式导航的立即可用和全文匹配表保留。834c6ddc 在最早起点已失配时即结束该行，覆盖末字符存在但中间缺字的退化。 | `audit_find_typing_defers_content_scans_until_the_latest_revision` |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
-| MER-01 | In Progress | — | 正文图和预览的首次布局、SVG 缓存读写仍占前台；同步导出也复用底层渲染函数。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |
 | UI-01 | Deferred | — | 自绘正文缺少有稳定 ID 的文本语义，读屏无法按文本范围编辑。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-04 | Deferred | — | 磁盘版本的最后校验、提交和历史登记仍有前台 I/O。FS-03 缩短了覆盖窗口，FS-05 证明恢复前备份失败必须阻断替换。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |

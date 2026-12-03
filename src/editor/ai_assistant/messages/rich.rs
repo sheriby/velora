@@ -117,30 +117,6 @@ impl Asset for MathAsset {
     }
 }
 
-struct DiagramAsset;
-impl Asset for DiagramAsset {
-    type Source = (SharedString, bool);
-    type Output = Result<Arc<crate::components::MermaidSvgRender>, SharedString>;
-
-    fn load(
-        source: Self::Source,
-        _: &mut App,
-    ) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
-        async move {
-            crate::components::parse_mermaid_fence_source(&source.0)
-                .ok_or_else(|| anyhow::anyhow!("无法读取图表源码"))
-                .and_then(|diagram| {
-                    crate::components::render_mermaid_svg_for_theme(&diagram, f32::MAX, source.1)
-                })
-                .map(Arc::new)
-                .map_err(|error| {
-                    eprintln!("渲染 AI 图表失败：{error}");
-                    error.to_string().into()
-                })
-        }
-    }
-}
-
 struct MathPlugin {
     block: bool,
     state: WeakEntity<TextViewState>,
@@ -303,7 +279,10 @@ impl MarkdownPlugin for DiagramPlugin {
         let Some(raw) = node.data::<SharedString>() else {
             return div().into_any_element();
         };
-        match window.use_asset::<DiagramAsset>(&(raw.clone(), cx.theme().is_dark()), cx) {
+        let Some(source) = crate::components::parse_mermaid_fence_source(raw) else {
+            return div().child(raw.clone()).into_any_element();
+        };
+        match crate::components::mermaid::request_diagram(&source, f32::MAX, cx.theme().is_dark(), window.current_view(), cx) {
             Some(Ok(rendered)) => {
                 let owner = self.owner.clone();
                 let raw = raw.clone();

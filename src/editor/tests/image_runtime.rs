@@ -1992,3 +1992,35 @@ async fn audit_closed_document_releases_its_body_image_from_the_app_cache(cx: &m
         assert!(decoded.upgrade().is_none(), "最后一个使用者关闭后还持有解码图");
     });
 }
+
+#[gpui::test]
+fn audit_mer01_opening_a_cold_preview_yields_before_diagram_layout(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "源文本".into(), None));
+    let graph = format!("\u{60}\u{60}\u{60}mermaid\nflowchart LR\nA[{}]-->B\n\u{60}\u{60}\u{60}", uuid::Uuid::new_v4());
+    editor.update(view, |editor, cx| {
+        let before = crate::components::mermaid::audit_mermaid_raw_calls();
+        editor.open_mermaid_preview(&graph, cx);
+        assert_eq!(crate::components::mermaid::audit_mermaid_raw_calls(), before,
+            "预览请求在窗口回调里同步布局了冷图");
+    });
+    view.run_until_parked();
+    redraw(view);
+    assert!(view.debug_bounds("mermaid-preview-image").is_some());
+}
+
+#[gpui::test]
+fn audit_mer01_closed_preview_ignores_the_late_layout(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "仍能编辑".into(), None));
+    let graph = format!("\u{60}\u{60}\u{60}mermaid\nflowchart LR\nA[{}]-->B\n\u{60}\u{60}\u{60}", uuid::Uuid::new_v4());
+    editor.update(view, |editor, cx| editor.open_mermaid_preview(&graph, cx));
+    view.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        editor.update(cx, |editor, cx| editor.close_mermaid_preview(window, cx));
+    });
+    view.run_until_parked();
+    redraw(view);
+    assert!(view.debug_bounds("mermaid-preview").is_none());
+    editor.read_with(view, |editor, _| assert_eq!(editor.buffer.text(), "仍能编辑"));
+}

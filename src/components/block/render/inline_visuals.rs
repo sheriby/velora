@@ -378,8 +378,10 @@ impl Block {
         let viewport_width = f32::from(window.viewport_size().width.max(px(1.0)));
         let available_width = effective_image_width(self, viewport_width, d, cx);
 
-        match crate::components::render_mermaid_svg_for_theme(&source, available_width, theme.is_dark()) {
-            Ok(rendered) => {
+        match crate::components::mermaid::request_diagram(&source, available_width, theme.is_dark(), cx.entity_id(), cx) {
+            None => div().w_full().py(px(d.block_padding_y)).text_color(c.dialog_muted)
+                .child(SharedString::from(raw.to_owned())).into_any_element(),
+            Some(Ok(rendered)) => {
                 let display_width = rendered.display_width.max(1.0);
                 let display_height = rendered.display_height.max(1.0);
                 let markdown = source.raw.clone();
@@ -413,7 +415,7 @@ impl Block {
                     .when(!self.is_read_only(), |this| this.child(edit))
                     .into_any_element()
             }
-            Err(err) => div()
+            Some(Err(err)) => div()
                 .w_full()
                 .flex()
                 .flex_col()
