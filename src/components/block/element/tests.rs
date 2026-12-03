@@ -11,6 +11,26 @@
         TestAppContext, TextAlign, FontSizedTextRun as TextRun, VisualTestContext, font, point, px, rgba, size,
     };
 
+    #[gpui::test]
+    async fn audit_plain_body_registers_an_accessibility_element(cx: &mut TestAppContext) {
+        use gpui::Element as _;
+
+        let block = cx.new(|cx| {
+            Block::with_record(cx, BlockRecord::paragraph("Audit body 76DC 中文 👩🏽‍💻"))
+        });
+        let body = super::BlockTextElement::new(block, false);
+        let positive_control = gpui::text!("可访问的标准 GPUI 文本");
+        assert!(positive_control.id().is_some());
+        assert!(positive_control.a11y_role().is_some());
+
+        assert!(
+            body.id().is_some() && body.a11y_role().is_some(),
+            "正文绘制元素需要稳定的 id 和可访问角色，实际 id = {:?}，role = {:?}",
+            body.id(),
+            body.a11y_role(),
+        );
+    }
+
     #[test]
     fn vim_block_cursor_contrasts_with_the_text_color() {
         let selection = Hsla::from(rgba(0xdcecd6ff));

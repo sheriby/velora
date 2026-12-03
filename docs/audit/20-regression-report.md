@@ -141,3 +141,7 @@ cargo test --bin velora -- --ignored \
 ## RES-04 关闭分屏与恢复阅读位置
 
 运行 `audit_res04_clean_split --ignored --nocapture` 和 `audit_res04_cached_geometry --nocapture`。比较实际正文地址与关闭后的弱引用，测得 4,097 行保留 51 条几何记录。另跑 `scroll_window` 58 项与阅读位置 6 项均通过。
+
+## UI-01 正文文本语义
+
+运行 `audit_plain_body_registers_an_accessibility_element` 与 `accessibility_runs_round_trip_multiline_grapheme_selections`。原元素无 ID 与角色；修复后有稳定 MultilineTextInput，中文、组合字符、ZWJ、跨硬行正反向端点和超长字簇长度通过。macOS 的 `swift -e 'import ApplicationServices; print(AXIsProcessTrusted())'` 返回 false，读屏端动作派发未验收。

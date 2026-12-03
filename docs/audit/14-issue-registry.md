@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 46 项、 In Progress 3 项、 Deferred 2 项、 Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 46 项、 In Progress 2 项、 Deferred 2 项、 Blocked 6 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -26,7 +26,7 @@
 | [PERF-03](01-performance-audit.md) | Fixed | 全部替换对每条命中线性查映射，跨块时重复整篇建表。正常入口源码确认和工作区探针 | 分散命中使查找近似平方增长，范围映射失配时全量回退 | 用按序的一次遍历找区间，批量套用字节编辑和区域重投影，验收正则／零宽／跨块与一次撤销 |
 | [RES-01](05-memory-and-resource-audit.md) | Fixed | 最后使用者关闭后正文解码图仍在应用缓存。GPUI 隔离测试复现 | 未提供作用域图片缓存，默认 `App.loading_assets` 延长寿命 | 共享的、以解码字节约束的缓存，最后引用释放；基于缓存键、解码内存、Atlas 分开验收 |
 | [MER-01](06-mermaid-audit.md) | Fixed | 可见图表首次生成阻塞前台。512 节点基线及调用链交叉确认 | 正文渲染和预览中的同步布局、读写和生成，两种主题冷缓存各重算 | 正文、预览和 AI 消息订阅后台布局，同键两请求仅执行一次基础布局。完成时按窗口当前源码和主题取图。[回归](20-regression-report.md) |
-| [UI-01](08-ui-ux-audit.md) | In Progress | 正文缺少 AccessKit 文本语义。元素红测与供应商源码确认 | 自绘正文无稳定 ID／角色，外层聚焦不创建可访问内容 | 提供稳定 TextInput／TextRun、选择与编辑操作，实机验证 VoiceOver、Narrator 键盘与输入 |
+| [UI-01](08-ui-ux-audit.md) | Blocked | 正文缺少 AccessKit 文本语义。元素红测与供应商源码确认 | 自绘正文无稳定 ID／角色，外层聚焦不创建可访问内容 | 提供稳定 TextInput／TextRun、选择与编辑操作，实机验证 VoiceOver、Narrator 键盘与输入 |
 | [FS-04](10-data-safety-audit.md) | Fixed | 后台标签保存关闭期间产生新输入，旧快照提交后标签被关 | `src/editor/workspace/tabs.rs:stage_and_close_cached_tabs` 校验磁盘版本，却缺少与当前草稿的比较 | 提交前复用 `src/editor/workspace/documents.rs:workspace_save_snapshot_is_current`；真正移除前按文档身份及当前版本复核，过期时保留脏标签。回归须含改内容、关闭重开同路径、部分成功三种情形。 |
 | [FS-08](10-data-safety-audit.md) | Fixed | 保存当前页时取消后台脏页的自动保存和恢复快照 | `src/editor/persistence.rs:apply_successful_save` 清掉窗口共用的 `autosave_task`，随后没有给其余脏标签补排 | 只完成本次文档的保存，按剩余脏文档重排任务。验证手动保存、另存及同时有 IME 组合输入时各文档独立结算。 |
 | [SEARCH-01](04-markdown-correctness.md) | Fixed | 相交模糊命中导致删除命中范围以外的字节 | `src/editor/workspace/search_engine.rs:CompiledQuery::fuzzy_hits` 过滤完全包含，保留部分相交；`src/editor/workspace/find_replace.rs:replace_all_document_matches` 把原版偏移逆序用到已经缩短的块 | 先在同一版本上确定不可相交的替换计划，计数、当前文档和跨文件写入共用。模糊、零宽、UTF-8 以及命中外首尾字节必须逐项断言。 |

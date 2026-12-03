@@ -40,7 +40,7 @@
 | PERF-01 | Fixed | c75e78c5、本次搜索修复 | 查询与正文输入共用防抖；文档保留完整命中表，显示层只增量投影挂载行。模糊长行用单字符位置索引定位后继，连续同字符合并查找，保留重叠命中。 | 24 轮随机用例覆盖列表、高亮、跳转、替换；[模糊匹配 A/B](measurements/perf01-dense-fuzzy.json) |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |
-| UI-01 | In Progress | — | 自绘正文缺少有稳定 ID 的文本语义，读屏无法按文本范围编辑。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| UI-01 | Blocked | 本次正文语义修复 | 缺少 ID 与角色的自绘正文现提供稳定多行文本输入节点和按硬行拆分的 TextRun。双向选区保留字簇与字节偏移；过期修订和预编辑期间拒绝改写。 | 元素 ID/角色及多行 Unicode 端点回归通过。读屏端跨块与系统动作仍待实机。 |
 | PERF-04 | Deferred | — | 磁盘版本的最后校验、提交和历史登记仍有前台 I/O。FS-03 缩短了覆盖窗口，FS-05 证明恢复前备份失败必须阻断替换。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |

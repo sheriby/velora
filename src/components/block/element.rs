@@ -1045,6 +1045,7 @@ pub(crate) fn footnote_at_position<'a>(
 /// Each `\n` produces a separate `WrappedLine` from the text shaper.
 pub(crate) use code_input::*;
 
+mod accessible_text;
 mod code_input;
 mod text_element;
 

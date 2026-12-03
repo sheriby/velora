@@ -27,6 +27,7 @@ impl BlockTextElement {
 
 /// Prepared text layout and paint geometry for one `BlockTextElement` frame.
 pub struct PrepaintState {
+    accessible: Option<super::accessible_text::AccessibleText>,
     lines: std::sync::Arc<Vec<std::sync::Arc<WrappedLine>>>,
     source_line_numbers: std::sync::Arc<Vec<ShapedLine>>,
     source_line_number_gutter_width: Pixels,
@@ -61,7 +62,15 @@ impl Element for BlockTextElement {
     type PrepaintState = PrepaintState;
 
     fn id(&self) -> Option<ElementId> {
-        None
+        Some(("body-text", self.input.entity_id()).into())
+    }
+
+    fn a11y_role(&self) -> Option<gpui::accesskit::Role> {
+        Some(gpui::accesskit::Role::MultilineTextInput)
+    }
+
+    fn a11y_synthetic_children(&mut self, prepaint: &mut PrepaintState, builder: &mut gpui::A11ySubtreeBuilder) {
+        if let Some(accessible) = &mut prepaint.accessible { accessible.build(builder); }
     }
 
     fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
@@ -495,6 +504,7 @@ impl Element for BlockTextElement {
         let selected_range = editor_selection_display_range
             .clone()
             .unwrap_or_else(|| input.selected_range.clone());
+        let accessible = window.is_a11y_active().then(|| super::accessible_text::AccessibleText::new(input, selected_range.clone()));
         let cursor = input.cursor_offset();
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
@@ -889,6 +899,7 @@ impl Element for BlockTextElement {
         }
 
         PrepaintState {
+            accessible,
             lines,
             source_line_numbers,
             source_line_number_gutter_width,
@@ -908,7 +919,7 @@ impl Element for BlockTextElement {
 
     fn paint(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _request_layout: &mut Self::RequestLayoutState,
@@ -916,6 +927,7 @@ impl Element for BlockTextElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if let Some(accessible) = &prepaint.accessible { accessible.register(&self.input, id, bounds, window, cx); }
         let (focus_handle, hovering_link) = {
             let input = self.input.read(cx);
             let text_bounds = source_text_bounds(bounds, prepaint.source_line_number_gutter_width);
