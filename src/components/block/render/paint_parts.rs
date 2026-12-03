@@ -1288,12 +1288,13 @@ impl Render for Block {
                 let viewport_height = f32::from(window.viewport_size().height);
                 let origin = self.table_host_bounds.map_or(0.0, |bounds| f32::from(bounds.origin.y));
                 let visible = geometry.as_ref().map_or(0..body_row_count, |value| value.visible(origin, viewport_height));
-                let pinned = runtime.pinned_row.get().filter(|index| *index < body_row_count && !visible.contains(index));
-                let indices = pinned.filter(|index| *index < visible.start).into_iter()
-                    .chain(visible.clone()).chain(pinned.filter(|index| *index >= visible.end));
+                let mounted = crate::components::markdown::table::MountedTableBody {
+                    visible,
+                    pinned: runtime.pinned_row.get().filter(|index| *index < body_row_count),
+                };
                 let measure_rows = (body_row_count >= 128).then(|| std::rc::Rc::new(
                     std::cell::RefCell::new(Vec::<(usize, Bounds<Pixels>)>::new())));
-                let body_rows = indices.filter_map(|body_row_index| {
+                let body_rows = mounted.indices().filter_map(|body_row_index| {
                             let row = runtime.rows.get(body_row_index)?;
                             let hover_block = weak_table_block.clone();
                             let select_block = weak_table_block.clone();
@@ -1460,11 +1461,12 @@ impl Render for Block {
                                         let mut measured = measured.borrow_mut();
                                         let new_origin = f32::from(bounds.origin.y);
                                         if runtime.update_row_geometry(&measured, geometry.as_deref(), theme_generation,
-                                            new_origin, viewport_height, &visible) {
+                                            new_origin, viewport_height, &mounted.visible) {
                                             cx.notify();
                                         }
                                         measured.clear();
                                     }
+                                    runtime.mounted_body.replace(mounted.clone());
                                     block.table_host_bounds = Some(bounds);
                                     if width > px(0.0) && block.table_container_width != Some(width) {
                                         block.table_container_width = Some(width);

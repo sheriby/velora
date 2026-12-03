@@ -1422,3 +1422,32 @@ fn audit_perf11_table_and_sidebar_focus_never_rescan_steady_frames(cx: &mut Test
         assert!(editor.focused_edit_target_entity_id(window, cx).is_none());
     });
 }
+
+#[gpui::test]
+fn offscreen_table_body_cell_cannot_claim_another_cells_hit(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = format!("| A | B |\n|---|---|\n{}", "| x | y |\n".repeat(384));
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
+    for _ in 0..4 { redraw(view); }
+    editor.update(view, |editor, cx| {
+        editor.set_vertical_scroll_offset(-editor.scroll_handle.max_offset().y * 0.5, cx);
+        cx.notify();
+    });
+    for _ in 0..4 { redraw(view); }
+    editor.update(view, |editor, cx| {
+        let table = editor.document.first_root().unwrap().read(cx);
+        let runtime = table.table_runtime.as_ref().unwrap();
+        let geometry = runtime.geometry.borrow();
+        let tops = &geometry.as_ref().unwrap().tops;
+        let viewport = editor.scroll_handle.bounds();
+        let origin = table.table_host_bounds.unwrap().origin.y;
+        let row = tops.partition_point(|y| px(*y) + origin < viewport.center().y).saturating_sub(1);
+        assert!(row > 10, "滚动前提不成立 row={row} viewport={viewport:?} first={origin:?} max={:?} offset={:?}",editor.scroll_handle.max_offset(),editor.scroll_handle.offset());
+        let picked = runtime.rows[row][0].read(cx).last_bounds.unwrap();
+        let offscreen = runtime.rows[0][0].clone();
+        drop(geometry);
+        offscreen.update(cx, |cell, _| cell.last_bounds = Some(picked));
+        let got = editor.table_cell_at_point(picked.center(), cx).map(|(_, p)| p.row);
+        assert_eq!(got, Some(row+1), "未挂载的旧行不能认领当帧命中");
+    });
+}

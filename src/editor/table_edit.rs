@@ -1693,7 +1693,9 @@ impl Editor {
             for table in row.entities() {
                 let block = table.read(cx);
                 let Some(runtime) = block.table_runtime.as_ref() else { continue; };
-                for (row, cells) in std::iter::once(&runtime.header).chain(runtime.rows.iter()).enumerate() {
+                let mounted = runtime.mounted_body.borrow();
+                let body = mounted.indices().filter_map(|index| runtime.rows.get(index).map(|cells| (index + 1, cells)));
+                for (row, cells) in std::iter::once((0, &runtime.header)).chain(body) {
                     for (column, cell) in cells.iter().enumerate() {
                         if cell.read(cx).last_bounds.is_some_and(|bounds| bounds.contains(&position)) {
                             return Some((table.entity_id(), TableCellPosition { row, column }));

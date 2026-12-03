@@ -396,6 +396,20 @@ impl TableCellPosition {
     }
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct MountedTableBody {
+    pub visible: std::ops::Range<usize>,
+    pub pinned: Option<usize>,
+}
+
+impl MountedTableBody {
+    pub(crate) fn indices(&self) -> impl Iterator<Item = usize> {
+        self.pinned.filter(|index| *index < self.visible.start).into_iter()
+            .chain(self.visible.clone())
+            .chain(self.pinned.filter(|index| *index >= self.visible.end))
+    }
+}
+
 /// Runtime cell editors attached to one native table block.
 #[derive(Clone)]
 pub struct TableRuntime {
@@ -403,6 +417,7 @@ pub struct TableRuntime {
     pub rows: Vec<Vec<Entity<Block>>>,
     pub(crate) geometry: std::cell::RefCell<Option<std::rc::Rc<TableRowGeometry>>>,
     pub(crate) pinned_row: std::cell::Cell<Option<usize>>,
+    pub(crate) mounted_body: std::cell::RefCell<MountedTableBody>,
 }
 
 /// 每个边界是正文行相对表格顶部的实测偏移，最后一项为表底。
@@ -434,7 +449,7 @@ impl TableRowGeometry {
 
 impl TableRuntime {
     pub(crate) fn new(header: Vec<Entity<Block>>, rows: Vec<Vec<Entity<Block>>>) -> Self {
-        Self { header, rows, geometry: Default::default(), pinned_row: Default::default() }
+        Self { header, rows, geometry: Default::default(), pinned_row: Default::default(), mounted_body: Default::default() }
     }
 
     pub(crate) fn update_row_geometry(
