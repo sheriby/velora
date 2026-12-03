@@ -37,3 +37,7 @@ cargo test --locked --bin velora
 ## 升级
 
 先在子仓选择与 Kit 匹配的快照，运行同步脚本生成原始基线和干净快照；在独立分支记录来源与打包适配，再合并、核对产品补丁并执行应用门禁。验证后才更新主仓 gitlink。不要直接切换到 Zed main 或自动追踪子模块远端分支。
+
+## AI 请求的传输配置
+
+`vendor/yoagent` 保存 crates.io 的 `yoagent 0.25.7` 库源码与原许可证，原包 SHA-256 为 `6e02e68ba68e6c06f8f8641b1fb46c0ac09b3b891e80832eadbc9da2ec74f915`。清单仅保留库目标。Velora 补丁给模型运行配置增加跳过序列化的可选 HTTP 客户端。Chat Completions、Responses 和 Messages 在发送前沿用它，调用方未指定时仍使用上游默认客户端。升级或移除此补丁时可用 `cargo test --bin velora audit_arch01` 验证。

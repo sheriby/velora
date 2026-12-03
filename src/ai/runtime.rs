@@ -121,11 +121,28 @@ fn image_content(path: &std::path::Path) -> Result<Content> {
 }
 
 pub(crate) fn run_blocking(
-    request: RunRequest,
+    mut request: RunRequest,
     workspace: Arc<Mutex<AiWorkspace>>,
     control: RunControl,
     emit: impl FnMut(RunEvent) + Send,
 ) -> Result<RunOutput> {
+    let mut builder = reqwest::Client::builder();
+    if let Some(proxy) = crate::net::proxy::reqwest_proxy_from_disk() {
+        builder = builder.proxy(proxy);
+    } else {
+        #[cfg(test)]
+        if reqwest::Url::parse(&request.model.base_url).ok()
+            .and_then(|url| url.host().map(|host| host.to_owned()))
+            .is_some_and(|host| match host {
+                url::Host::Ipv4(ip) => ip.is_loopback(),
+                url::Host::Ipv6(ip) => ip.is_loopback(),
+                url::Host::Domain(name) => name == "localhost",
+            })
+        {
+            builder = builder.no_proxy();
+        }
+    }
+    request.model.http_client = Some(builder.build().context("无法建立 AI 网络客户端")?);
     // macOS 的 GCD 后台线程只有小栈；调试构建的 Agent/HTTP future
     // 不能在那条线程上 block_on，否则请求尚未发出就会栈溢出。
     std::thread::scope(|scope| {

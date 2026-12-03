@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 38 项、In Progress 1 项、Deferred 12 项、Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 39 项、In Progress 1 项、Deferred 11 项、Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -18,7 +18,7 @@
 | [FS-10](18-remediation-report.md) | Fixed | 同基线恢复 TXT 后被当作 Markdown，文件形状丢失。 | 合并路径固定重建 Markdown 缓冲区。 | 恢复 UTF-16LE、CRLF 的 TXT 并检查模式与保存后的完整字节。 |
 | [FS-02](10-data-safety-audit.md) | Fixed | UTF-16 首个正文字符被丢弃或误解码。四组字节复现，隔离补丁全绿 | 手剥 BOM 后，`FileShape::detect_and_decode` 调用的 decoder 再嗅探开头正文 | 固定已识别端序，核对 LE／BE 与首个 U+FEFF／U+FFFE 编辑后的精确字节 |
 | [IME-01](09-ime-and-unicode-audit.md) | Blocked | IME 取消会删除原选区。应用回调隔离复现，Windows 平台调用链确认 | 标记态中的空替换按提交清空，取消失去区别 | 明确取消与提交协议，组合内保留原内容，实机验证取消／提交／撤销及保存防抖 |
-| [ARCH-01](07-architecture-audit.md) | Deferred | 运行时更改代理违反 Unix 环境写入前提。独立源码复核 | 设置保存写进程 env，后台网络和 DNS 正常可并发读，默认空值还会清外部配置 | 显式代理注入和客户端换代，启动继承系统配置，在途请求不受后续设置影响 |
+| [ARCH-01](07-architecture-audit.md) | Fixed | 修改偏好时写入进程环境，空设置清空启动代理。 | yoagent 的三个协议曾各自创建客户端。 | 每次请求创建并传入独立客户端。三协议均走自设代理，切换保留在途轮次，清空后继承启动环境。[回归](20-regression-report.md) |
 | [DEP-01](12-dependency-and-build-audit.md) | Blocked | 当前网络栈有已知修复版本。OSV 和正常依赖树确认 | 通用网络路径启用锁定的 TLS 与 HTTP/2 依赖 | 补丁级重解析，三平台构建与真实客户端证书、代理、HTTP/2 功能回归 |
 | [PERF-10](01-performance-audit.md) | Fixed | 首个纯文本块为 TXT 初始化 20 个未使用的语法查询，原生打开路径与进程级组件对照确认 | 解析出 PlainText 后仍访问冷的全语言高亮注册表 | 在注册表前返回纯文本的空 spans；冷进程验证首窗、Rust 高亮正对照与二次打开 |
 | [PERF-01](01-performance-audit.md) | Deferred | 文档查找逐编辑执行全量匹配和高亮。核心计时及前台链确认 | 修订变更使全篇命中表失效，防抖前先同步扫描，模糊长行有平方路径 | 后台更新并用文档和修订守卫、按挂载范围投影、单独优化模糊算法；验证连续键、跨行正则和全部命中一致 |

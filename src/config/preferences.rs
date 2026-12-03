@@ -695,7 +695,6 @@ impl EditorSettings {
         Self::set_global(cx, show_table_headers, smart_punctuation, &status_bar);
         // AI provider 用的是第三方库自己的 HTTP 客户端，只认环境变量；这一处把
         // 偏好里的代理落到进程环境，与自建客户端的显式代理是同一份设置。
-        crate::net::proxy::apply_environment(cx);
     }
 
     fn set_global(
@@ -1057,7 +1056,6 @@ impl EditorSettings {
         let url = url.trim().to_string();
         crate::config::update_app_preferences(|preferences| preferences.proxy_url = url.clone())?;
         cx.update_global::<Self, _>(|settings, _| settings.proxy_url = url);
-        crate::net::proxy::apply_environment(cx);
         crate::net::install_http_client(cx);
         Ok(())
     }

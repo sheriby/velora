@@ -105,3 +105,9 @@ cargo test --bin velora -- --ignored \
 `cargo test --bin velora switching_tabs_restores_the_first_frame_without_followup_scrolling` 覆盖 400 段文档、滚动到 −3000 像素和连续三次切换。旧版在切回时已经物化全文。首版按需构建实现保持了首帧，但第 1 帧原段落从 12 移至 66 像素。续建现在保留既有前缀的挂载起点，回归确认尾部待建，随后连续 16 帧滚动量和原段顶部逐帧相等。
 
 同一测试二进制按 `--test-threads=1` 运行 `tabs_sessions::` 36 条、`import_perf::` 9 条、`loading_chunks::` 15 条、`file_drop::` 4 条、`footnote_registry` 1 条均通过，忽略 4 条手动或慢探针。
+
+## ARCH-01 代理切换与启动继承
+
+旧测试二进制在 `audit_arch01_each_protocol_uses_the_saved_proxy_for_its_request` 上读出直达 1 个请求、指定代理 0 个。修复后三个协议各自均为直达 0、指定代理 1。另一起本地测试在代理 A 的首个工具响应之前保存代理 B，A 收到在途会话两轮，B 只收到下个会话一轮。通过单独启动的子进程用受控启动代理验证清空偏好后能再次继承。三个用例全过，原协议组 15 条通过。本组只测本地 HTTP 及 SSE，没有使用在线模型密钥。
+
+`cargo test --locked --bin velora audit_arch01 -- --test-threads=1` 可复跑三条，子进程会额外显示一次通过。库维持 yoagent 0.25.7 及原有依赖版本，本地补丁来源见[第三方库记录](../../vendor/README.md)。

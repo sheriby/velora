@@ -114,7 +114,6 @@ fn without_cache_breakpoints(value: &Value) -> Value {
 }
 
 fn verify_protocol(protocol: Protocol, suffix: &str) {
-    crate::test_support::bypass_system_proxy_for_loopback();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -387,12 +386,18 @@ fn chat_text_events(text: &str) -> String {
 
 /// 按顺序回应；请求没来齐时安静退出，让失败落在断言而不是夹具线程上。
 fn serve_sse(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Value>>) {
-    crate::test_support::bypass_system_proxy_for_loopback();
+    serve_sse_after_first_request(responses, || {})
+}
+
+fn serve_sse_after_first_request(responses: Vec<String>, on_first: impl FnOnce() + Send + 'static)
+    -> (String, std::thread::JoinHandle<Vec<Value>>)
+{
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
     let server = std::thread::spawn(move || {
         let mut requests = Vec::new();
+        let mut on_first = Some(on_first);
         'responses: for body in responses {
             let start = Instant::now();
             let mut stream = loop {
@@ -408,6 +413,7 @@ fn serve_sse(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Val
                 }
             };
             requests.push(read_request(&mut stream).1);
+            if let Some(on_first) = on_first.take() { on_first(); }
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
         }
         requests
@@ -734,3 +740,78 @@ fn ai_chat_completions_keeps_many_plain_turns_append_only() {
     verify_many_plain_turns(Protocol::ChatCompletions);
 }
 
+
+#[test]
+fn audit_arch01_each_protocol_uses_the_saved_proxy_for_its_request() {
+    let directory = std::env::temp_dir().join(format!("velora-proxy-{}", uuid::Uuid::new_v4()));
+    let _config = crate::config::override_test_config_root(&directory);
+    for protocol in [Protocol::ChatCompletions, Protocol::Responses, Protocol::Messages] {
+        let (origin, origin_requests) = serve_sse(vec![events(protocol, false)]);
+        let (proxy, proxy_requests) = serve_sse(vec![events(protocol, false)]);
+        crate::config::update_app_preferences(|preferences| {
+            preferences.proxy_url = proxy.trim_end_matches("/v1").to_owned();
+        }).unwrap();
+        let result = run_against(origin, protocol, "测试代理", &fixture_workspace());
+        assert!(result.error.is_none(), "{:?}", result.error);
+        let direct_count = origin_requests.join().unwrap().len();
+        let proxied_count = proxy_requests.join().unwrap().len();
+        assert_eq!((direct_count, proxied_count), (0, 1),
+            "{protocol:?} 应使用本次请求的代理");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn audit_arch01_switching_proxy_keeps_inflight_turns_on_the_original_connection() {
+    let root = std::env::temp_dir().join(format!("velora-proxy-switch-{}", uuid::Uuid::new_v4()));
+    let _config = crate::config::override_test_config_root(&root);
+    let protocol = Protocol::ChatCompletions;
+    let (next, newer_requests) = serve_sse(vec![events(protocol, false)]);
+    let (first, older_requests) = serve_sse_after_first_request(
+        vec![events(protocol, true), events(protocol, false)], {
+            let root = root.clone();
+            move || {
+                let _config = crate::config::override_test_config_root(root);
+                crate::config::update_app_preferences(|settings| settings.proxy_url = next).unwrap();
+            }
+        });
+    crate::config::update_app_preferences(|settings| settings.proxy_url = first).unwrap();
+    let endpoint = "http://velora-proxy-test.invalid/v1";
+    let original = run_against(endpoint.into(), protocol, "使用工具", &fixture_workspace());
+    assert!(original.error.is_none(), "{:?}", original.error);
+    let next = run_against(endpoint.into(), protocol, "新会话", &fixture_workspace());
+    assert!(next.error.is_none(), "{:?}", next.error);
+    assert_eq!(older_requests.join().unwrap().len(), 2);
+    assert_eq!(newer_requests.join().unwrap().len(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn audit_arch01_clearing_preferences_inherits_the_launch_proxy() {
+    const CHILD: &str = "VELORA_AUDIT_TEST_LAUNCH_PROXY";
+    let protocol = Protocol::ChatCompletions;
+    if std::env::var_os(CHILD).is_some() {
+        let root = std::env::temp_dir().join(format!("velora-proxy-clear-{}", uuid::Uuid::new_v4()));
+        let _config = crate::config::override_test_config_root(&root);
+        let inherited = std::env::var_os("http_proxy");
+        let (explicit, requests) = serve_sse(vec![events(protocol, false)]);
+        let endpoint = "http://velora-proxy-test.invalid/v1";
+        crate::config::update_app_preferences(|settings| settings.proxy_url = explicit).unwrap();
+        assert!(run_against(endpoint.into(), protocol, "自设代理", &fixture_workspace()).error.is_none());
+        assert_eq!(requests.join().unwrap().len(), 1);
+        crate::config::update_app_preferences(|settings| settings.proxy_url.clear()).unwrap();
+        assert!(run_against(endpoint.into(), protocol, "启动代理", &fixture_workspace()).error.is_none());
+        assert!(std::env::var_os("http_proxy") == inherited);
+        std::fs::remove_dir_all(root).unwrap();
+        return;
+    }
+    let (proxy, requests) = serve_sse(vec![events(protocol, false)]);
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child.arg("--exact").arg(std::thread::current().name().unwrap())
+        .arg("--test-threads=1").env(CHILD, "1").env("NO_PROXY", "").env("no_proxy", "");
+    for key in ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"] {
+        child.env(key, proxy.trim_end_matches("/v1"));
+    }
+    assert!(child.status().unwrap().success());
+    assert_eq!(requests.join().unwrap().len(), 1);
+}

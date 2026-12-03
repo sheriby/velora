@@ -1,6 +1,6 @@
 # 逐项修复报告
 
-原清单 53 项中，35 项已验证修复，13 项暂缓，5 项受阻。新增 3 项中，FS-09、FS-10、FS-11 均已修复。表中每个状态与[统一问题清单](14-issue-registry.md)一致。各次完整采样、操作边界和未完成的平台验证分别见[性能对照](19-performance-comparison.md)与[回归报告](20-regression-report.md)。
+本表保留原清单 53 项和新增的 FS-09 至 FS-11。表中每个状态与[统一问题清单](14-issue-registry.md)一致。各次完整采样、操作边界和未完成的平台验证分别见[性能对照](19-performance-comparison.md)与[回归报告](20-regression-report.md)。
 
 | 编号 | 状态 | 提交 | 根因、影响与验证 | 回归用例 |
 | --- | --- | --- | --- | --- |
@@ -35,7 +35,7 @@
 | RES-03 | Fixed | `5e15f3ff` | 宿主订阅未随分组删除。按实体 ID 持有，移除布局即释放。三次拆合后观察订阅均等于活组数。 | `audit_split_observers_follow_live_groups` |
 | FS-09 | Fixed | 9fcbaa6b | 拖入文件的另存面板漏检待保存稿修订。复用常规另存回调，面板等待期间输入会保留，过期稿不会写进所选路径。 | `audit_drop_save_keeps_typing_during_the_path_prompt` |
 | IME-01 | Blocked | ed5f619d | 组合期间的空隐式替换进入取消分支，回滚本次预编辑，清理标记和临时重做，恢复选中的原文。平台取消信号仍待实机验收。 | `audit_ime_01_cancel_replacement_preserves_the_original_selection` |
-| ARCH-01 | Deferred | — | 设置保存与网络执行器并行时改写六个进程环境键，空设置还会清启动环境。自建图片和更新客户端已有显式代理，AI 的三个协议仍在 yoagent 内创建私有客户端。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| ARCH-01 | Fixed | 本轮 | 启动和保存设置去掉进程级环境写入。每次调用固定 HTTP 客户端，三个协议沿用同一客户端完成后续工具轮次。空设置交给系统启动环境。 | `audit_arch01_each_protocol_uses_the_saved_proxy_for_its_request`、`audit_arch01_switching_proxy_keeps_inflight_turns_on_the_original_connection`、`audit_arch01_clearing_preferences_inherits_the_launch_proxy` |
 | DEP-01 | Blocked | 14c47899 | 锁定 rustls 0.23.46、rustls-webpki 0.103.16 与 h2 0.4.16；三者在 ARM64 的正常依赖树中。跨平台和真实端点验收待补。 | `cargo tree --locked` |
 | PERF-01 | Deferred | c75e78c5 | 编辑后原先在防抖前同步匹配。120 ms 后后台扫描最新快照，回写校验查询、身份、选项和修订。显式导航的立即可用和全文匹配表保留。834c6ddc 在最早起点已失配时即结束该行，覆盖末字符存在但中间缺字的退化。 | `audit_find_typing_defers_content_scans_until_the_latest_revision` |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
