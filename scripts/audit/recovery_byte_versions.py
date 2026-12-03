@@ -4,6 +4,8 @@
 import argparse
 import hashlib
 import json
+import plistlib
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -11,16 +13,31 @@ import tempfile
 import time
 import uuid
 
-from macos_gui import build_bundle, make_profile
+def isolated_application(executable, root):
+    contents = root / "Velora Recovery Test.app" / "Contents"
+    binary = contents / "MacOS" / "velora"
+    binary.parent.mkdir(parents=True)
+    shutil.copy2(executable, binary)
+    with (contents / "Info.plist").open("wb") as output:
+        plistlib.dump({"CFBundleExecutable": binary.name, "CFBundlePackageType": "APPL",
+                       "CFBundleName": "Velora Recovery Test",
+                       "CFBundleIdentifier": f"app.velora.audit.{uuid.uuid4().hex}",
+                       "NSQuitAlwaysKeepsWindows": False}, output)
+    return binary
 
 
 def run_case(binary, root, name, original, external, legacy=False):
-    root.mkdir()
-    env, _ = make_profile(root, "velora-light", 100, None)
-    config = Path(env["HOME"]) / "Library/Application Support/app.velora.velora"
-    preferences = config / "config.toml"
-    preferences.write_text(preferences.read_text().replace("autosave = false", "autosave = true")
-                           + "\nautosave_debounce_ms = 100\n")
+    home = root / "home"
+    config = home / "Library/Application Support/app.velora.velora"
+    config.mkdir(parents=True)
+    temporary = root / "tmp"
+    temporary.mkdir()
+    env = {"HOME": str(home), "CFFIXED_USER_HOME": str(home), "TMPDIR": str(temporary),
+           "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8",
+           "VELORA_STARTUP_TIMING": "1"}
+    (config / "config.toml").write_text(
+        '[updates]\ncheck_on_startup = false\n[startup]\nopen = "new-file"\n'
+        '[editor]\nautosave = true\nautosave_debounce_ms = 100\n')
     workspace = root / "workspace"
     workspace.mkdir()
     note = (workspace / "note.md").resolve()
@@ -75,7 +92,7 @@ def main():
     executable = args.executable.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="velora-fs11-") as tmp:
         root = Path(tmp).resolve()
-        binary = build_bundle(executable, root)
+        binary = isolated_application(executable, root)
         records = [run_case(binary, root / name, name, source, disk, old) for name, disk, old in cases]
     output = dict(binary_sha256=hashlib.sha256(executable.read_bytes()).hexdigest(), cases=records)
     args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n")

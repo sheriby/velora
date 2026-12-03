@@ -149,3 +149,5 @@ cargo test --bin velora -- --ignored \
 ## UI-02 标题折叠与任务控件
 
 `audit_ui02_heading_and_task_expose_named_controls` 原先找不到具名角色；换用控件后首轮键盘测试暴露 Enter 仍落入正文换行动作。分离子控件键位上下文后，遍历焦点、发送完整的按下和松开事件，Space 将缓冲改为已勾选，Enter 将标题标为折叠。另跑 `heading_fold`、`checkbox`、`reading_mode`、`undo_history_deltas`。
+
+FS-11 原生探针现在自行创建隔离应用包及用户配置。以 `python3 -B scripts/audit/recovery_byte_versions.py target/release/velora --output target/fs11-self-contained.json` 独立复跑，四组最终字节与草稿保留断言均与既存原始记录吻合。
