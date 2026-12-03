@@ -32,7 +32,7 @@ def write_json(path, value):
 
 
 def dependencies(target):
-    metadata = json.loads(run("cargo", "metadata", "--locked", "--offline", "--format-version", "1",
+    metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1",
                               "--filter-platform", target))
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
     packages = {package["id"]: package for package in metadata["packages"]}
