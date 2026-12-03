@@ -355,3 +355,53 @@ async fn audit_ime_01_cancel_replacement_preserves_the_original_selection(cx: &m
         assert!(editor.redo_history.is_empty(), "重做不能重新写入预编辑");
     });
 }
+
+#[gpui::test]
+async fn regression_input_table_cancel_restores_cell_and_ends_preedit(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "| 甲😀乙 | B |\n| --- | --- |\n| c | d |";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    let cell = editor.read_with(cx, |editor, cx| {
+        editor
+            .document
+            .first_root()
+            .unwrap()
+            .read(cx)
+            .table_runtime
+            .as_ref()
+            .unwrap()
+            .header[0]
+            .clone()
+    });
+    cell.update_in(cx, |block, window, cx| {
+        block.focus_handle.focus(window, cx);
+        block.selected_range = "甲".len().."甲😀".len();
+        block.replace_and_mark_text_in_range(Some(1..3), "pin", Some(3..3), window, cx);
+    });
+    redraw(cx);
+    assert!(editor.read_with(cx, |editor, _| editor.buffer.text().contains("甲pin乙")));
+    cell.update_in(cx, |block, window, cx| {
+        block.replace_text_in_range(None, "", window, cx)
+    });
+    redraw(cx);
+    let marked = cell.read_with(cx, |block, _| block.has_marked_text());
+    let bytes = editor.read_with(cx, |editor, _| editor.buffer.text());
+    assert_eq!((marked, bytes), (false, source.into()));
+    editor.read_with(cx, |editor, cx| {
+        let restored = editor
+            .document
+            .first_root()
+            .unwrap()
+            .read(cx)
+            .table_runtime
+            .as_ref()
+            .unwrap()
+            .header
+            .first()
+            .unwrap()
+            .read(cx);
+        assert_eq!(restored.selected_range, "甲".len().."甲😀".len());
+        assert!(!editor.has_marked_document_text(cx));
+        assert!(editor.redo_history.is_empty(), "取消不应留下可重做的预编辑");
+    });
+}

@@ -113,6 +113,28 @@ impl Editor {
         {
             return;
         }
+        // 输入法事务属于文档，必须在格子事件转发之前回滚，才能找回被覆盖的原字节和选区。
+        if matches!(event, BlockEvent::CancelComposition) {
+            if !block.read(cx).has_marked_text() {
+                return;
+            }
+            self.finalize_pending_undo_capture(cx);
+            if self.undo_history.last().is_some_and(|entry| {
+                entry.kind == crate::components::UndoCaptureKind::ImeComposition
+            }) {
+                self.undo_document(cx);
+                self.redo_history.pop();
+            }
+            block.update(cx, |block, cx| {
+                block.code_language_marked_range = None;
+                block.set_marked_range(None, cx);
+            });
+            self.composition_blocks.retain(|tracked| {
+                tracked.entity_id() != block.entity_id() && tracked.upgrade().is_some()
+            });
+            self.schedule_autosave(cx);
+            return;
+        }
         if matches!(event, BlockEvent::CompositionChanged) {
             // 组合跨度的唯一出口 `set_marked_range` 保证每次变化都发这个事件，
             // 所以这里维护的集合就是「此刻谁挂着组合文本」的唯一账本：
@@ -1254,21 +1276,7 @@ impl Editor {
             }
             BlockEvent::RequestRenderedSelectAll => {}
             BlockEvent::PrepareUndo { .. } => {}
-            BlockEvent::CancelComposition => {
-                if !block.read(cx).has_marked_text() { return; }
-                self.finalize_pending_undo_capture(cx);
-                if self.undo_history.last().is_some_and(|entry| entry.kind == crate::components::UndoCaptureKind::ImeComposition) {
-                    self.undo_document(cx);
-                    self.redo_history.pop();
-                }
-                block.update(cx, |block, cx| {
-                    block.code_language_marked_range = None;
-                    block.set_marked_range(None, cx);
-                });
-                self.composition_blocks.retain(|tracked| tracked.entity_id() != block.entity_id() && tracked.upgrade().is_some());
-                self.schedule_autosave(cx);
-            }
-            BlockEvent::CompositionChanged => {}
+            BlockEvent::CompositionChanged | BlockEvent::CancelComposition => {}
         }
     }
 
