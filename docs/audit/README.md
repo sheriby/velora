@@ -4,6 +4,8 @@
 
 修复工作从[统一问题清单](14-issue-registry.md)和[路线图](15-optimization-roadmap.md)进入。日常打开、输入和绘制的实测见[性能审计](01-performance-audit.md)与[基准报告](03-benchmark-report.md)。
 
+优化分支的[独立验收与实测](../reviews/acceptance-f89021dd/README.md)及 [v0.4.2 修复复验](../reviews/acceptance-f89021dd/v0.4.2复验.md)可与下列原始结论对照。
+
 ## 报告入口
 
 | 文档 | 范围 |

@@ -1,0 +1,16 @@
+[
+  {
+    "case": "seed",
+    "opened_hex": "e7a381e79b98e6ada3e696870a",
+    "external_hex": "e7a381e79b98e6ada3e696870a",
+    "final_hex": "e9878de590afe5898de79a84e88d89e7a8bf0a",
+    "draft_retained": false
+  },
+  {
+    "case": "semantic_invalid",
+    "opened_hex": "e7a381e79b98e6ada3e696870a",
+    "external_hex": "e7a381e79b98e6ada3e696870a",
+    "final_hex": "e9878de590afe5898de79a84e88d89e7a8bf0a",
+    "draft_retained": false
+  }
+]

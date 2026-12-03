@@ -1,0 +1,16 @@
+[
+  {
+    "case": "lf",
+    "opened_hex": "e58e9fe5a78be69687e69cac0a",
+    "external_hex": "e9878de590afe5898de79a84e88d89e7a8bf0a",
+    "final_hex": "e9878de590afe5898de79a84e88d89e7a8bf0a",
+    "draft_retained": false
+  },
+  {
+    "case": "crlf",
+    "opened_hex": "e58e9fe5a78be69687e69cac0a",
+    "external_hex": "e9878de590afe5898de79a84e88d89e7a8bf0d0a",
+    "final_hex": "e9878de590afe5898de79a84e88d89e7a8bf0d0a",
+    "draft_retained": false
+  }
+]
