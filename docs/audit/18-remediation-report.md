@@ -18,7 +18,7 @@
 | EDIT-01 | Fixed | `afcc5a08` | 原地合并假定后一次改动在右侧。现在先按时序推进 span，再排序合并根区间，重做后的首尾投影与缓冲区一致。 | `audit_projection_redo_of_two_accepted_hunks_refreshes_both_roots` |
 | FS-03 | Fixed | `5d916288` | 在临时文件写完并同步后，通过进程内钩子让另一个写者更新真实文件。原先全部替换和同路径另存都会盖掉这次写入。现在暂存后校验目标身份和版本，冲突保留外部文件。切根保存复用相同路径。校验到 rename 本身仍有两个系统调用之间的间隔。 | `audit_disk_replace_detects_external_write_after_staging`、`audit_save_as_same_file_detects_external_write_after_staging` |
 | EDIT-02 | Fixed | `f63cbc83` | 查找期间强制排空曾跳过续建的根区间安装。编辑器复用正常批次的安装流程，未等待后台的末段查找选中真实尾段。 | `audit_projection_find_during_rendered_import_reaches_the_tail` |
-| PERF-02 | In Progress | `ed701340` | 新 Markdown 标签首批 128 根，其后每批 250 根；首键先写入的内容在自然排空后保留。续建逐批安装新表格及单元格，普通尾段省去全文引用重建。缓存现场按旧选区、挂载区间和折叠／表格现场同步构建所需前缀，后续追加时保留已恢复的挂载起点。 | `audit_open_workspace_first_draw_can_edit_before_tail_is_ready` |
+| PERF-02 | Fixed | `ed701340`、`6876027b`、`15714c67` 与本次行内分支 | 新 Markdown 标签首批 128 根，其后每批 250 根；无语法标记的普通段只构建文本树。首键先写入的内容在自然排空后保留。续建逐批安装新表格及单元格，普通尾段省去全文引用重建。缓存现场按旧选区、挂载区间和折叠／表格现场同步构建所需前缀，后续追加时保留已恢复的挂载起点。 | `audit_open_workspace_first_draw_can_edit_before_tail_is_ready` |
 | PERF-03 | Fixed | `ee13dd54` | 命中共用原文坐标，密集区域组合为连续写入，稀疏命中分开记增量；改动结束后刷新投影。与日常输入分开计时。 | 搜索字节回归及 `perf_bench_dense_replace` |
 | PERF-05 | Deferred | `9f35e64c` | 纯文本块重排所有硬行并逐行提交绘制。现在复用样式与宽度相同的未改行，按内容遮罩裁掉离屏行，完整几何仍供定位。表格与单行内数千个软折行仍需单独处理。 | `audit_txt_edits_only_shape_the_changed_hard_line`、`audit_txt_paint_skips_hard_lines_below_viewport` |
 | PERF-08 | Fixed | `cf55b62a` | 每批复制尚未消费的全部源码。改为推进 UTF-8 字节游标，剩余内容在整次续建使用同一分配，末批释放。追加 15cfc3ca 后，按最后一个块的现有区间接续；首块刚插入汉字也只访问每批的四个新块，逐块核对全文字节和行号。 | `audit_source_tail_keeps_one_allocation_across_batches` |
@@ -37,7 +37,7 @@
 | IME-01 | Blocked | ed5f619d | 组合期间的空隐式替换进入取消分支，回滚本次预编辑，清理标记和临时重做，恢复选中的原文。平台取消信号仍待实机验收。 | `audit_ime_01_cancel_replacement_preserves_the_original_selection` |
 | ARCH-01 | Fixed | 本轮 | 启动和保存设置去掉进程级环境写入。每次调用固定 HTTP 客户端，三个协议沿用同一客户端完成后续工具轮次。空设置交给系统启动环境。 | `audit_arch01_each_protocol_uses_the_saved_proxy_for_its_request`、`audit_arch01_switching_proxy_keeps_inflight_turns_on_the_original_connection`、`audit_arch01_clearing_preferences_inherits_the_launch_proxy` |
 | DEP-01 | Blocked | 14c47899 | 锁定 rustls 0.23.46、rustls-webpki 0.103.16 与 h2 0.4.16；三者在 ARM64 的正常依赖树中。跨平台和真实端点验收待补。 | `cargo tree --locked` |
-| PERF-01 | Deferred | c75e78c5 | 编辑后原先在防抖前同步匹配。120 ms 后后台扫描最新快照，回写校验查询、身份、选项和修订。显式导航的立即可用和全文匹配表保留。834c6ddc 在最早起点已失配时即结束该行，覆盖末字符存在但中间缺字的退化。 | `audit_find_typing_defers_content_scans_until_the_latest_revision` |
+| PERF-01 | In Progress | c75e78c5 | 编辑后原先在防抖前同步匹配。120 ms 后后台扫描最新快照，回写校验查询、身份、选项和修订。显式导航的立即可用和全文匹配表保留。834c6ddc 在最早起点已失配时即结束该行，覆盖末字符存在但中间缺字的退化。 | `audit_find_typing_defers_content_scans_until_the_latest_revision` |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Deferred | — | 正文图和预览的首次布局、SVG 缓存读写仍占前台；同步导出也复用底层渲染函数。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | UI-01 | Deferred | — | 自绘正文缺少有稳定 ID 的文本语义，读屏无法按文本范围编辑。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
@@ -46,7 +46,7 @@
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |
 | RES-04 | Deferred | — | 干净标签、分屏各自保留正文或测量数据，切换恢复依赖独立焦点、选区和撤销现场。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
-| MER-02 | Deferred | — | base、display 两套缓存无持续磁盘配额。已挂载的 GPUI 图像和导出可能仍要打开文件。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| MER-02 | In Progress | — | base、display 两套缓存无持续磁盘配额。已挂载的 GPUI 图像和导出可能仍要打开文件。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | MER-03 | Deferred | — | 宽链全图缩略后高度约 1.49 像素，预览继续放大该位图会损失文字清晰度。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | IME-02 | Blocked | — | Windows 组合结束、候选位置及焦点迁移依赖 IMM 消息顺序，本机为 macOS ARM64。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | UI-02 | Deferred | — | 折叠按钮、任务框有鼠标入口，缺键盘焦点和展开或勾选状态的可访问操作。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
@@ -57,6 +57,6 @@
 | DEP-03 | Deferred | — | 已保存本机 SDK、链接器、Rust、子模块与关键文件哈希。CI runner、打包工具和外部资源仍会漂移，安装包归属及双构建一致性待验。[构建环境记录](measurements/remediation-environment.json) | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | REL-02 | Fixed | 1ab88e48 | 导出错误原来可在成功测试中提前返回。成功组使用 CI 指定的浏览器并核验格式、页或长图尺寸；用假浏览器会失败。 | `render_pdf_from_print_html_uses_chromium_print_pipeline`、`long_image_height_covers_content_beyond_the_viewport` |
 | PERF-12 | Fixed | 9262702a | 当前根无需从头枚举，先查文档已有位置索引并核对实体，缺失时回退。512 段最后一根定位访问不超过两次。 | `audit_tail_mapping_uses_indexed_root_location` |
-| RES-05 | Deferred | — | LaTeX SVG 配额只在初始化时施行，长会话会超过磁盘预算。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| RES-05 | In Progress | — | LaTeX SVG 配额只在初始化时施行，长会话会超过磁盘预算。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | FS-10 | Fixed | 6535223d | 已绑定草稿无条件走 Markdown 打开入口。按既有文件模式、视图及编码恢复；切回缓存标签后复核实际磁盘版本。保存恢复稿得到带 BOM 的 UTF-16LE、CRLF 和原有井号。 | `audit_recovery_merge_keeps_txt_mode_and_file_bytes` |
 | FS-11 | Fixed | 本轮及 `0ba9d819` | 保存以打开或上次成功写出的原始字节为依据。另存同路径、工作区后台及分屏共享文档校验同一 SHA-256；字节相同才允许替换。重启快照用独立字段保存字节身份，旧数字哈希随独立草稿恢复。 | `audit_fs11_background_close_keeps_external_bom_and_dirty_tab`、`audit_fs11_split_save_keeps_external_line_endings_and_shared_draft`、`audit_fs11_restarted_session_keeps_format_change_and_recovers_draft`、[原生进程](measurements/fs11-native-recovery.json) |

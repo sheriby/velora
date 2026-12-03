@@ -1444,3 +1444,21 @@ fn autolink_candidate_scan_does_not_materialize_the_remaining_suffix() {
         );
     }
 }
+
+#[test]
+fn audit_perf02_import_plain_prose_without_building_per_character_tokens() {
+    use super::super::parse::TOKENIZATION_PASSES;
+    let definitions = LinkReferenceDefinitions::default();
+    for line in ["", "第 127 段记录。 We wrote a few words.", "2.4, café，😀", "  两端空格  "] {
+        let expected = InlineTextTree::parse_markdown_with_offsets(line, &definitions).tree;
+        TOKENIZATION_PASSES.set(0);
+        let actual = InlineTextTree::from_markdown_with_link_references(line, &definitions);
+        assert_eq!(actual, expected);
+        assert_eq!(actual.serialize_markdown(), line);
+        assert_eq!(TOKENIZATION_PASSES.get(), 0, "普通正文不需要逐字符归一化");
+    }
+    for marked in ["*强调*", "\u{60}code\u{60}", "[^一]", "a^2^", "x~i~", "$x$", "<em>字</em>", "[链](x)", r"\*", "甲\n乙"] {
+        assert_eq!(InlineTextTree::from_markdown(marked),
+            InlineTextTree::parse_markdown_with_offsets(marked, &definitions).tree);
+    }
+}

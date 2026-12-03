@@ -534,6 +534,11 @@ impl NormalizeBuilder {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static TOKENIZATION_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// 把片段摊平成 token 流。`visible_text_mode` 为真时输入是**可见文本**（编辑路径）：
 /// `escaped_offsets`（旧树的可见字节偏移）标出的那些字符是源码用反斜杠换来的字面记号，
 /// 反斜杠自己也是字面字符。
@@ -542,6 +547,8 @@ pub(crate) fn flatten_tokens(
     visible_text_mode: bool,
     escaped_offsets: &[std::ops::Range<u32>],
 ) -> Vec<CharToken> {
+    #[cfg(test)]
+    TOKENIZATION_PASSES.set(TOKENIZATION_PASSES.get() + 1);
     let mut tokens = Vec::new();
     let mut visible_offset = 0usize;
 

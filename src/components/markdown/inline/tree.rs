@@ -108,6 +108,13 @@ impl InlineTextTree {
         markdown: &str,
         reference_definitions: &LinkReferenceDefinitions,
     ) -> Self {
+        // 普通单行正文直接生成与完整解析相同的片段。仅需树的调用方可以省去
+        // 每字符 token 及双向位置表；所有可能的语法符号仍交给完整解析器。
+        if markdown.bytes().all(|byte| !byte.is_ascii() || byte.is_ascii_alphanumeric()
+            || matches!(byte, b' ' | b'.' | b','))
+        {
+            return Self::plain(markdown);
+        }
         Self::parse_markdown_with_offsets(markdown, reference_definitions).tree
     }
 

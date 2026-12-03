@@ -524,6 +524,9 @@ async fn audit_daily_new_workspace_open_ab(outer: &mut TestAppContext) {
                 });
                 view.run_until_parked();
                 let through_drain = start.elapsed().as_nanos();
+                editor.read_with(view, |editor, _| {
+                    println!("open-row-plan\t{size_kib}\t{run}\t{}\t{}", editor.row_plan_rebuilds.get(), editor.row_plan_nanos.get());
+                });
                 assert!(valid_first_scene, "正文首帧应排版至少首段");
                 assert!(has_pending);
                 let count = verify_after_drain(&editor, view, &text, paragraphs);
@@ -566,6 +569,61 @@ async fn audit_daily_new_workspace_open_ab(outer: &mut TestAppContext) {
             let expected = format!("先{text}");
             verify_after_drain(&editor, view, &expected, paragraphs);
             println!("workspace-open-ab-edit\t{size_kib}\ttrue\tOK");
+            view.update(|window, _| window.remove_window());
+            view.run_until_parked();
+        }
+        for trial in 0..7 {
+            let (editor, view) = create_test_window(cx, &workspace, &original);
+            open_new_tab(&editor, view, &path);
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            let handle = view.update(|window, _| window.window_handle());
+            let timings = std::rc::Rc::new(std::cell::Cell::new(None));
+            let result = timings.clone();
+            editor.update(view, |editor, cx| {
+                let first = editor.document.first_root().unwrap().clone();
+                first.update(cx, |block, cx| block.move_to(0, cx));
+                editor.focus_block(first.entity_id());
+                editor.materialization_step_hook = Some(Box::new(move |_, cx| {
+                    let queued = Instant::now();
+                    cx.spawn(async move |this, cx| {
+                        handle.update(cx, |_, window, cx| {
+                            let roots = this.upgrade().unwrap().read(cx).document.root_count();
+                            let wait = queued.elapsed().as_nanos();
+                            assert!(window.dispatch_keystroke(gpui::Keystroke::parse("先").unwrap(), cx));
+                            window.draw(cx).clear(cx);
+                            result.set(Some((roots, wait, queued.elapsed().as_nanos())));
+                        }).unwrap();
+                    }).detach();
+                }));
+            });
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            view.run_until_parked();
+            let (dispatch_roots, queue_ns, scene_ns) = timings.get().expect("排队的首键到达真实窗口");
+            let expected = format!("先{text}");
+            let total = verify_after_drain(&editor, view, &expected, paragraphs);
+            if size_kib == 1024 { assert!(dispatch_roots < total, "排队首键应在全文就绪前派发"); }
+            println!("queued-key\t{size_kib}\t{trial}\t{dispatch_roots}\t{total}\t{queue_ns}\t{scene_ns}");
+            for location in ["末段", "首段"] {
+                if location == "首段" {
+                    editor.update(view, |editor, cx| {
+                        editor.jump_to_document_search_range(0.."先".len(), cx);
+                        editor.set_vertical_scroll_offset(px(0.0), cx);
+                    });
+                    redraw(view);
+                }
+                let selection = editor.read_with(view, |editor, cx| editor.capture_source_selection_snapshot(cx));
+                editor.update_in(view, |editor, window, cx| editor.open_workspace_file(original.clone(), window, cx));
+                view.update(|window, cx| window.draw(cx).clear(cx));
+                let start = Instant::now();
+                let (initial, pending) = open_new_tab(&editor, view, &path);
+                view.update(|window, cx| window.draw(cx).clear(cx));
+                let scene = start.elapsed().as_nanos();
+                assert_eq!(editor.read_with(view, |editor, cx| editor.capture_source_selection_snapshot(cx)), selection);
+                view.run_until_parked();
+                let drain = start.elapsed().as_nanos();
+                verify_after_drain(&editor, view, &expected, paragraphs);
+                println!("cached-open\t{size_kib}\t{trial}\t{location}\t{initial}\t{pending}\t{scene}\t{drain}");
+            }
             view.update(|window, _| window.remove_window());
             view.run_until_parked();
         }
