@@ -41,7 +41,7 @@
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |
 | UI-01 | Blocked | 本次正文语义修复 | 缺少 ID 与角色的自绘正文现提供稳定多行文本输入节点和按硬行拆分的 TextRun。双向选区保留字簇与字节偏移；过期修订和预编辑期间拒绝改写。 | 元素 ID/角色及多行 Unicode 端点回归通过。读屏端跨块与系统动作仍待实机。 |
-| PERF-04 | In Progress | — | 磁盘版本的最后校验、提交和历史登记仍有前台 I/O。FS-03 缩短了覆盖窗口，FS-05 证明恢复前备份失败必须阻断替换。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| PERF-04 | In Progress | 本次保存历史修复 | 自动保存及无需关闭的普通保存将历史正文交给有序文件线程。读历史、恢复及退出会等待已派发的写入，显式关闭与恢复前备份保留同步完成语义。最终原字节检查与主文件提交仍邻接执行。 | 线程身份、三次提交的指纹/字节顺序回归；最终磁盘分段实测继续登记。 |
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |

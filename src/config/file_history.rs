@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 mod delta;
+pub(crate) mod writer;
 
 pub(crate) const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 const MAX_DELTA_DEPTH: usize = 16;
@@ -319,6 +320,22 @@ fn write_metadata(path: &Path, source: HistorySource, now: SystemTime) -> std::i
     super::write_config_file_atomic(&path.with_extension("json"), &metadata)
 }
 
+#[cfg(test)]
+struct WriterProbe {
+    entered: std::sync::mpsc::Sender<std::thread::ThreadId>,
+    delay: std::time::Duration,
+}
+#[cfg(test)]
+static WRITER_PROBES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, WriterProbe>>> =
+    std::sync::LazyLock::new(Default::default);
+
+#[cfg(test)]
+pub(crate) fn observe_history_writer(file: PathBuf, delay: std::time::Duration) -> std::sync::mpsc::Receiver<std::thread::ThreadId> {
+    let (entered, receive) = std::sync::mpsc::channel();
+    WRITER_PROBES.lock().unwrap().insert(file, WriterProbe { entered, delay });
+    receive
+}
+
 pub(crate) fn record_snapshot_at(
     file: &Path,
     bytes: &[u8],
@@ -326,6 +343,25 @@ pub(crate) fn record_snapshot_at(
     policy: HistoryPolicy,
     now: SystemTime,
 ) -> std::io::Result<()> {
+    writer::wait(Some(file));
+    record_snapshot(file, bytes, source, policy, now)
+}
+
+fn record_snapshot(
+    file: &Path,
+    bytes: &[u8],
+    source: HistorySource,
+    policy: HistoryPolicy,
+    now: SystemTime,
+) -> std::io::Result<()> {
+    #[cfg(test)]
+    if source != HistorySource::Baseline {
+        let observer = WRITER_PROBES.lock().unwrap().remove(file);
+        if let Some(probe) = observer {
+            probe.entered.send(std::thread::current().id()).expect("观察者仍在等待写入");
+            if !probe.delay.is_zero() { std::thread::sleep(probe.delay); }
+        }
+    }
     if !supports_document(file, bytes.len() as u64) {
         return Ok(());
     }
@@ -437,6 +473,7 @@ pub(crate) fn list_versions(
     policy: HistoryPolicy,
     now: SystemTime,
 ) -> std::io::Result<Vec<HistoryVersion>> {
+    writer::wait(Some(file));
     if !supports_document(file, 0) {
         return Ok(Vec::new());
     }

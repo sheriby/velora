@@ -14,6 +14,9 @@ use gpui::*;
 use super::Editor;
 use crate::i18n::I18nManager;
 
+struct HistoryShutdownGuard { _subscription: Subscription }
+impl Global for HistoryShutdownGuard {}
+
 fn longest_marker_run(text: &str, marker: char) -> usize {
     let mut longest = 0usize;
     let mut current = 0usize;
@@ -590,7 +593,7 @@ impl Editor {
                                 }
                                 continue;
                             }
-                            editor.record_saved_history(path, &saved_bytes, crate::config::file_history::HistorySource::Automatic, cx);
+                            editor.enqueue_saved_history(path, &saved_bytes, crate::config::file_history::HistorySource::Automatic, cx);
                             if let Err(error) =
                                 crate::config::remove_recovery_snapshot(document.recovery.id)
                             {
@@ -875,6 +878,78 @@ impl Editor {
         }
     }
 
+    fn enqueue_saved_history(
+        &mut self,
+        path: &Path,
+        bytes: &[u8],
+        source: crate::config::file_history::HistorySource,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::config::file_history::{supports_document, writer};
+        if !supports_document(path, bytes.len() as u64) {
+            return true;
+        }
+        if !cx.has_global::<HistoryShutdownGuard>() {
+            // GPUI 的退出 future 只有 200 ms。已提交的历史必须等磁盘落稳后才能离开退出回调。
+            let guard = gpui::App::on_app_quit(cx, |_| {
+                writer::wait(None);
+                std::future::ready(())
+            });
+            cx.set_global(HistoryShutdownGuard {
+                _subscription: guard,
+            });
+        }
+        let receive = match writer::enqueue(
+            path,
+            bytes,
+            source,
+            crate::config::EditorSettings::file_history(cx),
+        ) {
+            Ok(receive) => receive,
+            Err(error) => {
+                self.report_history_write_error(path, &error, cx);
+                return false;
+            }
+        };
+        let path = path.to_owned();
+        cx.spawn(async move |editor, cx| {
+            #[cfg(not(test))]
+            let completion = receive.await;
+            // 确定性 GPUI 调度器只接受其线程唤醒；由独立 parker 接收真实文件线程的完成信号。
+            #[cfg(test)]
+            let completion = cx
+                .background_executor()
+                .spawn(async move { futures::executor::block_on(receive) })
+                .await;
+            let result =
+                completion.unwrap_or_else(|_| Err(std::io::Error::other("历史写入未返回结果")));
+            if let Err(error) = result
+                && let Err(closed) = editor.update(cx, |editor, cx| {
+                    editor.report_history_write_error(&path, &error, cx)
+                })
+            {
+                eprintln!("文件历史写入失败，原窗口已关闭：{closed}，{error}");
+            }
+        })
+        .detach();
+        true
+    }
+
+    fn report_history_write_error(
+        &mut self,
+        path: &Path,
+        error: &std::io::Error,
+        cx: &mut Context<Self>,
+    ) {
+        eprintln!("记录文件历史失败 '{}': {error}", path.display());
+        let title = cx
+            .global::<I18nManager>()
+            .strings()
+            .menu_file_history
+            .clone();
+        self.show_message_modal(title, format!("{}: {error}", path.display()), cx);
+    }
+
     pub(crate) fn record_saved_history(
         &mut self,
         path: &Path,
@@ -887,9 +962,7 @@ impl Editor {
         ) {
             Ok(()) => true,
             Err(error) => {
-                eprintln!("记录文件历史失败 '{}': {error}", path.display());
-                let title = cx.global::<I18nManager>().strings().menu_file_history.clone();
-                self.show_message_modal(title, format!("{}: {error}", path.display()), cx);
+                self.report_history_write_error(path, &error, cx);
                 false
             }
         }
@@ -906,6 +979,7 @@ impl Editor {
         path: PathBuf,
         saved_text: String,
         saved_bytes: Vec<u8>,
+        background_history: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         let source = if self.pending_close_after_save || !self.pending_tab_close_after_save.is_empty() {
@@ -939,7 +1013,11 @@ impl Editor {
         // 到这里一并收走，重做仍可引用它们（保存前不动文件）。
         self.cleanup_unreferenced_session_images();
         cx.notify();
-        self.record_saved_history(&path, &saved_bytes, source, cx)
+        if background_history && source == crate::config::file_history::HistorySource::Manual {
+            self.enqueue_saved_history(&path, &saved_bytes, source, cx)
+        } else {
+            self.record_saved_history(&path, &saved_bytes, source, cx)
+        }
     }
 
     /// 保存到已经存在的路径。返回 `true` 表示已受理（后台读盘与写临时文件正在
@@ -1029,7 +1107,7 @@ impl Editor {
                     match result {
                         Ok(()) => {
                             let history_saved =
-                                editor.apply_successful_save(path.clone(), saved_text, bytes, cx);
+                                editor.apply_successful_save(path.clone(), saved_text, bytes, then.is_none(), cx);
                             if !history_saved {
                                 // 文件已写盘，只是历史没记上：按失败处理会让调用方
                                 // 以为内容没落盘（关窗流程会重新弹未保存框）。
@@ -1144,7 +1222,7 @@ impl Editor {
         } else {
             StagedDocumentWrite::prepare(&path, &saved_bytes)?.commit()?;
         }
-        anyhow::ensure!(self.apply_successful_save(path, saved_text, saved_bytes, cx), "文件已保存，但文件历史写入失败");
+        anyhow::ensure!(self.apply_successful_save(path, saved_text, saved_bytes, false, cx), "文件已保存，但文件历史写入失败");
         Ok(())
     }
 

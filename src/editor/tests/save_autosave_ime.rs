@@ -178,6 +178,7 @@ async fn one_autosave_round_verifies_the_target_file_twice(cx: &mut TestAppConte
     init_editor_test_app(cx);
 
     let path = temp_markdown_path("autosave-verify-reads");
+    let history_writer = crate::config::file_history::observe_history_writer(path.clone(), std::time::Duration::ZERO);
     fs::write(&path, "alpha").expect("write initial markdown");
     let cleanup_path = path.clone();
     cx.on_quit(move || {
@@ -224,6 +225,10 @@ async fn one_autosave_round_verifies_the_target_file_twice(cx: &mut TestAppConte
         reads, 2,
         "一轮自动保存对目标文件做了 {reads} 次读盘校验，只该有「取形状」与「rename 前兜底」两次"
     );
+    let versions = crate::config::file_history::list_versions(&path, Default::default(), std::time::SystemTime::now()).unwrap();
+    assert_eq!(crate::config::file_history::read_snapshot_bytes(&versions.first().unwrap().path).unwrap(), b"autosaved text");
+    assert_ne!(history_writer.recv_timeout(std::time::Duration::from_secs(3)).unwrap(), std::thread::current().id(),
+        "自动保存的历史正文写入仍在前台执行");
 }
 
 /// 没有输入法组合时，调度自动保存不该逐块问「你有没有组合中的文本」。

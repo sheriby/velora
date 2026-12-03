@@ -159,3 +159,7 @@ FS-11 原生探针现在自行创建隔离应用包及用户配置。以 `python
 ## PERF-05 长软折行
 
 `audit_perf05_soft_wrapped_prose_submits_only_viewport_glyphs` 用中英文及 ZWJ 形成 158 条视觉行，原先绘制送入 26,624 个字形，首屏现在为 6,760。大段落未聚焦时仍有纯文本显示分支，`long_paragraph_renders_as_plain_source` 通过。混合装饰文本保留原绘制路径。
+
+## PERF-04 历史提交顺序
+
+增强 `one_autosave_round_verifies_the_target_file_twice`，修复前写历史和前台线程 ID 相同。修复后仍校验两次，真实历史字节与磁盘一致，写入线程与前台不同。投递三个快照并立即释放窗口接收者，读取历史依次还原 LF、BOM 和 CRLF。修复后运行 `save_autosave_ime`（35 通过）、`file_history`（65 通过）、有序写入专测（1 通过）。

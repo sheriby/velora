@@ -994,3 +994,112 @@ async fn probe_undo_stage_counters(cx: &mut TestAppContext) {
 
 #[cfg(target_os = "macos")]
 mod daily;
+
+#[gpui::test]
+#[ignore = "墙钟预算闸门：本机单线程比较同步历史与后台历史的调用及完成时间"]
+fn audit_perf04_save_history_frontend_and_disk(cx: &mut TestAppContext) {
+    use crate::config::file_history::{self, HistorySource};
+    let directory =
+        std::env::temp_dir().join(format!("velora-history-bench-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    cx.on_quit({
+        let directory = directory.clone();
+        move || std::fs::remove_dir_all(directory).unwrap()
+    });
+    let _root = crate::config::override_test_config_root(directory.join("config"));
+    let bytes = "原稿保存。\n".repeat(65536).into_bytes();
+    assert!(bytes.len() <= file_history::MAX_SNAPSHOT_BYTES);
+    for delay_ms in [0, 30] {
+        for round in 0..12 {
+            for queued in if round % 2 == 0 {
+                [false, true]
+            } else {
+                [true, false]
+            } {
+                let path = directory.join(format!("{round}-{delay_ms}-{queued}.md"));
+                let receive = file_history::observe_history_writer(
+                    path.clone(),
+                    std::time::Duration::from_millis(delay_ms),
+                );
+                let started = std::time::Instant::now();
+                if queued {
+                    let completion = file_history::writer::enqueue(
+                        &path,
+                        &bytes,
+                        HistorySource::Manual,
+                        Default::default(),
+                    )
+                    .unwrap();
+                    let accepted = started.elapsed();
+                    futures::executor::block_on(completion).unwrap().unwrap();
+                    eprintln!(
+                        "history-sample {delay_ms} {round} queued {} {}",
+                        accepted.as_nanos(),
+                        started.elapsed().as_nanos()
+                    );
+                } else {
+                    file_history::record_snapshot_at(
+                        &path,
+                        &bytes,
+                        HistorySource::Manual,
+                        Default::default(),
+                        std::time::SystemTime::now(),
+                    )
+                    .unwrap();
+                    let elapsed = started.elapsed().as_nanos();
+                    eprintln!("history-sample {delay_ms} {round} sync {elapsed} {elapsed}");
+                }
+                assert_eq!(
+                    receive.recv().unwrap() == std::thread::current().id(),
+                    !queued
+                );
+                let latest = file_history::list_versions(
+                    &path,
+                    Default::default(),
+                    std::time::SystemTime::now(),
+                )
+                .unwrap();
+                assert_eq!(
+                    file_history::read_snapshot_bytes(&latest[0].path).unwrap(),
+                    bytes
+                );
+            }
+        }
+    }
+}
+
+#[gpui::test]
+#[ignore = "墙钟预算闸门：本机单线程测量两次原始字节校验和提交"]
+fn audit_perf04_final_version_check_cost(cx: &mut TestAppContext) {
+    use crate::editor::persistence::{StagedDocumentWrite, verify_file_version};
+    let path = temp_fixture_dir().join(format!("{}.txt", temp_fixture_token()));
+    cx.on_quit({
+        let path = path.clone();
+        move || std::fs::remove_file(path).unwrap()
+    });
+    for mib in [1usize, 8, 32] {
+        let mut original = vec![b'a'; mib * 1024 * 1024];
+        let mut changed = original.clone();
+        *changed.last_mut().unwrap() = b'b';
+        std::fs::write(&path, &original).unwrap();
+        for trial in 0..12 {
+            let version = crate::config::DiskVersion::of(&original);
+            let started = std::time::Instant::now();
+            let disk = verify_file_version(&path, version).unwrap();
+            let first = started.elapsed();
+            let staged =
+                StagedDocumentWrite::prepare_with_baseline(&path, &changed, Some(&disk)).unwrap();
+            let prepared = started.elapsed();
+            staged.commit_checked(&path, version).unwrap();
+            let committed = started.elapsed();
+            assert_eq!(std::fs::read(&path).unwrap(), changed);
+            eprintln!(
+                "save-segments {mib} {trial} {} {} {}",
+                first.as_nanos(),
+                (prepared - first).as_nanos(),
+                (committed - prepared).as_nanos()
+            );
+            std::mem::swap(&mut original, &mut changed);
+        }
+    }
+}
