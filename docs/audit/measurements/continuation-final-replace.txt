@@ -1,0 +1,25 @@
+
+running 1 test
+test editor::workspace::tests::document_find::perf_bench_dense_replace ... dense	250	false	0	production	2129417	0	5235
+dense	250	false	1	production	1794208	0	5235
+dense	250	false	2	production	1788625	0	5235
+dense	250	false	3	production	1805584	0	5235
+dense	250	false	4	production	1788875	0	5235
+dense	500	false	0	production	2952959	0	10485
+dense	500	false	1	production	2830125	0	10485
+dense	500	false	2	production	2853833	0	10485
+dense	500	false	3	production	2885250	0	10485
+dense	500	false	4	production	2784708	0	10485
+dense	1000	false	0	production	5243959	0	20985
+dense	1000	false	1	production	5055333	0	20985
+dense	1000	false	2	production	5072333	0	20985
+dense	1000	false	3	production	5077958	0	20985
+dense	1000	false	4	production	5026750	0	20985
+dense	1000	true	0	production	1082667	0	12
+dense	1000	true	1	production	1058042	0	12
+dense	1000	true	2	production	1067500	0	12
+dense	1000	true	3	production	1048917	0	12
+dense	1000	true	4	production	1057625	0	12
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3443 filtered out; finished in 0.25s
