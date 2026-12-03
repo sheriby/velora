@@ -198,6 +198,27 @@ impl Editor {
         }
     }
 
+    pub(in crate::editor) fn install_file_origin(
+        &mut self,
+        raw: Vec<u8>,
+        shape: crate::editor::buffer::FileShape,
+    ) {
+        let version = DiskVersion::of(&raw);
+        self.buffer.set_file_origin(raw, shape);
+        self.file_version = Some(version);
+        self.pending_file_version_text = None;
+        // 源码开窗和拖入会先建标签；恢复与自动保存读取的是该标签的磁盘版本。
+        if let Some(tab) = self
+            .workspace
+            .open_documents
+            .iter_mut()
+            .find(|tab| self.file_path.as_ref() == Some(&tab.path))
+        {
+            tab.file_version = version;
+            tab.file_shape = Some(shape);
+        }
+    }
+
     pub(crate) fn sync_workspace_after_document_path_change(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = self.file_path.clone() {
             let previous = self.workspace.active_document.clone();

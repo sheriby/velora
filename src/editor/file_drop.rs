@@ -196,8 +196,7 @@ impl Editor {
             self.replace_document_from_code_source(markdown, path.to_path_buf(), cx);
         }
         if let Some(shape) = shape {
-            self.file_version = Some(DiskVersion::of(&raw));
-            self.buffer.set_file_origin(raw, shape);
+            self.install_file_origin(raw, shape);
         }
         crate::app_menu::record_recent_file_from_editor(path, cx);
         Ok(())

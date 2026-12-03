@@ -1466,8 +1466,7 @@ impl Editor {
         let encoding::LoadedDocument { raw, text, shape } = document;
         let mut editor = Self::from_file_source(cx, text, file_path);
         if let Some(shape) = shape {
-            editor.file_version = Some(DiskVersion::of(&raw));
-            editor.buffer.set_file_origin(raw, shape);
+            editor.install_file_origin(raw, shape);
         }
         editor
     }
@@ -1479,9 +1478,8 @@ impl Editor {
         if raw.is_empty() {
             return;
         }
-        self.file_version = Some(DiskVersion::of(&raw));
         let shape = buffer::FileShape::detect(&raw);
-        self.buffer.set_file_origin(raw, shape);
+        self.install_file_origin(raw, shape);
     }
 
     /// 把导入器记录的「根块消费的行区间」换算成缓冲区字节区间，挂到块上。

@@ -150,7 +150,12 @@ fn restore_recovery_windows(cx: &mut App, restored: &AtomicBool) {
             .source_path
             .as_ref()
             .and_then(|path| crate::editor::encoding::read_document_string(path).ok())
-            .is_some_and(|markdown| markdown == snapshot.markdown)
+            .is_some_and(|markdown| {
+                // 草稿保存缓冲区的 LF 文本，磁盘读回的正文保留原有行尾。
+                markdown == snapshot.markdown
+                    || (markdown.contains('\r')
+                        && crate::editor::encoding::normalize_document_text(&markdown) == snapshot.markdown)
+            })
         {
             if let Err(error) = config::remove_recovery_snapshot(snapshot.id) {
                 eprintln!("failed to remove completed recovery snapshot: {error}");

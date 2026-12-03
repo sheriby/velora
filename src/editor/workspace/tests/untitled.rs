@@ -615,3 +615,78 @@ fn verify_restarted_byte_conflict(cx: &mut TestAppContext, external: &[u8]) {
         assert!(recovered);
     });
 }
+
+#[gpui::test]
+fn acceptance_persistence_direct_open_recovers_encoded_text(cx: &mut TestAppContext) {
+    fixture(cx, |_, view, note| {
+        let path = note.with_file_name("直接打开.txt");
+        let original = b"\xff\xfea\0\r\0\n\0";
+        std::fs::write(&path, original).unwrap();
+        let loaded = crate::editor::encoding::load_document(&path).unwrap();
+        let (editor, view) = view
+            .cx
+            .add_window_view(|_, cx| Editor::from_loaded_document(cx, loaded, Some(path.clone())));
+        editor.update_in(view, |editor, window, cx| {
+            assert!(
+                editor.merge_recovery_snapshot(
+                    &path,
+                    "b\n",
+                    uuid::Uuid::new_v4(),
+                    crate::config::DiskVersion::of(original),
+                    window,
+                    cx,
+                ),
+                "直接打开的标签应接受以原始 UTF-16 字节为基线的恢复稿"
+            );
+        });
+        view.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        view.run_until_parked();
+        assert_eq!(std::fs::read(path).unwrap(), b"\xff\xfeb\0\r\0\n\0");
+    });
+}
+
+#[gpui::test]
+fn acceptance_persistence_drop_autosaves_bom_markdown(cx: &mut TestAppContext) {
+    fixture(cx, |editor, view, note| {
+        let path = note.with_file_name("拖入.md");
+        std::fs::write(&path, b"\xef\xbb\xbftext").unwrap();
+        editor.update(view, |editor, cx| {
+            editor.replace_document_from_path(&path, cx).unwrap()
+        });
+        redraw(view);
+        view.simulate_input("!");
+        let draft = editor.read_with(view, |editor, _| editor.buffer.text());
+        assert!(draft.contains('!'));
+        view.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        view.run_until_parked();
+        assert_eq!(
+            std::fs::read(path).unwrap(),
+            [b"\xef\xbb\xbf".as_slice(), draft.as_bytes()].concat()
+        );
+    });
+}
+
+#[gpui::test]
+fn acceptance_persistence_restart_clears_already_saved_crlf_draft(cx: &mut TestAppContext) {
+    fixture(cx, |_, view, path| {
+        let snapshot = crate::config::RecoverySnapshot {
+            base_version: None,
+            id: uuid::Uuid::new_v4(),
+            source_path: Some(path.clone()),
+            markdown: "已经落盘\n".into(),
+        };
+        std::fs::write(&path, "已经落盘\r\n").unwrap();
+        crate::config::save_recovery_snapshot(&snapshot).unwrap();
+        view.cx
+            .update(|cx| crate::restore_recovery_windows(cx, &Default::default()));
+        assert!(
+            !crate::config::read_recovery_snapshots()
+                .unwrap()
+                .iter()
+                .any(|row| row.id == snapshot.id)
+        );
+        assert_eq!(std::fs::read(path).unwrap(), "已经落盘\r\n".as_bytes());
+    });
+}
