@@ -115,3 +115,9 @@ cargo test --bin velora -- --ignored \
 ## PERF-02 普通段的解析与排队首键
 
 `cargo test --locked --bin velora audit_perf02_import_plain_prose` 的旧实现 token 化次数为 1，修复后为 0，并逐项对照完整解析树和序列化原文。含格式、脚注、链接、换行及转义的输入也逐项对照。Release 窗口测试 `audit_daily_new_workspace_open_ab --ignored --nocapture --test-threads=1` 的 4 个进程全部通过。每次核对初建 128 根、首键的最终字节、全部源码区间和尾段选区。候选在缓存切回首段、末段后，还在排空前读取选区逐字节比较。[Release 原始记录](measurements/perf02-prose-ab.json)
+
+## MER-02 与 RES-05 的持续磁盘配额
+
+旧版在单进程连续生成 520 个公式、并行写 264 对基础图和显示图后，即使等待两秒，三个目录仍分别有 520、264、264 项。修复后回落到 512、256、256。另用八字节预算验证按旧到新驱逐，保留新暂存文件与无关文件。两个 GPUI 测试窗口在文件删除后首次挂载同一个 SVG，仍能解码并共享，关闭最后一个窗口释放解码缓存。
+
+运行 `cargo test --bin velora continuous_writes`、`byte_budget_evicts`、`audit_generated_svg`、`latex_svg_disk_cache`、`mermaid`、`formula_editor_preview`、`audit_closed_document_releases` 的对应 bin 测试过滤器，分别通过 2、1、1、2、50、1、1 项。使用 UUID 临时目录，覆盖文件与字节限额及两窗口持有期。

@@ -73,7 +73,7 @@ impl Hash for MathSource {
 
 #[derive(Clone)]
 struct MathImage {
-    path: PathBuf,
+    svg: crate::components::document_image::GeneratedSvg,
     width: f32,
     height: f32,
 }
@@ -104,7 +104,7 @@ impl Asset for MathAsset {
             .and_then(|rendered| {
                 let size = crate::components::mermaid::svg_intrinsic_size(&rendered.svg)?;
                 Ok(MathImage {
-                    path: rendered.path,
+                    svg: rendered,
                     width: size.width.max(1.0),
                     height: size.height.max(1.0),
                 })
@@ -244,7 +244,7 @@ impl MarkdownPlugin for MathPlugin {
                         .max_w(px(image.width))
                         .aspect_ratio(image.width / image.height)
                         .max_h(rems(24.0))
-                        .child(document_image(image.path).size_full().object_fit(ObjectFit::Contain)),
+                        .child(document_image(image.svg).size_full().object_fit(ObjectFit::Contain)),
                 )
                 .into_any_element(),
             None => div()
@@ -265,7 +265,7 @@ impl MarkdownPlugin for MathPlugin {
         let baseline = px((image.height + f32::from(context.font_size()) * 0.5) * 0.5);
         Some(
             InlineElement::new(
-                document_image(image.path)
+                document_image(image.svg)
                     .debug_selector(|| "ai-math-inline".into())
                     .w(px(image.width))
                     .h(px(image.height))
@@ -346,7 +346,7 @@ impl MarkdownPlugin for DiagramPlugin {
                         .overflow_hidden()
                         .aspect_ratio(rendered.display_width / rendered.display_height.max(1.0))
                         .child(
-                            document_image(rendered.path.clone())
+                            document_image(rendered.image.clone())
                                 .size_full()
                                 .object_fit(ObjectFit::Contain),
                         ),

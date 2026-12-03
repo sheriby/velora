@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 40 项、 In Progress 3 项、 Deferred 8 项、 Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 42 项、 In Progress 1 项、 Deferred 8 项、 Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -49,7 +49,7 @@
 | [GPUI-02](02-gpui-audit.md) | Fixed | 正文图片每帧复制完整主题与语言表，源码确认 | 占位闭包只携带必要 token 和字符串，保持失败提示、缩放和重试 |
 | [RES-02](05-memory-and-resource-audit.md) | Fixed | 搜索驱逐元数据随文件版本无界增长，独立复现 | 清理旧槽，按版本或稳定键更新，限制条数及正文许可；10,000 次同路径更新后与有效条目数同阶 |
 | [RES-04](05-memory-and-resource-audit.md) | Deferred | 干净标签与分屏存多份正文及测量数据，源码确认 | 优先共享只读正文和现场，按预算保留；不牺牲未保存稿与撤销，测打开／切换／关闭 |
-| [MER-02](06-mermaid-audit.md) | In Progress | 图表磁盘缓存随版本积累，源码确认 | base/display 都有后台清理和预算，保留可恢复缓存及并发安全 |
+| [MER-02](06-mermaid-audit.md) | Fixed | 图表磁盘缓存随版本积累，源码确认 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 |
 | [MER-03](06-mermaid-audit.md) | Deferred | 极宽图缩至约 1.5 px 高，预览放大使用同位图。尺寸实测 | 可读性阈值、键盘预览入口与按需矢量／分块渲染，覆盖宽图与 2× 像素密度 |
 | [MD-01](04-markdown-correctness.md) | Fixed | 带空格分隔线被列表吞掉，隔离复现 | 共用块优先级判据，保持原文和容器范围 |
 | [MD-02](04-markdown-correctness.md) | Fixed | 从 2 起步的有序项误打断段落，隔离复现 | 区分列表起始和段落中断，覆盖顶层、容器与独立 2 起步列表 |
@@ -77,7 +77,7 @@
 | [PERF-12](01-performance-audit.md) | Fixed | 普通键入多次线性查找同一根。34,817 根的末段映射 P50 为 119.29 → 20.04 µs，整键 P95 未改善 | 复用现有块位置索引，核准索引实体并保留回退，验收首中末段输入延迟及原文字节 |
 | [PERF-14](03-benchmark-report.md#重用首次解码的文件形状) | Fixed | 文件首次解码已取得形状，挂原字节时再次解码整篇。在 10 MiB UTF-8 样本上该组件可节省 7.47 ms | 把已校验的 FileShape 随文件带到编辑器，保留原始字节，验证 BOM、编码、换行、非法字节、重载和无修改写回 |
 | [RES-03](05-memory-and-resource-audit.md) | Fixed | 关闭分屏后宿主保留少量订阅句柄，源码确认 | 按组生命周期持有，开关循环后句柄数回到基线 |
-| [RES-05](05-memory-and-resource-audit.md) | In Progress | LaTeX 磁盘配额只在首次初始化施行，源码确认 | 在写入与维护路径触发后台修剪，保留正在引用的 SVG |
+| [RES-05](05-memory-and-resource-audit.md) | Fixed | LaTeX 磁盘配额只在首次初始化施行，源码确认 | 公式缓存持续限制到 512 个文件和 64 MiB，以原子替换处理并发写。窗口持有 SVG 正文，最后一个使用者退出后释放解码图。 |
 | [REL-01](13-testing-and-reliability.md) | Fixed | 默认测试包含墙钟比例断言，源码确认 | 改断言为比较／驱逐计数，墙钟数据继续在专用基准收集 |
 
 基线的最后一个正文图片使用者关闭后，GPUI 仍保留解码图。修复版通过双窗口共享、关闭及失效重载回归，基线解释见 [资源专项](05-memory-and-resource-audit.md)。

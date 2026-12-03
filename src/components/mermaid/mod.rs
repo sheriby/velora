@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context as _, anyhow};
-use directories::ProjectDirs;
 use merman::svg::SvgPipeline;
 use merman::{
     Engine, MermaidConfig, OperationControl, RenderOutput, RenderRequest, Renderer, SvgRequest,
@@ -65,7 +64,7 @@ fn memory_cached_render(
     // 磁盘上那份文件是 `img` 元素要读的东西：缓存目录被清理掉之后，内存里还留着
     // 结果但文件已经没了，直接返回就会让图永远加载不出来。文件不在就按未命中走，
     // 那条路会把它重新写出来。一次 `is_file` 仍比两次读盘加两次建目录便宜。
-    rendered.path.is_file().then_some(rendered)
+    rendered.image.path.is_file().then_some(rendered)
 }
 
 fn remember_intrinsic(base_key: &str, size: MermaidSvgSize) {
@@ -115,10 +114,7 @@ pub(crate) struct MermaidSource {
 /// Result of rendering a Mermaid diagram into an SVG cache file.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MermaidSvgRender {
-    /// Path to the SVG file consumed by GPUI's image element.
-    pub(crate) path: PathBuf,
-    /// SVG document content, used by export paths.
-    pub(crate) svg: String,
+    pub(crate) image: crate::components::document_image::GeneratedSvg,
     /// Concrete display width encoded into the cached SVG.
     pub(crate) display_width: f32,
     /// Concrete display height encoded into the cached SVG.
@@ -231,8 +227,7 @@ fn render_mermaid_display_cached(source: &MermaidSource, available_width: f32, r
         let (start, end) = svg_root_tag_range(&svg)?;
         let size = svg_root_explicit_size(&svg[start..end])?;
         let rendered = MermaidSvgRender {
-            path: display_path,
-            svg,
+            image: crate::components::document_image::GeneratedSvg { path: display_path, svg: svg.into() },
             display_width: size.width,
             display_height: size.height,
             display_scale: scale,
@@ -244,8 +239,7 @@ fn render_mermaid_display_cached(source: &MermaidSource, available_width: f32, r
     let (svg, size) = scale_mermaid_svg_for_display(&base_svg, scale)?;
     write_svg_cache(&display_path, &svg)?;
     let rendered = MermaidSvgRender {
-        path: display_path,
-        svg,
+        image: crate::components::document_image::GeneratedSvg { path: display_path, svg: svg.into() },
         display_width: size.width,
         display_height: size.height,
         display_scale: scale,
@@ -473,16 +467,7 @@ fn read_svg_cache(path: &Path) -> Option<String> {
 /// 写 SVG 缓存：同目录 `<name>.<pid>.tmp` + rename，半截文件不会顶掉
 /// 好档。base 与 display 共用。
 fn write_svg_cache(path: &Path, svg: &str) -> anyhow::Result<()> {
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let temp = path.with_file_name(format!("{file_name}.{}.{}.tmp", std::process::id(), uuid::Uuid::new_v4()));
-    fs::write(&temp, svg).with_context(|| {
-        format!("failed to write Mermaid SVG cache temp '{}'", temp.display())
-    })?;
-    fs::rename(&temp, path)
-        .with_context(|| format!("failed to install Mermaid SVG cache '{}'", path.display()))
+    super::svg_cache::write(path, svg, super::svg_cache::MERMAID_LAYER)
 }
 
 /// gpui 的 img 管线把 SVG 按双倍过采样栅格化，单边超过 8192 设备像素时会在
@@ -709,12 +694,15 @@ fn svg_root_attrs(root_tag: &str) -> Vec<SvgRootAttr> {
 }
 
 fn mermaid_cache_dir() -> anyhow::Result<PathBuf> {
-    let root = ProjectDirs::from("app", "velora", "velora")
-        .map(|dirs| dirs.cache_dir().to_path_buf())
-        .unwrap_or_else(|| std::env::temp_dir().join("velora"));
-    let dir = root.join("mermaid-svg");
+    let dir = super::svg_cache::root().join("mermaid-svg");
     fs::create_dir_all(&dir)
         .with_context(|| format!("failed to create Mermaid SVG cache '{}'", dir.display()))?;
+    static STARTUP: std::sync::Once = std::sync::Once::new();
+    STARTUP.call_once(|| {
+        for layer in ["base", "display"] {
+            super::svg_cache::schedule(&dir.join(layer), super::svg_cache::MERMAID_LAYER);
+        }
+    });
     Ok(dir)
 }
 
@@ -794,13 +782,39 @@ mod tests {
     static TEST_RENDERER_CALLS: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
 
     #[test]
+    fn audit_mer02_continuous_writes_bound_both_svg_directories() {
+        let root = std::env::temp_dir().join(format!("velora-diagrams-{}", uuid::Uuid::new_v4()));
+        let dirs = [root.join("base"), root.join("display")];
+        for dir in &dirs { std::fs::create_dir_all(dir).unwrap(); }
+        std::thread::scope(|scope| {
+            for dir in &dirs {
+                scope.spawn(|| {
+                    for key in 0..264 {
+                        write_svg_cache(&dir.join(format!("{key}.svg")), "<svg></svg>").unwrap();
+                    }
+                });
+            }
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let counts = loop {
+            let counts = dirs.each_ref().map(|dir| std::fs::read_dir(dir).unwrap().count());
+            if counts.iter().all(|count| *count <= 256) || std::time::Instant::now() >= deadline {
+                break counts;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(counts, [256; 2], "图表两层缓存仍占用 {counts:?} 个文件");
+    }
+
+    #[test]
     fn themed_mermaid_uses_distinct_svg_and_cache_entries() {
         let raw = format!("```mermaid\nflowchart LR\n A[Theme {}] --> B[Result]\n```", uuid::Uuid::new_v4());
         let source = parse_mermaid_fence_source(&raw).unwrap();
         let light = render_mermaid_svg_for_theme(&source, 600.0, false).unwrap();
         let dark = render_mermaid_svg_for_theme(&source, 600.0, true).unwrap();
-        assert_ne!(light.path, dark.path, "主题必须进入 SVG 缓存键");
-        assert_ne!(light.svg, dark.svg, "深色图表必须由相应的渲染主题生成");
+        assert_ne!(light.image.path, dark.image.path, "主题必须进入 SVG 缓存键");
+        assert_ne!(light.image.svg, dark.image.svg, "深色图表必须由相应的渲染主题生成");
     }
 
     #[test]
@@ -809,7 +823,7 @@ mod tests {
         let source = parse_mermaid_fence_source(&raw).unwrap();
         let light = render_mermaid_svg_for_theme(&source, 600.0, false).unwrap();
         let dark = render_mermaid_svg_for_theme(&source, 600.0, true).unwrap();
-        assert_eq!(light.svg, dark.svg, "应用外观只提供默认值，不能覆盖图表自身的主题");
+        assert_eq!(light.image.svg, dark.image.svg, "应用外观只提供默认值，不能覆盖图表自身的主题");
     }
 
     fn test_renderer(source: &str) -> anyhow::Result<String> {
@@ -1107,16 +1121,16 @@ flowchart TD
         assert!(rendered.display_height > 1.0);
         assert!(rendered.display_scale > 0.0 && rendered.display_scale <= 1.0);
         assert!(
-            rendered
+            rendered.image
                 .svg
                 .contains(&format!("width=\"{:.3}\"", rendered.display_width))
         );
         assert!(
-            rendered
+            rendered.image
                 .svg
                 .contains(&format!("height=\"{:.3}\"", rendered.display_height))
         );
-        assert!(rendered.path.exists());
+        assert!(rendered.image.path.exists());
     }
 
     #[test]
@@ -1255,7 +1269,7 @@ flowchart TD
         );
         assert_eq!(renderer_calls(&source.body), 1);
 
-        remove_cache_file(&first.path);
+        remove_cache_file(&first.image.path);
         remove_cache_file(&base_path);
     }
 
@@ -1270,12 +1284,12 @@ flowchart TD
         let first = render_mermaid_svg_for_display_with(&source, 720.0, test_renderer)
             .expect("first render");
         assert_eq!(renderer_calls(&source.body), 1);
-        let display_path = first.path.clone();
+        let display_path = first.image.path.clone();
 
         let second = render_mermaid_svg_for_display_with(&source, 720.0, test_renderer)
             .expect("cached render");
         assert_eq!(renderer_calls(&source.body), 1);
-        assert_eq!(second.path, display_path);
+        assert_eq!(second.image.path, display_path);
         assert_eq!(second.display_width, first.display_width);
         assert_eq!(second.display_height, first.display_height);
 
@@ -1294,16 +1308,16 @@ flowchart TD
         let first = render_mermaid_svg_for_display_with(&source, 720.0, test_renderer)
             .expect("first render");
         assert_eq!(renderer_calls(&source.body), 1);
-        remove_cache_file(&first.path);
+        remove_cache_file(&first.image.path);
 
         let second = render_mermaid_svg_for_display_with(&source, 720.0, test_renderer)
             .expect("display rebuild");
         assert_eq!(renderer_calls(&source.body), 1);
-        assert!(second.path.exists());
+        assert!(second.image.path.exists());
         assert_eq!(second.display_width, first.display_width);
         assert_eq!(second.display_height, first.display_height);
 
-        remove_cache_file(&second.path);
+        remove_cache_file(&second.image.path);
         remove_cache_file(&base_path);
     }
 
@@ -1322,13 +1336,13 @@ flowchart TD
         let wide = render_mermaid_svg_for_display_with(&source, 900.0, test_renderer)
             .expect("wide render");
         assert_eq!(renderer_calls(&source.body), 1);
-        assert!(wide.path.exists());
+        assert!(wide.image.path.exists());
         assert!(narrow.display_width <= 64.0);
         assert!(wide.display_width > narrow.display_width);
-        assert_ne!(narrow.path, wide.path);
+        assert_ne!(narrow.image.path, wide.image.path);
 
-        remove_cache_file(&narrow.path);
-        remove_cache_file(&wide.path);
+        remove_cache_file(&narrow.image.path);
+        remove_cache_file(&wide.image.path);
         remove_cache_file(&base_path);
     }
 
@@ -1350,7 +1364,7 @@ flowchart TD
             "缓存命中不能还原为未缩放宽度"
         );
         assert!((second.display_height - first.display_height).abs() < 0.001);
-        remove_cache_file(&first.path);
+        remove_cache_file(&first.image.path);
         remove_cache_file(
             &mermaid_base_cache_path(&mermaid_cache_key(&source.body)).expect("基础路径"),
         );

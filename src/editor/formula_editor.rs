@@ -10,7 +10,7 @@
 
 use crate::components::document_image::document_image;
 use std::ops::Range;
-use std::path::PathBuf;
+use crate::components::document_image::GeneratedSvg;
 use std::time::{Duration, Instant};
 
 /// 浮层输入的粘贴/插入文本归一：与整篇导入共用同一份 CRLF 口径
@@ -312,7 +312,7 @@ pub(crate) struct FormulaEditorState {
     pub(crate) category: LatexCategory,
     /// 草稿的实时预览：ratex 渲染好的缓存 SVG。渲染失败时为 Err（界面上
     /// 显示 LaTeX 源码 + 错误），空草稿为 None（显示占位提示）。
-    pub(crate) preview_path: Option<PathBuf>,
+    pub(crate) preview_svg: Option<GeneratedSvg>,
     /// 草稿布局的 memo：键是（草稿、选区、代码字体、主题），渲染、光标、
     /// 补全浮层与命中四处共用，避免每帧/每次指针事件重跑整份 shape_text。
     measure_cache: Option<(FormulaMeasureKey, std::rc::Rc<Vec<DraftLineLayout>>)>,
@@ -569,7 +569,7 @@ impl Editor {
             category: LatexCategory::Structures,
             initial_draft: draft.clone(),
             draft,
-            preview_path: None,
+            preview_svg: None,
             measure_cache: None,
             preview_theme: None,
             preview_error: None,
@@ -646,7 +646,7 @@ impl Editor {
         // 上一轮还没跑完的调度直接取消，别让它把过期结果写回来。
         state.preview_task = None;
         if state.draft.trim().is_empty() {
-            state.preview_path = None;
+            state.preview_svg = None;
             state.preview_error = None;
             state.preview_theme = None;
             return;
@@ -687,11 +687,11 @@ impl Editor {
                 }
                 match rendered {
                     Ok(rendered) => {
-                        state.preview_path = Some(rendered.path);
+                        state.preview_svg = Some(rendered);
                         state.preview_error = None;
                     }
                     Err(err) => {
-                        state.preview_path = None;
+                        state.preview_svg = None;
                         state.preview_error = Some(err.to_string());
                     }
                 }
@@ -1583,7 +1583,7 @@ impl Editor {
         let top = ((viewport.height - panel_height) / 2.0).max(px(PANEL_VIEWPORT_MARGIN));
 
         // ===== 预览区 =====
-        let preview_element: AnyElement = if let Some(path) = &state.preview_path {
+        let preview_element: AnyElement = if let Some(path) = &state.preview_svg {
             document_image(path.clone())
                 .max_h(px(PREVIEW_HEIGHT - 16.0))
                 .max_w(px(PANEL_WIDTH - 48.0))
@@ -1834,7 +1834,7 @@ impl Editor {
                 preview_color,
                 preview_size,
             ) {
-                Ok(rendered) => document_image(rendered.path)
+                Ok(rendered) => document_image(rendered)
                     .flex_shrink_0()
                     .max_h(px(CELL * 0.72))
                     .max_w(px(cell_width * 0.9))
@@ -1873,7 +1873,7 @@ impl Editor {
                             preview_color,
                             preview_size,
                         ) {
-                            Ok(rendered) => document_image(rendered.path)
+                            Ok(rendered) => document_image(rendered)
                                 .max_h(px(20.0))
                                 .max_w(px(72.0))
                                 .object_fit(ObjectFit::Contain)

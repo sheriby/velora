@@ -378,7 +378,7 @@ async fn formula_editor_draft_previews_and_applies(cx: &mut TestAppContext) {
         assert_eq!(state.draft, "\\frac{}{}");
         assert_eq!(state.selected_range.start, "\\frac{".len());
         assert!(
-            state.preview_path.is_none(),
+            state.preview_svg.is_none(),
             "防抖窗口内预览该还没刷出来"
         );
     });
@@ -387,7 +387,7 @@ async fn formula_editor_draft_previews_and_applies(cx: &mut TestAppContext) {
     editor.read_with(cx, |editor, _cx| {
         let state = editor.formula_editor.as_ref().expect("弹窗该开着");
         assert!(
-            state.preview_path.is_some(),
+            state.preview_svg.is_some(),
             "防抖到期后该渲染出预览"
         );
     });
@@ -2850,7 +2850,7 @@ async fn formula_editor_preview_follows_theme_changes(cx: &mut TestAppContext) {
             .formula_editor
             .as_ref()
             .expect("弹窗该开着")
-            .preview_path
+            .preview_svg
             .clone()
     });
     assert!(before.is_some(), "前置：预览已渲染");
@@ -2872,11 +2872,11 @@ async fn formula_editor_preview_follows_theme_changes(cx: &mut TestAppContext) {
     editor.read_with(cx, |editor, _cx| {
         let state = editor.formula_editor.as_ref().expect("弹窗该开着");
         assert!(
-            state.preview_path.is_some(),
+            state.preview_svg.is_some(),
             "切主题后预览仍应存在"
         );
         assert_ne!(
-            state.preview_path, before,
+            state.preview_svg, before,
             "切主题后预览要按新颜色重渲，不能停在旧缓存"
         );
     });

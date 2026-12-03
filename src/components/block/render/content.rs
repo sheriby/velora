@@ -25,7 +25,7 @@ impl Block {
                 .items_center()
                 .h(px(math_size * 1.65))
                 .child(
-                    document_image(rendered.path)
+                    document_image(rendered)
                         .max_h(px(math_size * 1.65))
                         .object_fit(ObjectFit::Contain),
                 )

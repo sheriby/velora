@@ -46,7 +46,7 @@
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |
 | RES-04 | Deferred | — | 干净标签、分屏各自保留正文或测量数据，切换恢复依赖独立焦点、选区和撤销现场。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
-| MER-02 | In Progress | — | base、display 两套缓存无持续磁盘配额。已挂载的 GPUI 图像和导出可能仍要打开文件。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| MER-02 | Fixed | 本次 SVG 缓存修复 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 | `audit_mer02_continuous_writes_bound_both_svg_directories` |
 | MER-03 | Deferred | — | 宽链全图缩略后高度约 1.49 像素，预览继续放大该位图会损失文字清晰度。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | IME-02 | Blocked | — | Windows 组合结束、候选位置及焦点迁移依赖 IMM 消息顺序，本机为 macOS ARM64。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | UI-02 | Deferred | — | 折叠按钮、任务框有鼠标入口，缺键盘焦点和展开或勾选状态的可访问操作。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
@@ -57,6 +57,6 @@
 | DEP-03 | Deferred | — | 已保存本机 SDK、链接器、Rust、子模块与关键文件哈希。CI runner、打包工具和外部资源仍会漂移，安装包归属及双构建一致性待验。[构建环境记录](measurements/remediation-environment.json) | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | REL-02 | Fixed | 1ab88e48 | 导出错误原来可在成功测试中提前返回。成功组使用 CI 指定的浏览器并核验格式、页或长图尺寸；用假浏览器会失败。 | `render_pdf_from_print_html_uses_chromium_print_pipeline`、`long_image_height_covers_content_beyond_the_viewport` |
 | PERF-12 | Fixed | 9262702a | 当前根无需从头枚举，先查文档已有位置索引并核对实体，缺失时回退。512 段最后一根定位访问不超过两次。 | `audit_tail_mapping_uses_indexed_root_location` |
-| RES-05 | In Progress | — | LaTeX SVG 配额只在初始化时施行，长会话会超过磁盘预算。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| RES-05 | Fixed | 本次 SVG 缓存修复 | 公式缓存持续限制到 512 个文件和 64 MiB，以原子替换处理并发写。窗口持有 SVG 正文，最后一个使用者退出后释放解码图。 | `audit_res05_continuous_writes_enforce_the_disk_quota_in_one_session` |
 | FS-10 | Fixed | 6535223d | 已绑定草稿无条件走 Markdown 打开入口。按既有文件模式、视图及编码恢复；切回缓存标签后复核实际磁盘版本。保存恢复稿得到带 BOM 的 UTF-16LE、CRLF 和原有井号。 | `audit_recovery_merge_keeps_txt_mode_and_file_bytes` |
 | FS-11 | Fixed | 本轮及 `0ba9d819` | 保存以打开或上次成功写出的原始字节为依据。另存同路径、工作区后台及分屏共享文档校验同一 SHA-256；字节相同才允许替换。重启快照用独立字段保存字节身份，旧数字哈希随独立草稿恢复。 | `audit_fs11_background_close_keeps_external_bom_and_dirty_tab`、`audit_fs11_split_save_keeps_external_line_endings_and_shared_draft`、`audit_fs11_restarted_session_keeps_format_change_and_recovers_draft`、[原生进程](measurements/fs11-native-recovery.json) |

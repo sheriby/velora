@@ -275,7 +275,7 @@ impl Editor {
                     preview_color,
                     preview_size,
                 ) {
-                    Ok(rendered) => document_image(rendered.path)
+                    Ok(rendered) => document_image(rendered)
                         .max_h(px(preview_size * 1.65))
                         .object_fit(ObjectFit::Contain)
                         .into_any_element(),

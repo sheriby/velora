@@ -268,9 +268,9 @@ impl Block {
                                     &rendered, cx,
                                 )
                                 .map(gpui::ImageSource::from)
-                                .unwrap_or_else(|| rendered.path.into())
+                                .unwrap_or_else(|| rendered.into())
                             } else {
-                                rendered.path.into()
+                                rendered.into()
                             };
                             div()
                                 .w_full()
@@ -383,7 +383,7 @@ impl Block {
                 let display_width = rendered.display_width.max(1.0);
                 let display_height = rendered.display_height.max(1.0);
                 let markdown = source.raw.clone();
-                let image = document_image(rendered.path)
+                let image = document_image(rendered.image)
                     .debug_selector(|| "mermaid-diagram-image".to_string())
                     .w(px(display_width))
                     .h(px(display_height))

@@ -221,7 +221,7 @@ impl Editor {
             (viewport.width - width) / 2.0 + preview.pan.x,
             (viewport.height - height) / 2.0 + preview.pan.y,
         );
-        let path = preview.rendered.path.clone();
+        let source = preview.rendered.image.clone();
         let overlay_focus = preview.focus.clone();
         let owner = cx.entity().downgrade();
         let c = &theme.colors;
@@ -396,7 +396,7 @@ impl Editor {
                 }),
             )
             .child(
-                document_image(path)
+                document_image(source)
                     .debug_selector(|| "mermaid-preview-image".into())
                     .absolute()
                     .left(origin.x)
@@ -672,7 +672,7 @@ mod theme_tests {
                 .as_ref()
                 .unwrap()
                 .rendered
-                .path
+                .image.path
                 .clone()
         });
         cx.update(|_, cx| {
@@ -685,7 +685,7 @@ mod theme_tests {
         editor.read_with(cx, |editor, _| {
             let preview = editor.mermaid_preview.as_ref().unwrap();
             assert_ne!(
-                preview.rendered.path, path,
+                preview.rendered.image.path, path,
                 "预览已打开时也要按新外观更新图表"
             );
             assert_eq!(preview.scale(), 2.0, "换主题不能清除用户缩放");

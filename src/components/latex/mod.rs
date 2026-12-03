@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context as _, anyhow};
-use directories::ProjectDirs;
 use gpui::{Hsla, Rgba};
 
 #[cfg(test)]
@@ -229,14 +228,7 @@ fn keep_segments_with_formula(segments: Vec<DisplayMathSegment>) -> Option<Vec<D
     )
 }
 
-/// Result of rendering display math into an SVG cache file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LatexSvgRender {
-    /// Path to the SVG file consumed by GPUI's image element.
-    pub(crate) path: PathBuf,
-    /// SVG document content, used by export paths.
-    pub(crate) svg: String,
-}
+pub(crate) type LatexSvgRender = crate::components::document_image::GeneratedSvg;
 
 /// 已栅格化的编辑预览图上限：每次编辑换一份新图，只留最近几份。
 const PREVIEW_IMAGE_CACHE_SIZE: usize = 4;
@@ -417,7 +409,7 @@ fn render_latex_svg_to_cache(
     let svg = read_or_render_latex_svg_cache(&path, || {
         render_latex_to_svg(latex, text_color, font_size, math_layout)
     })?;
-    let rendered = LatexSvgRender { path, svg };
+    let rendered = LatexSvgRender { path, svg: svg.into() };
     // 草稿每次编辑都会产生新键，限制进程内缓存避免长期编辑累积整份 SVG。
     if cache.renders.len() >= 256 && let Some(oldest) = cache.order.pop_front() {
         cache.renders.remove(&oldest);
@@ -438,19 +430,7 @@ fn read_or_render_latex_svg_cache(
         return Ok(svg);
     }
     let svg = render()?;
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let temp = path.with_file_name(format!(
-        "{file_name}.{}.{}.tmp",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    fs::write(&temp, &svg)
-        .with_context(|| format!("failed to write LaTeX SVG cache temp '{}'", temp.display()))?;
-    fs::rename(&temp, path)
-        .with_context(|| format!("failed to install LaTeX SVG cache '{}'", path.display()))?;
+    super::svg_cache::write(path, &svg, super::svg_cache::LATEX)?;
     Ok(svg)
 }
 
@@ -554,80 +534,11 @@ pub(crate) fn starts_display_math_block(line: &str) -> bool {
 }
 
 fn latex_cache_dir() -> anyhow::Result<PathBuf> {
-    let root = ProjectDirs::from("app", "velora", "velora")
-        .map(|dirs| dirs.cache_dir().to_path_buf())
-        .unwrap_or_else(|| std::env::temp_dir().join("velora"));
-    let dir = root.join("latex-svg");
+    let dir = super::svg_cache::root().join("latex-svg");
     fs::create_dir_all(&dir)
         .with_context(|| format!("failed to create LaTeX SVG cache '{}'", dir.display()))?;
-    // 首次解析（每进程一次）顺手清一遍：草稿每键都是新键，每个中间态都落一个
-    // SVG，没有清理就会无限增长（评审 P217）。
-    prune_latex_svg_cache(&dir, LATEX_SVG_CACHE_MAX_FILES);
+    super::svg_cache::schedule(&dir, super::svg_cache::LATEX);
     Ok(dir)
-}
-
-/// 磁盘缓存的条数上限：进程内 LRU 已是 256，磁盘留两倍的余量。
-const LATEX_SVG_CACHE_MAX_FILES: usize = 512;
-
-/// 写缓存残留的安全余量：一个在途渲染从建出 `.tmp` 到 rename 只有毫秒级，且
-/// 可能来自并行运行的另一个实例。截止线前的 `.tmp` 一个都不删。
-const LATEX_TMP_SWEEP_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// 清理 LaTeX SVG 磁盘缓存，返回删除的文件数：
-/// 超出 `max_files` 的 `.svg` 按 mtime 最旧先删；超过安全余量的 `.tmp`（写缓存
-/// 时崩溃/断电的产物，永远不会成为有效档）一并清掉。文件与目录统计失败按
-/// 「没得清」处理——清理失败不该挡住渲染路径，下次首解析还会再来。
-fn prune_latex_svg_cache(dir: &std::path::Path, max_files: usize) -> usize {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
-    };
-    let mut svg_files: Vec<(std::path::PathBuf, std::time::SystemTime)> = Vec::new();
-    let mut stale_tmps: Vec<std::path::PathBuf> = Vec::new();
-    let now = std::time::SystemTime::now();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !entry.metadata().map(|meta| meta.is_file()).unwrap_or(false) {
-            continue;
-        }
-        let modified = entry
-            .metadata()
-            .ok()
-            .and_then(|meta| meta.modified().ok());
-        match path.extension().and_then(|extension| extension.to_str()) {
-            Some("svg") => {
-                if let Some(modified) = modified {
-                    svg_files.push((path, modified));
-                }
-            }
-            Some("tmp") => {
-                let stale = modified
-                    .is_some_and(|modified| match now.duration_since(modified) {
-                        Ok(age) => age > LATEX_TMP_SWEEP_GRACE,
-                        Err(_) => false,
-                    });
-                if stale {
-                    stale_tmps.push(path);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut removed = stale_tmps.len();
-    for path in stale_tmps {
-        if let Err(error) = fs::remove_file(&path) {
-            eprintln!("清理 LaTeX 缓存临时文件 '{}' 失败：{error}", path.display());
-        }
-    }
-    if svg_files.len() > max_files {
-        svg_files.sort_by_key(|(_, modified)| *modified);
-        let excess = svg_files.len() - max_files;
-        for (path, _) in svg_files.into_iter().take(excess) {
-            if fs::remove_file(&path).is_ok() {
-                removed += 1;
-            }
-        }
-    }
-    removed
 }
 
 fn svg_color(color: Hsla) -> String {
@@ -660,6 +571,11 @@ fn recolor_default_black(svg: &str, color: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::components::svg_cache::{self, LATEX};
+    fn prune_latex_svg_cache(dir: &std::path::Path, max_files: usize) -> usize {
+        svg_cache::prune(dir, svg_cache::Budget { files: max_files, ..LATEX })
+    }
+
     use super::*;
     use gpui::rgba;
 
@@ -716,6 +632,26 @@ mod tests {
 
     /// 磁盘缓存必须有清理入口（评审 P217）：草稿每键都是新键，每个中间态都在
     /// 缓存目录永久落一个 SVG，没有清理就会无限增长。条数超限删最旧的。
+    #[test]
+    fn audit_res05_continuous_writes_enforce_the_disk_quota_in_one_session() {
+        let root = std::env::temp_dir().join(format!("velora-latex-session-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        for key in 0..LATEX.files + 8 {
+            let path = root.join(format!("{key}.svg"));
+            read_or_render_latex_svg_cache(&path, || Ok("<svg></svg>".into())).unwrap();
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let count = loop {
+            let count = fs::read_dir(&root).unwrap().count();
+            if count <= LATEX.files || std::time::Instant::now() >= deadline {
+                break count;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(count, LATEX.files, "长会话仍占用 {count} 个公式文件");
+    }
+
     #[test]
     fn latex_svg_disk_cache_prunes_the_oldest_beyond_the_cap() {
         let root =
