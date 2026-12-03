@@ -151,3 +151,7 @@ cargo test --bin velora -- --ignored \
 `audit_ui02_heading_and_task_expose_named_controls` 原先找不到具名角色；换用控件后首轮键盘测试暴露 Enter 仍落入正文换行动作。分离子控件键位上下文后，遍历焦点、发送完整的按下和松开事件，Space 将缓冲改为已勾选，Enter 将标题标为折叠。另跑 `heading_fold`、`checkbox`、`reading_mode`、`undo_history_deltas`。
 
 FS-11 原生探针现在自行创建隔离应用包及用户配置。以 `python3 -B scripts/audit/recovery_byte_versions.py target/release/velora --output target/fs11-self-contained.json` 独立复跑，四组最终字节与草稿保留断言均与既存原始记录吻合。
+
+## PERF-05 大表格
+
+`audit_perf05_stable_table_redraw_scales_with_visible_rows` 原先在一次通知和绘制中构造 768 行、计算 1,540 个单元格指纹。对同一个 384×2 表格，现在构造 50 行、指纹为零；跳至 384 行的第二列输入后，缓冲末行含新字，窗口缩窄后仍有 385 个有序的行边界。`table_` 共 209 项通过。

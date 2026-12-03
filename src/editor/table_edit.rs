@@ -731,7 +731,7 @@ impl Editor {
             .collect::<Vec<_>>();
 
         table_block.update(cx, {
-            let runtime = TableRuntime { header, rows };
+            let runtime = TableRuntime::new(header, rows);
             move |block, _cx| block.set_table_runtime(runtime.clone())
         });
     }
@@ -834,7 +834,7 @@ impl Editor {
                 header,
                 rows,
                 alignments,
-            });
+            }.into());
         });
     }
 
@@ -876,7 +876,7 @@ impl Editor {
         }
         let cell_title = binding.cell.read(cx).record.title.clone();
         binding.table_block.update(cx, move |block, _cx| {
-            let Some(table) = block.record.table.as_mut() else {
+            let Some(table) = block.record.table.as_mut().map(std::sync::Arc::make_mut) else {
                 return;
             };
             if position.row == 0 {
@@ -947,7 +947,7 @@ impl Editor {
 
         self.sync_table_record_from_runtime(table_block, cx);
 
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         if visual_row > table.rows.len() {
@@ -966,7 +966,7 @@ impl Editor {
         table.insert_body_row(new_visual_row - 1);
 
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         let anchor_column = anchor.map(|cell| cell.column);
@@ -1014,7 +1014,7 @@ impl Editor {
 
         self.sync_table_record_from_runtime(table_block, cx);
 
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         if column >= table.column_count() {
@@ -1035,7 +1035,7 @@ impl Editor {
         table.insert_column(new_column, alignment);
 
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         let anchor_row = anchor.map(|cell| cell.row);
@@ -1131,7 +1131,7 @@ impl Editor {
         }
 
         self.sync_table_record_from_runtime(table_block, cx);
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         let started_local_capture = if self.pending_undo_capture.is_none() {
@@ -1142,7 +1142,7 @@ impl Editor {
         };
         table.set_column_alignment(column, alignment);
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         let selection = TableAxisSelection {
@@ -1176,7 +1176,7 @@ impl Editor {
         }
 
         self.sync_table_record_from_runtime(table_block, cx);
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         let next_row = if delta < 0 {
@@ -1200,7 +1200,7 @@ impl Editor {
         };
         table.swap_visual_rows(visual_row, next_row);
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         let selection = TableAxisSelection {
@@ -1241,7 +1241,7 @@ impl Editor {
         }
 
         self.sync_table_record_from_runtime(table_block, cx);
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         let next_column = if delta < 0 {
@@ -1263,7 +1263,7 @@ impl Editor {
         };
         table.swap_columns(column, next_column);
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         let selection = TableAxisSelection {
@@ -1303,7 +1303,7 @@ impl Editor {
         }
 
         self.sync_table_record_from_runtime(table_block, cx);
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         if row_index >= table.rows.len() {
@@ -1318,7 +1318,7 @@ impl Editor {
         table.remove_body_row(row_index);
         let remaining_body_rows = table.rows.len();
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         // Row selections are addressed by visual index, where the first body row
@@ -1371,7 +1371,7 @@ impl Editor {
         }
 
         self.sync_table_record_from_runtime(table_block, cx);
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         // The first body row is promoted into the header, so there must be at
@@ -1387,7 +1387,7 @@ impl Editor {
         };
         table.remove_header_row();
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         self.clear_table_axis_selection(cx);
@@ -1415,7 +1415,7 @@ impl Editor {
         }
 
         self.sync_table_record_from_runtime(table_block, cx);
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return;
         };
         if table.column_count() <= 1 || column >= table.column_count() {
@@ -1430,7 +1430,7 @@ impl Editor {
         table.remove_column(column);
         let focus_column = column.min(table.column_count().saturating_sub(1));
         table_block.update(cx, move |block, _cx| {
-            block.record.table = Some(table.clone());
+            block.record.table = Some(table.into());
         });
         self.rebuild_table_runtimes(cx);
         let selection = TableAxisSelection {

@@ -52,7 +52,7 @@ impl Block {
     }
 
     pub(crate) fn set_table_runtime(&mut self, runtime: TableRuntime) {
-        self.table_runtime = Some(runtime);
+        self.table_runtime = Some(runtime.into());
     }
 
     pub(crate) fn clear_table_runtime(&mut self) {

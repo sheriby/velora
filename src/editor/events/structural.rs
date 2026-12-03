@@ -256,7 +256,7 @@ impl Editor {
     ) -> bool {
         // Capture any in-progress cell edits before mutating the record.
         self.sync_table_record_from_runtime(table_block, cx);
-        let Some(mut table) = table_block.read(cx).record.table.clone() else {
+        let Some(mut table) = table_block.read(cx).record.table.as_deref().cloned() else {
             return false;
         };
         let Some(row) = parse_table_body_row(text, table.column_count()) else {
@@ -266,7 +266,7 @@ impl Editor {
         self.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
         table.rows.push(row);
         table_block.update(cx, |block, cx| {
-            block.record.table = Some(table);
+            block.record.table = Some(table.into());
             cx.notify();
         });
 

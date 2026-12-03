@@ -77,6 +77,12 @@ impl Render for Editor {
         if self.split_workspace.is_some() {
             return self.render_split_workspace(window, cx);
         }
+        if let Some(binding) = self.active_entity_id.and_then(|id| self.table_cell_binding(id))
+            && let Some(runtime) = &binding.table_block.read(cx).table_runtime
+            && runtime.rows.len() >= 128 && runtime.pinned_row.replace(binding.position.body_row_index()) != binding.position.body_row_index()
+        {
+            binding.table_block.update(cx, |_, cx| cx.notify());
+        }
         if self.split_active { self.apply_pending_focus(window, cx); }
         else { self.pending_focus = None; }
         self.apply_pending_scroll_into_view(window, cx);

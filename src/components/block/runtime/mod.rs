@@ -353,7 +353,7 @@ pub struct Block {
     /// 高亮代数：高亮结果变化时递增，进 shape 备忘键——否则围栏状态级联
     /// 更新（块文本没变）后新配色上不了屏。
     highlight_generation: u64,
-    pub(crate) table_runtime: Option<TableRuntime>,
+    pub(crate) table_runtime: Option<std::sync::Arc<TableRuntime>>,
     pub(crate) table_container_width: Option<Pixels>,
     /// 父元素圆角不会裁切子背景，四个外角需要落到对应单元格上。
     pub(crate) table_cell_corner_radii: Corners<Pixels>,
@@ -968,9 +968,17 @@ impl LongLinePlan {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct TableLayoutSource(pub std::sync::Weak<crate::components::TableData>);
+
+impl PartialEq for TableLayoutSource {
+    fn eq(&self, other: &Self) -> bool { self.0.ptr_eq(&other.0) }
+}
+
 /// 表格列宽备忘的键：主题代数 + 字号 + 容器宽 + 每列内容指纹。
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ColumnLayoutMemo {
+    pub table: TableLayoutSource,
     pub theme_fingerprint: u64,
     pub code_size_bits: u32,
     pub text_size_bits: u32,

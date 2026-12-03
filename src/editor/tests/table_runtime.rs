@@ -1320,3 +1320,64 @@ async fn row_axis_bands_stay_inside_the_table(cx: &mut TestAppContext) {
     }
 }
 
+
+#[gpui::test]
+fn audit_perf05_stable_table_redraw_scales_with_visible_rows(cx: &mut TestAppContext) {
+    use crate::components::markdown::table::{BUILT_BODY_ROWS, FINGERPRINTED_CELLS};
+    init_editor_test_app(cx);
+    let source = format!("| A | B |\n|---|---|\n{}", "| x | y |\n".repeat(384));
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    for _ in 0..4 {
+        redraw(view);
+    }
+    let table = editor.read_with(view, |editor, _| {
+        editor.document.first_root().unwrap().clone()
+    });
+    FINGERPRINTED_CELLS.set(0);
+    BUILT_BODY_ROWS.set(0);
+    table.update(view, |_, cx| cx.notify());
+    view.update(|window, cx| window.draw(cx).clear(cx));
+    let rows = BUILT_BODY_ROWS.get();
+    let cells = FINGERPRINTED_CELLS.get();
+    eprintln!("384 行稳定帧，构造 {rows} 行，计算 {cells} 个单元格指纹");
+    assert_eq!(cells, 0);
+    assert!((1..100).contains(&rows));
+    let position = crate::components::TableCellPosition {
+        row: 384,
+        column: 1,
+    };
+    editor.update(view, |editor, cx| {
+        assert!(editor.focus_table_cell_position(&table, position, cx))
+    });
+    for _ in 0..4 {
+        redraw(view);
+    }
+    let tail = table.read_with(view, |table, _| {
+        table
+            .table_runtime
+            .as_ref()
+            .unwrap()
+            .cell(position)
+            .unwrap()
+    });
+    tail.read_with(view, |cell, _| assert!(cell.last_bounds.is_some()));
+    view.simulate_input("尾");
+    redraw(view);
+    editor.read_with(view, |editor, _| {
+        assert!(
+            editor.buffer.text().lines().last().unwrap().contains('尾'),
+            "输入必须落在末行"
+        );
+    });
+    view.simulate_resize(gpui::size(gpui::px(620.0), gpui::px(600.0)));
+    for _ in 0..3 {
+        redraw(view);
+    }
+    table.read_with(view, |table, _| {
+        let runtime = table.table_runtime.as_ref().unwrap();
+        let geometry = runtime.geometry.borrow();
+        let tops = &geometry.as_ref().expect("缩放后应重取行高").tops;
+        assert_eq!(tops.len(), 385);
+        assert!(tops.windows(2).all(|pair| pair[0] < pair[1]));
+    });
+}

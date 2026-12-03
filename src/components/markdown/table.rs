@@ -401,9 +401,81 @@ impl TableCellPosition {
 pub struct TableRuntime {
     pub header: Vec<Entity<Block>>,
     pub rows: Vec<Vec<Entity<Block>>>,
+    pub(crate) geometry: std::cell::RefCell<Option<std::rc::Rc<TableRowGeometry>>>,
+    pub(crate) pinned_row: std::cell::Cell<Option<usize>>,
+}
+
+/// 每个边界是正文行相对表格顶部的实测偏移，最后一项为表底。
+#[derive(Clone)]
+pub(crate) struct TableRowGeometry {
+    pub tops: Vec<f32>,
+    pub theme_generation: u64,
+}
+
+impl TableRowGeometry {
+    pub(crate) fn visible(&self, origin: f32, viewport: f32) -> std::ops::Range<usize> {
+        let count = self.tops.len().saturating_sub(1);
+        let start = self
+            .tops
+            .partition_point(|top| top + origin < 0.0)
+            .saturating_sub(4)
+            .min(count);
+        let end = (self.tops.partition_point(|top| top + origin <= viewport) + 3).min(count);
+        start..end
+    }
+
+    pub(crate) fn gap(&self, range: std::ops::Range<usize>) -> f32 {
+        self.tops
+            .get(range.end)
+            .zip(self.tops.get(range.start))
+            .map_or(0.0, |(end, start)| end - start)
+    }
 }
 
 impl TableRuntime {
+    pub(crate) fn new(header: Vec<Entity<Block>>, rows: Vec<Vec<Entity<Block>>>) -> Self {
+        Self { header, rows, geometry: Default::default(), pinned_row: Default::default() }
+    }
+
+    pub(crate) fn update_row_geometry(
+        &self,
+        measured: &[(usize, gpui::Bounds<Pixels>)],
+        previous: Option<&TableRowGeometry>,
+        theme_generation: u64,
+        origin: f32,
+        viewport: f32,
+        visible: &std::ops::Range<usize>,
+    ) -> bool {
+        if let Some(previous) = previous {
+            if measured.iter().any(|(index, row)| {
+                (previous.gap(*index..index + 1) - f32::from(row.size.height)).abs() > 0.5
+            }) {
+                self.geometry.borrow_mut().take();
+                return true;
+            }
+            return previous.visible(origin, viewport) != *visible;
+        }
+        let Some((_, last)) = measured
+            .last()
+            .filter(|_| measured.len() == self.rows.len())
+        else {
+            return false;
+        };
+        let mut tops: Vec<_> = measured
+            .iter()
+            .map(|(_, row)| f32::from(row.origin.y) - origin)
+            .collect();
+        tops.push(f32::from(last.bottom()) - origin);
+        if !tops.windows(2).all(|pair| pair[1] > pair[0]) {
+            return false;
+        }
+        *self.geometry.borrow_mut() = Some(std::rc::Rc::new(TableRowGeometry {
+            tops,
+            theme_generation,
+        }));
+        true
+    }
+
     pub fn cell(&self, position: TableCellPosition) -> Option<Entity<Block>> {
         if position.is_header() {
             self.header.get(position.column).cloned()
@@ -443,12 +515,20 @@ pub(crate) fn measure_preferred_column_widths_with_reuse(
     .collect::<Vec<_>>()
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FINGERPRINTED_CELLS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
+    pub(crate) static BUILT_BODY_ROWS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
+}
+
 /// 每列「测量相关内容」的指纹（评审 P145）：可见文本 + 参与 run 分段的
 /// span 布局（code/bold/italic）。指纹不变 = 该列首选宽不变，可直接沿用
 /// 备忘。只遍历 span 做哈希，不进文本系统，比 shape 便宜几个量级。
 pub(crate) fn column_content_fingerprints(table: &TableData) -> Vec<u64> {
     use std::hash::{Hash, Hasher};
     let cell_fingerprint = |cell: &InlineTextTree| -> u64 {
+        #[cfg(test)]
+        FINGERPRINTED_CELLS.set(FINGERPRINTED_CELLS.get() + 1);
         let mut hasher = std::hash::DefaultHasher::new();
         let cache = cell.render_cache();
         cache.visible_text().hash(&mut hasher);

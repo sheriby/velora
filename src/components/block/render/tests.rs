@@ -47,7 +47,7 @@ mod tests {
             // 表内容变化：备忘必须被替换成基于新内容的条目（按列指纹记账）。
             block.update(cx, |block, cx| {
                 let changed = table_for(["much_wider_column", "2"]);
-                block.record.table = Some(changed.clone());
+                block.record.table = Some(changed.clone().into());
                 block.cached_table_column_layout(760.0, &theme, window, cx);
                 let memo = block
                     .column_layout_memo()
@@ -102,7 +102,7 @@ mod tests {
 
             // 只改第二列的一格：只有第二列该重测。
             block.update(cx, |block, cx| {
-                if let Some(table) = block.record.table.as_mut() {
+                if let Some(table) = block.record.table.as_mut().map(std::sync::Arc::make_mut) {
                     table.rows[0][1] = crate::components::InlineTextTree::plain("much wider cell");
                 }
                 block.cached_table_column_layout(760.0, &theme, window, cx);

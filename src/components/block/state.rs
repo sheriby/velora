@@ -693,7 +693,7 @@ pub struct BlockRecord {
     /// 当前源码投影的种类；块就地换种类后，编辑器必须重新确认相邻解析边界。
     pub(crate) source_kind: BlockKind,
     pub title: InlineTextTree,
-    pub table: Option<TableData>,
+    pub table: Option<std::sync::Arc<TableData>>,
     pub html: Option<HtmlDocument>,
     pub parent: Option<Uuid>,
     pub content: Vec<Uuid>,
@@ -870,7 +870,7 @@ impl BlockRecord {
 
     pub fn table(table: TableData) -> Self {
         let mut record = Self::new(BlockKind::Table, InlineTextTree::plain(String::new()));
-        record.table = Some(table);
+        record.table = Some(table.into());
         record
     }
 
@@ -897,7 +897,7 @@ impl BlockRecord {
         let mut title = self.title.clone();
         title.reset_emphasis_markers();
         self.set_title(title);
-        if let Some(table) = self.table.as_mut() {
+        if let Some(table) = self.table.as_mut().map(std::sync::Arc::make_mut) {
             for cell in table.header.iter_mut() {
                 cell.reset_emphasis_markers();
             }

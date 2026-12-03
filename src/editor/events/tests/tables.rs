@@ -687,7 +687,7 @@ async fn typing_in_a_table_cell_does_not_resync_the_whole_table_record(
             };
             // 模拟合并单元格：把最后一行截成两格。
             table.update(cx, |block, _cx| {
-                if let Some(runtime) = block.table_runtime.as_mut() {
+                if let Some(runtime) = block.table_runtime.as_mut().map(std::sync::Arc::make_mut) {
                     runtime.rows[0].pop();
                 }
             });
@@ -740,7 +740,7 @@ async fn typing_in_a_table_cell_does_not_resync_the_whole_table_record(
                 runtime.header[2].clone()
             };
             table.update(cx, |block, _cx| {
-                if let Some(runtime) = block.table_runtime.as_mut() {
+                if let Some(runtime) = block.table_runtime.as_mut().map(std::sync::Arc::make_mut) {
                     runtime.rows[0].pop();
                 }
             });

@@ -20,7 +20,7 @@
 | EDIT-02 | Fixed | `f63cbc83` | 查找期间强制排空曾跳过续建的根区间安装。编辑器复用正常批次的安装流程，未等待后台的末段查找选中真实尾段。 | `audit_projection_find_during_rendered_import_reaches_the_tail` |
 | PERF-02 | Fixed | `ed701340`、`6876027b`、`15714c67` 与本次行内分支 | 新 Markdown 标签首批 128 根，其后每批 250 根；无语法标记的普通段只构建文本树。首键先写入的内容在自然排空后保留。续建逐批安装新表格及单元格，普通尾段省去全文引用重建。缓存现场按旧选区、挂载区间和折叠／表格现场同步构建所需前缀，后续追加时保留已恢复的挂载起点。 | `audit_open_workspace_first_draw_can_edit_before_tail_is_ready` |
 | PERF-03 | Fixed | `ee13dd54` | 命中共用原文坐标，密集区域组合为连续写入，稀疏命中分开记增量；改动结束后刷新投影。与日常输入分开计时。 | 搜索字节回归及 `perf_bench_dense_replace` |
-| PERF-05 | Deferred | `9f35e64c` | 纯文本块重排所有硬行并逐行提交绘制。现在复用样式与宽度相同的未改行，按内容遮罩裁掉离屏行，完整几何仍供定位。表格与单行内数千个软折行仍需单独处理。 | `audit_txt_edits_only_shape_the_changed_hard_line`、`audit_txt_paint_skips_hard_lines_below_viewport` |
+| PERF-05 | In Progress | `9f35e64c` | 纯文本块重排所有硬行并逐行提交绘制。现在复用样式与宽度相同的未改行，按内容遮罩裁掉离屏行，完整几何仍供定位。本次将大表格的实测行高用于二分挂载与离屏焦点行，弱引用识别未修改表格，稳定帧不遍历全表算指纹。长软折行另行验收。 | `audit_txt_edits_only_shape_the_changed_hard_line`、`audit_txt_paint_skips_hard_lines_below_viewport` |
 | PERF-08 | Fixed | `cf55b62a` | 每批复制尚未消费的全部源码。改为推进 UTF-8 字节游标，剩余内容在整次续建使用同一分配，末批释放。追加 15cfc3ca 后，按最后一个块的现有区间接续；首块刚插入汉字也只访问每批的四个新块，逐块核对全文字节和行号。 | `audit_source_tail_keeps_one_allocation_across_batches` |
 | PERF-09 | Fixed | `5d1b8c20` | 源码状态栏从尚未建全的块推算行数。改用缓冲区已有行索引，首帧也计入末尾空行。 | `audit_code_status_counts_unbuilt_tail_and_final_newline` |
 | PERF-10 | Fixed | `f2e16f11` | 在注册表查询前返回纯文本空高亮。TXT 查询数从一降为零，随后打开 Rust 仍有语法高亮。 | `audit_plain_text_skips_registry_before_opening_rust` |
@@ -41,7 +41,7 @@
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |
 | UI-01 | Blocked | 本次正文语义修复 | 缺少 ID 与角色的自绘正文现提供稳定多行文本输入节点和按硬行拆分的 TextRun。双向选区保留字簇与字节偏移；过期修订和预编辑期间拒绝改写。 | 元素 ID/角色及多行 Unicode 端点回归通过。读屏端跨块与系统动作仍待实机。 |
-| PERF-04 | Deferred | — | 磁盘版本的最后校验、提交和历史登记仍有前台 I/O。FS-03 缩短了覆盖窗口，FS-05 证明恢复前备份失败必须阻断替换。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| PERF-04 | In Progress | — | 磁盘版本的最后校验、提交和历史登记仍有前台 I/O。FS-03 缩短了覆盖窗口，FS-05 证明恢复前备份失败必须阻断替换。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |

@@ -65,8 +65,6 @@ impl Block {
         let width_bits = table_width.to_bits();
         let code_size_bits = theme.typography.code_size.to_bits();
         let text_size_bits = theme.typography.text_size.to_bits();
-        let column_fingerprints =
-            crate::components::markdown::table::column_content_fingerprints(table);
         let keys_unchanged = |memo: &ColumnLayoutMemo| {
             memo.theme_fingerprint == theme_fingerprint
                 && memo.code_size_bits == code_size_bits
@@ -75,11 +73,22 @@ impl Block {
                 && memo.font_fingerprint == font_fingerprint
         };
 
+        // 弱引用既能识别同一版表，也让写时复制后的新版本必然取得新身份。
+        let table_key = crate::components::block::runtime::TableLayoutSource(std::sync::Arc::downgrade(table));
+        if let Some(memo) = self.column_layout_memo()
+            && keys_unchanged(memo) && memo.table == table_key {
+            return Some(memo.layout.clone());
+        }
+        if let Some(runtime) = &self.table_runtime { runtime.geometry.borrow_mut().take(); }
+        let column_fingerprints =
+            crate::components::markdown::table::column_content_fingerprints(table);
         if let Some(memo) = self.column_layout_memo()
             && keys_unchanged(memo)
             && memo.column_fingerprints == column_fingerprints
         {
-            return Some(memo.layout.clone());
+            let layout = memo.layout.clone();
+            if let Some(memo) = self.column_layout_memo.as_mut() { memo.table = table_key; }
+            return Some(layout);
         }
 
         // 键都没变时按列沿用首选宽，只重测内容变化的列；任何键变了全量重测
@@ -126,6 +135,7 @@ impl Block {
             crate::components::markdown::table::minimum_column_width(theme),
         );
         self.set_column_layout_memo(ColumnLayoutMemo {
+            table: table_key,
             theme_fingerprint,
             code_size_bits,
             text_size_bits,

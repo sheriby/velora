@@ -1114,7 +1114,7 @@ impl Render for Block {
                 let column_count = runtime.header.len();
                 let weak_table_block = cx.entity().downgrade();
 
-                let header_cells = runtime.header;
+                let header_cells = &runtime.header;
                 let header_hover_block = weak_table_block.clone();
                 let header_select_block = weak_table_block.clone();
                 let header_menu_block = weak_table_block.clone();
@@ -1184,7 +1184,7 @@ impl Render for Block {
                             })
                             .block_mouse_except_scroll(),
                     )
-                    .children(header_cells.into_iter().enumerate().map(|(column, cell)| {
+                    .children(header_cells.iter().cloned().enumerate().map(|(column, cell)| {
                         let corners = table_cell_corner_radii(
                             0, column, body_row_count + 1, column_count,
                         );
@@ -1282,12 +1282,19 @@ impl Render for Block {
                             )
                     }));
 
-                let body_rows =
-                    runtime
-                        .rows
-                        .into_iter()
-                        .enumerate()
-                        .map(|(body_row_index, row)| {
+                let theme_generation = cx.global::<ThemeManager>().current_theme_generation();
+                let geometry = runtime.geometry.borrow().clone().filter(|value|
+                    value.theme_generation == theme_generation && value.tops.len() == body_row_count + 1);
+                let viewport_height = f32::from(window.viewport_size().height);
+                let origin = self.table_host_bounds.map_or(0.0, |bounds| f32::from(bounds.origin.y));
+                let visible = geometry.as_ref().map_or(0..body_row_count, |value| value.visible(origin, viewport_height));
+                let pinned = runtime.pinned_row.get().filter(|index| *index < body_row_count && !visible.contains(index));
+                let indices = pinned.filter(|index| *index < visible.start).into_iter()
+                    .chain(visible.clone()).chain(pinned.filter(|index| *index >= visible.end));
+                let measure_rows = (body_row_count >= 128).then(|| std::rc::Rc::new(
+                    std::cell::RefCell::new(Vec::<(usize, Bounds<Pixels>)>::new())));
+                let body_rows = indices.filter_map(|body_row_index| {
+                            let row = runtime.rows.get(body_row_index)?;
                             let hover_block = weak_table_block.clone();
                             let select_block = weak_table_block.clone();
                             let menu_block = weak_table_block.clone();
@@ -1295,6 +1302,8 @@ impl Render for Block {
                             // Row selections are addressed by visual index, where
                             // the header is `0` and body rows follow at `1..`.
                             let visual_row = body_row_index + 1;
+                            #[cfg(test)]
+                            crate::components::markdown::table::BUILT_BODY_ROWS.with(|count| count.set(count.get() + 1));
                             let marker = crate::components::TableAxisMarker {
                                 kind: TableAxisKind::Row,
                                 index: visual_row,
@@ -1306,7 +1315,7 @@ impl Render for Block {
                             } else {
                                 hsla(0.0, 0.0, 0.0, 0.0)
                             };
-                            div()
+                            let row_element = div()
                                 .relative()
                                 .w_full()
                                 .flex()
@@ -1366,7 +1375,7 @@ impl Render for Block {
                                         )
                                         .block_mouse_except_scroll(),
                                 )
-                                .children(row.into_iter().enumerate().map(|(column, cell)| {
+                                .children(row.iter().cloned().enumerate().map(|(column, cell)| {
                                     let corners = table_cell_corner_radii(
                                         visual_row, column, body_row_count + 1, column_count,
                                     );
@@ -1403,12 +1412,27 @@ impl Render for Block {
                                         })
                                         .child(cell)
                                 }))
+                                .when_some(measure_rows.clone(), |element, measurements| element.child(
+                                    canvas(move |bounds, _, _| measurements.borrow_mut().push((body_row_index, bounds)),
+                                        |_, _, _, _| {}).absolute().inset_0()
+                                ));
+                            Some((body_row_index, row_element.into_any_element()))
                         });
 
                 {
-                    let mut rows = Vec::with_capacity(1 + body_row_count);
-                    rows.push(header_row.into_any_element());
-                    rows.extend(body_rows.map(|row| row.into_any_element()));
+                    let mut rows = vec![header_row.into_any_element()];
+                    let mut next_row = 0;
+                    let spacer = |height: f32| div().flex_none().h(px(height)).into_any_element();
+                    for (index, row) in body_rows {
+                        if next_row < index && let Some(value) = &geometry {
+                            rows.push(spacer(value.gap(next_row..index)));
+                        }
+                        rows.push(row);
+                        next_row = index + 1;
+                    }
+                    if next_row < body_row_count && let Some(value) = &geometry {
+                        rows.push(spacer(value.gap(next_row..body_row_count)));
+                    }
 
                     let measure_block = cx.entity().downgrade();
                     // 顶部留出列轴激活条自己的窄条：条子贴在这里，不再盖住
@@ -1432,6 +1456,15 @@ impl Render for Block {
                             canvas(move |bounds, _, cx| {
                                 let width = bounds.size.width;
                                 if let Err(error) = measure_block.update(cx, |block, cx| {
+                                    if let Some(measured) = &measure_rows {
+                                        let mut measured = measured.borrow_mut();
+                                        let new_origin = f32::from(bounds.origin.y);
+                                        if runtime.update_row_geometry(&measured, geometry.as_deref(), theme_generation,
+                                            new_origin, viewport_height, &visible) {
+                                            cx.notify();
+                                        }
+                                        measured.clear();
+                                    }
                                     block.table_host_bounds = Some(bounds);
                                     if width > px(0.0) && block.table_container_width != Some(width) {
                                         block.table_container_width = Some(width);
