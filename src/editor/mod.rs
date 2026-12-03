@@ -1304,21 +1304,13 @@ impl Editor {
             .last()
             .map(|block| block.read(cx).kind().is_list_item())
             .unwrap_or(tail.previous_root_is_list_item);
-        let tables = roots
-            .iter()
-            .filter(|block| block.read(cx).kind() == BlockKind::Table)
-            .cloned()
-            .collect::<Vec<_>>();
         let next_line = tail.next_line + consumed;
-        // 续建块的行区间要加上这一片在全文里的行基址，否则第二块之后全部错位。
+        let has_reference_markers = tail.lines.iter().skip(tail.next_line).take(consumed)
+            .any(|line| runtime_context::contains_reference_definition_marker(line));
+        let first_visible = self.document.visible_blocks().len();
         self.attach_root_spans(&roots, &root_spans, tail.next_line);
         self.document.append_roots(roots, cx);
-        for block in tables {
-            let Some(table) = block.read(cx).record.table.clone() else {
-                continue;
-            };
-            self.install_table_runtime_for_block(&block, &table, cx);
-        }
+        self.install_appended_runtimes(first_visible, has_reference_markers, cx);
 
         if next_line < tail.lines.len() {
             self.document.set_pending_tail(Some(PendingTail {
@@ -1331,7 +1323,10 @@ impl Editor {
             true
         } else {
             self.document.set_pending_tail(None);
-            self.finish_pending_materialization(cx);
+            if !self.runtime_context_sensitive_blocks.is_empty() {
+                self.rebuild_image_runtimes(cx);
+            }
+            cx.notify();
             false
         }
     }

@@ -436,3 +436,26 @@ fn audit_tail_mapping_uses_indexed_root_location(cx: &mut TestAppContext) {
         assert!(crate::editor::tree::ROOT_LOOKUP_VISITS.get() <= 2);
     });
 }
+
+#[gpui::test]
+fn audit_perf02_plain_tail_keeps_reference_tables_and_first_page_cells(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let text = format!("| 列 |\n| --- |\n| 单元格 |\n\n{}", "普通段落\n\n".repeat(800));
+    let editor = progressive_test_editor(cx, text.clone(), 2);
+    editor.update(cx, |editor, cx| {
+        assert!(editor.document.pending_tail().is_some());
+        let table = editor.document.visible_blocks().iter()
+            .find(|visible| visible.entity.read(cx).kind() == BlockKind::Table)
+            .expect("首屏表格").entity.clone();
+        let cell = table.read(cx).table_runtime.as_ref().unwrap().header.first().unwrap().clone();
+        let passes = editor.reference_registry_rebuilds.get();
+        while editor.materialize_next_pending_chunk(cx) {}
+        assert!(editor.document.pending_tail().is_none());
+        assert_eq!(editor.buffer.text(), text);
+        assert_eq!(table.read(cx).table_runtime.as_ref().unwrap().header.first().unwrap().entity_id(),
+                   cell.entity_id(), "尾部续建不能替换用户正编辑的首屏单元格");
+        assert_eq!(editor.reference_registry_rebuilds.get(), passes,
+                   "没有新引用的续建不应重扫全文");
+        assert!(editor.table_cell_binding(cell.entity_id()).is_some());
+    });
+}

@@ -18,7 +18,7 @@
 | EDIT-01 | Fixed | `afcc5a08` | 原地合并假定后一次改动在右侧。现在先按时序推进 span，再排序合并根区间，重做后的首尾投影与缓冲区一致。 | `audit_projection_redo_of_two_accepted_hunks_refreshes_both_roots` |
 | FS-03 | Fixed | `5d916288` | 在临时文件写完并同步后，通过进程内钩子让另一个写者更新真实文件。原先全部替换和同路径另存都会盖掉这次写入。现在暂存后校验目标身份和版本，冲突保留外部文件。切根保存复用相同路径。校验到 rename 本身仍有两个系统调用之间的间隔。 | `audit_disk_replace_detects_external_write_after_staging`、`audit_save_as_same_file_detects_external_write_after_staging` |
 | EDIT-02 | Fixed | `f63cbc83` | 查找期间强制排空曾跳过续建的根区间安装。编辑器复用正常批次的安装流程，未等待后台的末段查找选中真实尾段。 | `audit_projection_find_during_rendered_import_reaches_the_tail` |
-| PERF-02 | Deferred | `ed701340` | 新 Markdown 标签首批 128 根，其后每批 250 根；首键先写入的内容在自然排空后保留。已有标签恢复仍同步构建。 | `audit_open_workspace_first_draw_can_edit_before_tail_is_ready` |
+| PERF-02 | In Progress | `ed701340` | 新 Markdown 标签首批 128 根，其后每批 250 根；首键先写入的内容在自然排空后保留。续建逐批安装新表格及单元格，普通尾段省去全文引用重建。缓存现场恢复继续验证。 | `audit_open_workspace_first_draw_can_edit_before_tail_is_ready` |
 | PERF-03 | Fixed | `ee13dd54` | 命中共用原文坐标，密集区域组合为连续写入，稀疏命中分开记增量；改动结束后刷新投影。与日常输入分开计时。 | 搜索字节回归及 `perf_bench_dense_replace` |
 | PERF-05 | Deferred | `9f35e64c` | 纯文本块重排所有硬行并逐行提交绘制。现在复用样式与宽度相同的未改行，按内容遮罩裁掉离屏行，完整几何仍供定位。表格与单行内数千个软折行仍需单独处理。 | `audit_txt_edits_only_shape_the_changed_hard_line`、`audit_txt_paint_skips_hard_lines_below_viewport` |
 | PERF-08 | Fixed | `cf55b62a` | 每批复制尚未消费的全部源码。改为推进 UTF-8 字节游标，剩余内容在整次续建使用同一分配，末批释放。追加 15cfc3ca 后，按最后一个块的现有区间接续；首块刚插入汉字也只访问每批的四个新块，逐块核对全文字节和行号。 | `audit_source_tail_keeps_one_allocation_across_batches` |

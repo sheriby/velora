@@ -1,0 +1,1079 @@
+{
+  "技术边界": "同机 Apple M4，Release。每个进程先采 100 KiB 再采 1 MiB。打开从已有窗口发起到显式绘制、自然排空，首键为续建未结束时派发到 CPU 绘制。单位 ns。",
+  "运行顺序": [
+    "before1",
+    "after1",
+    "after2",
+    "before2"
+  ],
+  "版本": {
+    "before": "829aec568ce6c88d08885b7a04090fd912f3b76cd82ac68555b3702368b503e2",
+    "after": "da8bd8b179573c8d69ad64909b27b3d427c42644a02c803b86b5a9c3717ef25f"
+  },
+  "采样": [
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 19733583,
+      "scene_ns": 20563000,
+      "drain_ns": 40345000
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5236708,
+      "scene_ns": 6028125,
+      "drain_ns": 23603041
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5244000,
+      "scene_ns": 6084333,
+      "drain_ns": 23891791
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5277667,
+      "scene_ns": 6112667,
+      "drain_ns": 24035750
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5356500,
+      "scene_ns": 6202666,
+      "drain_ns": 23919958
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5155333,
+      "scene_ns": 5972541,
+      "drain_ns": 22878083
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5242500,
+      "scene_ns": 6078834,
+      "drain_ns": 22949667
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 0,
+      "first_key_ns": 6482875
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 1,
+      "first_key_ns": 2170625
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 2,
+      "first_key_ns": 2299875
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 3,
+      "first_key_ns": 2216666
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 4,
+      "first_key_ns": 2196583
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 5,
+      "first_key_ns": 2204292
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 6,
+      "first_key_ns": 2176666
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 9099167,
+      "scene_ns": 9872542,
+      "drain_ns": 151967875
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8917541,
+      "scene_ns": 9759833,
+      "drain_ns": 148818875
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8746458,
+      "scene_ns": 9558875,
+      "drain_ns": 150202791
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8490583,
+      "scene_ns": 9282791,
+      "drain_ns": 146789583
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8742958,
+      "scene_ns": 9538750,
+      "drain_ns": 146009625
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8242667,
+      "scene_ns": 9013000,
+      "drain_ns": 145157917
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8341667,
+      "scene_ns": 9120375,
+      "drain_ns": 144398458
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 0,
+      "first_key_ns": 2383541
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 1,
+      "first_key_ns": 2273000
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 2,
+      "first_key_ns": 2235292
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 3,
+      "first_key_ns": 2254667
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 4,
+      "first_key_ns": 2363208
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 5,
+      "first_key_ns": 2295333
+    },
+    {
+      "version": "before",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 6,
+      "first_key_ns": 2300334
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 6750333,
+      "scene_ns": 7609167,
+      "drain_ns": 25056583
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5337625,
+      "scene_ns": 6183916,
+      "drain_ns": 23967291
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5280916,
+      "scene_ns": 6126125,
+      "drain_ns": 23118041
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5236000,
+      "scene_ns": 6074542,
+      "drain_ns": 23010583
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5374292,
+      "scene_ns": 6246750,
+      "drain_ns": 23996334
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5072083,
+      "scene_ns": 5890625,
+      "drain_ns": 22648375
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5209167,
+      "scene_ns": 6029500,
+      "drain_ns": 21924709
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 0,
+      "first_key_ns": 2545625
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 1,
+      "first_key_ns": 2278584
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 2,
+      "first_key_ns": 2373959
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 3,
+      "first_key_ns": 2318750
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 4,
+      "first_key_ns": 2210083
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 5,
+      "first_key_ns": 2205125
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 6,
+      "first_key_ns": 2230917
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8911042,
+      "scene_ns": 9688208,
+      "drain_ns": 154534708
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8970667,
+      "scene_ns": 9833500,
+      "drain_ns": 148996292
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8718667,
+      "scene_ns": 9541417,
+      "drain_ns": 150939959
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8380959,
+      "scene_ns": 9181542,
+      "drain_ns": 142179084
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8534250,
+      "scene_ns": 9371458,
+      "drain_ns": 144896208
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8367500,
+      "scene_ns": 9190167,
+      "drain_ns": 149294750
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8443541,
+      "scene_ns": 9263833,
+      "drain_ns": 149839375
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 0,
+      "first_key_ns": 2296667
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 1,
+      "first_key_ns": 2335125
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 2,
+      "first_key_ns": 2278916
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 3,
+      "first_key_ns": 2286333
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 4,
+      "first_key_ns": 2292958
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 5,
+      "first_key_ns": 2368708
+    },
+    {
+      "version": "before",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 6,
+      "first_key_ns": 2317791
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 6828750,
+      "scene_ns": 7692458,
+      "drain_ns": 23624500
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5224208,
+      "scene_ns": 6061833,
+      "drain_ns": 21176416
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5198041,
+      "scene_ns": 6019458,
+      "drain_ns": 22482250
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5221584,
+      "scene_ns": 6045542,
+      "drain_ns": 20360167
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5255708,
+      "scene_ns": 6070333,
+      "drain_ns": 23549750
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5161542,
+      "scene_ns": 5970209,
+      "drain_ns": 22473584
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5303125,
+      "scene_ns": 6146417,
+      "drain_ns": 22631250
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 0,
+      "first_key_ns": 2610167
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 1,
+      "first_key_ns": 2362250
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 2,
+      "first_key_ns": 2369500
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 3,
+      "first_key_ns": 2191208
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 4,
+      "first_key_ns": 2231375
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 5,
+      "first_key_ns": 2233375
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 100,
+      "trial": 6,
+      "first_key_ns": 2211125
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8868209,
+      "scene_ns": 9638250,
+      "drain_ns": 145382959
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8969458,
+      "scene_ns": 9829625,
+      "drain_ns": 144365792
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8508792,
+      "scene_ns": 9297125,
+      "drain_ns": 136095000
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8950875,
+      "scene_ns": 9741292,
+      "drain_ns": 140228583
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8788542,
+      "scene_ns": 9578584,
+      "drain_ns": 137379000
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8472042,
+      "scene_ns": 9260083,
+      "drain_ns": 139013125
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8705625,
+      "scene_ns": 9554000,
+      "drain_ns": 141961792
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 0,
+      "first_key_ns": 2349542
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 1,
+      "first_key_ns": 2356959
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 2,
+      "first_key_ns": 2270583
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 3,
+      "first_key_ns": 2287292
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 4,
+      "first_key_ns": 2307708
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 5,
+      "first_key_ns": 2333959
+    },
+    {
+      "version": "after",
+      "process": 1,
+      "size_kib": 1024,
+      "trial": 6,
+      "first_key_ns": 2258792
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 6820541,
+      "scene_ns": 7675166,
+      "drain_ns": 25163000
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5157250,
+      "scene_ns": 5983333,
+      "drain_ns": 23223375
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5204083,
+      "scene_ns": 6015375,
+      "drain_ns": 23613250
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5316667,
+      "scene_ns": 6154542,
+      "drain_ns": 24305958
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5516542,
+      "scene_ns": 6375042,
+      "drain_ns": 23639667
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5295917,
+      "scene_ns": 6128250,
+      "drain_ns": 22981334
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "bytes": 102444,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 1047,
+      "route_ns": 5719542,
+      "scene_ns": 6614875,
+      "drain_ns": 23076000
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 0,
+      "first_key_ns": 2503209
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 1,
+      "first_key_ns": 2233083
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 2,
+      "first_key_ns": 2324916
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 3,
+      "first_key_ns": 2231250
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 4,
+      "first_key_ns": 2142792
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 5,
+      "first_key_ns": 2225125
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 100,
+      "trial": 6,
+      "first_key_ns": 2206750
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 0,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 9343000,
+      "scene_ns": 10155833,
+      "drain_ns": 143262166
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 1,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 9046209,
+      "scene_ns": 9879292,
+      "drain_ns": 143189792
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 2,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8529417,
+      "scene_ns": 9313208,
+      "drain_ns": 140628625
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 3,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8726458,
+      "scene_ns": 9486125,
+      "drain_ns": 140951458
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 4,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8748292,
+      "scene_ns": 9539292,
+      "drain_ns": 138731375
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 5,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8648542,
+      "scene_ns": 9486542,
+      "drain_ns": 140569875
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "bytes": 1048590,
+      "trial": 6,
+      "initial_roots": 128,
+      "total_roots": 10598,
+      "route_ns": 8784541,
+      "scene_ns": 9625041,
+      "drain_ns": 136747916
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 0,
+      "first_key_ns": 2274166
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 1,
+      "first_key_ns": 2249000
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 2,
+      "first_key_ns": 2324708
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 3,
+      "first_key_ns": 2279583
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 4,
+      "first_key_ns": 2329917
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 5,
+      "first_key_ns": 2370166
+    },
+    {
+      "version": "after",
+      "process": 2,
+      "size_kib": 1024,
+      "trial": 6,
+      "first_key_ns": 2276333
+    }
+  ]
+}

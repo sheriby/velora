@@ -95,3 +95,7 @@ cargo test --bin velora -- --ignored \
 `cargo test --bin velora audit_fs11 -- --test-threads=1` 在原实现的三个真实文件字节断言处失败。后台保存关闭写回带外部 BOM 的草稿，分屏保存把外部 CRLF 换回 LF，重启自动保存把草稿覆盖到外部版本。修正后 3 项通过，同时断言后台标签仍在且为脏、分屏保留相同草稿、重启的草稿独立可编辑。
 
 `python3 -B scripts/audit/recovery_byte_versions.py target/release/velora --output docs/audit/measurements/fs11-native-recovery.json` 分别启动四个使用隔离配置的 macOS Release 进程，每次启用自动保存。原字节相同时草稿正常保存并清除快照；只增 BOM、只改 CRLF 或旧数字基线时，磁盘原字节与草稿均保留。[完整磁盘字节与程序 SHA-256](measurements/fs11-native-recovery.json)
+
+## PERF-02 续建期间的表格
+
+`cargo test --bin velora audit_perf02 -- --test-threads=1` 在普通的 800 段尾部完成后，首屏单元格的实体从 4v1 变为 806v1。修复后同一用例通过，断言实体与编辑绑定保留、全文字节相等、普通尾部的注册表重建次数为零。Release 窗口探针新旧各 14 轮，首键写入并自然排空后，全文、段数和末段定位均通过。[逐次测量](measurements/perf02-runtime-ab.json)

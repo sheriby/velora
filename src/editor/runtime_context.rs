@@ -236,23 +236,48 @@ impl Editor {
         base_dir: Option<&Path>,
         cx: &mut Context<Self>,
     ) {
-        let next_base_dir = base_dir.map(Path::to_path_buf);
-        let image_reference_definitions = self.image_reference_definitions.clone();
-        let link_reference_definitions = self.link_reference_definitions.clone();
-        let footnote_registry = self.footnote_registry.clone();
-        let document_selection_active = self.document_selection_active.clone();
-        let reading_mode = self.reading_mode.clone();
-        block.update(cx, move |block, cx| {
-            block.document_selection_active = Some(document_selection_active.clone());
-            block.reading_mode = Some(reading_mode.clone());
-            block.set_runtime_context(
-                next_base_dir.clone(),
-                image_reference_definitions.clone(),
-                link_reference_definitions.clone(),
-                footnote_registry.clone(),
-            );
+        block.update(cx, |block, cx| {
+            self.apply_block_runtime_context(block, base_dir);
             cx.notify();
         });
+    }
+
+    fn apply_block_runtime_context(&self, block: &mut Block, base_dir: Option<&Path>) {
+        block.document_selection_active = Some(self.document_selection_active.clone());
+        block.reading_mode = Some(self.reading_mode.clone());
+        block.set_runtime_context(
+            base_dir.map(Path::to_path_buf),
+            self.image_reference_definitions.clone(),
+            self.link_reference_definitions.clone(),
+            self.footnote_registry.clone(),
+        );
+    }
+
+    /// 已挂载的表格可能正持有焦点或组合输入。续建只初始化新加入的块和格子。
+    pub(super) fn install_appended_runtimes(
+        &mut self,
+        first_visible: usize,
+        has_reference_markers: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let base_dir = self.local_link_base_dir();
+        let added: Vec<_> = self.document.visible_blocks().iter().skip(first_visible)
+            .map(|visible| visible.entity.clone()).collect();
+        for block in added {
+            let table = block.read(cx).record.table.clone();
+            if let Some(table) = table {
+                self.install_table_runtime_for_block(&block, &table, cx);
+            }
+            let cells = block.read(cx).table_runtime.as_ref().map(|table| {
+                table.header.iter().chain(table.rows.iter().flatten()).cloned().collect::<Vec<_>>()
+            });
+            for entity in std::iter::once(block).chain(cells.into_iter().flatten()) {
+                if has_reference_markers && self.block_may_change_document_references(&entity, cx) {
+                    self.runtime_context_sensitive_blocks.insert(entity.entity_id());
+                }
+                entity.update(cx, |block, _| self.apply_block_runtime_context(block, base_dir.as_deref()));
+            }
+        }
     }
 
     fn editable_blocks_in_document_order(&self, cx: &App) -> Vec<Entity<Block>> {
@@ -364,12 +389,19 @@ impl Editor {
         // `- [logo]: /a.png` 会被写成 `- [logo][logo]: /a.png`。顺带这也把一整篇
         // 序列化从每次结构变更的关键路径上摘掉了。
         let markdown = self.buffer.text();
-        self.image_reference_definitions = Arc::new(parse_image_reference_definitions(&markdown));
-        self.link_reference_definitions = Arc::new(parse_link_reference_definitions(&markdown));
-        self.rebuild_footnote_registry(cx);
+        let has_markers = contains_reference_definition_marker(&markdown);
+        if has_markers {
+            self.image_reference_definitions = Arc::new(parse_image_reference_definitions(&markdown));
+            self.link_reference_definitions = Arc::new(parse_link_reference_definitions(&markdown));
+            self.rebuild_footnote_registry(cx);
+        } else {
+            self.image_reference_definitions = Arc::default();
+            self.link_reference_definitions = Arc::default();
+            self.footnote_registry = Arc::default();
+        }
         self.runtime_context_sensitive_blocks.clear();
         for entity in self.editable_blocks_in_document_order(cx) {
-            let is_sensitive = self.block_may_change_document_references(&entity, cx);
+            let is_sensitive = has_markers && self.block_may_change_document_references(&entity, cx);
             if is_sensitive {
                 self.runtime_context_sensitive_blocks
                     .insert(entity.entity_id());
