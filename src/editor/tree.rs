@@ -196,6 +196,13 @@ pub(super) struct DocumentTree {
     /// 行计划的缓存键用它而不是「文档修订」——打字只改块内文字时行元数据不动，
     /// 16 万行的计划不该为此重排（10 MiB 实测一次重排 ~42ms、每键两次）。
     pub(crate) row_meta_version: u64,
+    last_row_append: Option<(u64, usize)>,
+}
+
+fn has_dynamic_row_height(block: &Block) -> bool {
+    block.kind() == BlockKind::Table
+        || (block.kind() == BlockKind::Paragraph
+            && parse_standalone_image(block.render_cache.visible_text()).is_some())
 }
 
 impl DocumentTree {
@@ -240,7 +247,13 @@ impl DocumentTree {
             snapshot_nanos: std::cell::Cell::new(0),
             visible_blocks_cloned: std::cell::Cell::new(0),
             row_meta_version: 0,
+            last_row_append: None,
         }
+    }
+
+    pub(super) fn appended_to_row_snapshot(&self, version: u64, count: usize) -> bool {
+        self.last_row_append == Some((version, count))
+            && self.row_meta_version == version.wrapping_add(1)
     }
 
     pub(crate) fn row_meta_version(&self) -> u64 {
@@ -310,6 +323,7 @@ impl DocumentTree {
         };
         let block = visible.entity.read(cx);
         let is_paragraph = block.kind() == BlockKind::Paragraph;
+        let dynamic_height = has_dynamic_row_height(block);
         let is_toc = is_paragraph && block.display_text().trim().eq_ignore_ascii_case("[toc]");
         let had_toc = is_paragraph && !block.toc_entries.is_empty();
         let source_document_lines = block.source_document_line_count();
@@ -330,6 +344,10 @@ impl DocumentTree {
         let is_footnote_header = kind.is_footnote_definition();
         let spacing = &mut self.snapshot.row_spacing[index];
         let mut changed = false;
+        if spacing.dynamic_height != dynamic_height {
+            spacing.dynamic_height = dynamic_height;
+            changed = true;
+        }
         if spacing.source_document_lines != source_document_lines {
             spacing.source_document_lines = source_document_lines;
             changed = true;
@@ -590,6 +608,7 @@ impl DocumentTree {
             }
             None => (0, false),
         };
+        self.last_row_append = Some((self.row_meta_version, self.snapshot.visible.len()));
         let base_index = self.roots.len();
         let reading_mode = self.roots.first().and_then(|block| block.read(cx).reading_mode.clone());
         Self::sync_block_list(
@@ -1341,7 +1360,7 @@ impl DocumentTree {
                 is_empty_paragraph,
                 had_toc,
                 is_toc,
-                is_standalone_image,
+                dynamic_height,
                 list_start,
                 source_document_lines,
             ) = {
@@ -1352,7 +1371,7 @@ impl DocumentTree {
                 // 就不必再为每个段落读一次实体（闸门：
                 // `row_plan_rebuild_reads_only_the_headings_not_every_block`）。
                 let title_visible = (kind == BlockKind::Paragraph)
-                    .then(|| block_ref.record.title.visible_text());
+                    .then(|| block_ref.render_cache.visible_text());
                 (
                     block_ref.record.id,
                     kind,
@@ -1365,9 +1384,7 @@ impl DocumentTree {
                     title_visible
                         .as_deref()
                         .is_some_and(|text| text.trim().eq_ignore_ascii_case("[toc]")),
-                    title_visible
-                        .as_deref()
-                        .is_some_and(|text| parse_standalone_image(text).is_some()),
+                    has_dynamic_row_height(block_ref),
                     block_ref.record.list_start,
                     block_ref.source_document_line_count(),
                 )
@@ -1441,7 +1458,7 @@ impl DocumentTree {
             snapshot.visible.push(VisibleBlock {
                 entity: block.clone(),
             });
-            let mut row_spacing =
+            let row_spacing =
                 super::render::RenderedRowSpacingInfo::from_visible_tree_sync(
                     &kind,
                     VisibleTreeAnchors {
@@ -1453,9 +1470,9 @@ impl DocumentTree {
                     },
                     is_toc,
                     had_toc,
+                    dynamic_height,
                     source_document_lines,
                 );
-            row_spacing.dynamic_height = is_standalone_image;
             snapshot.row_spacing.push(row_spacing);
             if is_toc {
                 snapshot.toc_rows += 1;

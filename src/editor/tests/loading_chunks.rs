@@ -576,3 +576,100 @@ fn audit_source_append_visits_only_new_roots_after_prefix_edit(cx: &mut TestAppC
         }
     });
 }
+
+#[gpui::test]
+fn audit_perf02_ordinary_tail_plans_each_new_row_once(cx: &mut TestAppContext) {
+    use crate::editor::render::PLANNED_VISIBLE_BLOCKS;
+    init_editor_test_app(cx);
+    let text = "多行正文。\n\n".repeat(300);
+    let (editor, view) = cx.add_window_view(|_, cx| {
+        let mut editor = Editor::from_markdown_with_chunk_budget(cx, text, None, 8);
+        editor.pending_materialization_task.take();
+        editor
+    });
+    redraw(view);
+    let initial = editor.read_with(view, |editor, _| editor.document.visible_blocks().len());
+    assert!(initial < 300);
+    PLANNED_VISIBLE_BLOCKS.set(0);
+    while editor.read_with(view, |editor, _| editor.document.pending_tail().is_some()) {
+        editor.update(view, |editor, cx| editor.materialize_pending_chunk(16, cx));
+        redraw(view);
+        editor.read_with(view, |editor, _| {
+            let plan = editor.rendered_row_plan.as_ref().unwrap();
+            assert_eq!(plan.first_ids.len(), editor.document.visible_blocks().len());
+            assert_eq!(
+                plan.first_ids.last(),
+                editor
+                    .document
+                    .root_blocks()
+                    .last()
+                    .map(|block| block.entity_id())
+                    .as_ref()
+            );
+        });
+    }
+    let total = editor.read_with(view, |editor, _| editor.document.visible_blocks().len());
+    assert_eq!(
+        PLANNED_VISIBLE_BLOCKS.get(),
+        total - initial,
+        "追加正文不应重新规划已经排好的前缀"
+    );
+}
+
+#[gpui::test]
+fn audit_perf02_tail_after_fold_and_group_matches_a_fresh_plan(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source =
+        "# 折叠章\n\n隐藏\n\n续段\n\n# 第二章\n\n正文\n\n> [!NOTE]\n> 说明\n\n独立段\n\n尾段";
+    let (editor, view) = cx.add_window_view(|_, cx| {
+        let mut editor = Editor::from_markdown_with_chunk_budget(cx, source.into(), None, 1);
+        editor.pending_materialization_task.take();
+        editor
+            .document
+            .first_root()
+            .unwrap()
+            .update(cx, |heading, _| heading.folded = true);
+        editor
+    });
+    redraw(view);
+    while editor.read_with(view, |editor, _| editor.document.pending_tail().is_some()) {
+        editor.update(view, |editor, cx| editor.materialize_pending_chunk(1, cx));
+        redraw(view);
+        let shape = |editor: &Editor| {
+            let plan = editor.rendered_row_plan.as_ref().unwrap();
+            plan.rows
+                .iter()
+                .zip(&plan.gaps)
+                .map(|(row, gap)| {
+                    (
+                        row.entities()
+                            .map(|entity| entity.entity_id())
+                            .collect::<Vec<_>>(),
+                        row.visible_start,
+                        row.visible_end,
+                        row.dynamic_height,
+                        *gap,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let appended = editor.read_with(view, |editor, _| shape(editor));
+        editor.update(view, |editor, cx| {
+            editor.rendered_row_plan.take();
+            cx.notify();
+        });
+        redraw(view);
+        editor.read_with(view, |editor, _| assert_eq!(appended, shape(editor)));
+    }
+    editor.read_with(view, |editor, cx| {
+        let plan = editor.rendered_row_plan.as_ref().unwrap();
+        assert!(plan.rows.iter().all(|row| {
+            row.entities()
+                .all(|entity| entity.read(cx).display_text() != "隐藏")
+        }));
+        assert_eq!(
+            plan.rows.last().unwrap().first_id,
+            editor.document.root_blocks().last().unwrap().entity_id()
+        );
+    });
+}

@@ -1843,3 +1843,45 @@ fn audit_res04_cached_geometry_stores_equal_unvisited_rows_once(cx: &mut TestApp
         assert!(rows.len() < 128, "保存一个首屏为 4096 个段落保留了 {} 条测量记录", rows.len());
     });
 }
+
+#[gpui::test]
+fn audit_perf02_row_heights_follow_table_and_inline_image_edits(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let text = "正文\n\n| 表头 |\n| --- |\n| 内容 |";
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, text.into(), None));
+    redraw(view);
+    editor.update(view, |editor, cx| {
+        let roots = editor.document.root_blocks();
+        let paragraph = roots.first().unwrap().clone();
+        let table = roots.last().unwrap();
+        let table_index = editor
+            .document
+            .visible_index_for_entity_id(table.entity_id())
+            .unwrap();
+        assert!(
+            editor.document.row_spacing_at(table_index).dynamic_height,
+            "表格测高必须进入滚动映射"
+        );
+        let index = editor
+            .document
+            .visible_index_for_entity_id(paragraph.entity_id())
+            .unwrap();
+        for (source, dynamic) in [("![说明](local.png)", true), ("普通段", false)] {
+            let version = editor.document.row_meta_version();
+            paragraph.update(cx, |block, _| {
+                block
+                    .record
+                    .set_title(crate::components::InlineTextTree::plain(source));
+                block.sync_render_cache();
+            });
+            editor
+                .document
+                .refresh_row_spacing_for(paragraph.entity_id(), cx);
+            assert_eq!(
+                editor.document.row_spacing_at(index).dynamic_height,
+                dynamic
+            );
+            assert_ne!(editor.document.row_meta_version(), version);
+        }
+    });
+}

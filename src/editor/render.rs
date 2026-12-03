@@ -16,7 +16,7 @@ pub(super) use gpui::*;
 pub(super) use super::{Editor, InfoDialogKind, MountedRun, ScrollPlacement, tree::VisibleTreeAnchors};
 pub(super) use crate::app_menu::{dispatch_menu_action_for_editor, welcome_recent_entries};
 pub(super) use crate::components::CalloutVariant;
-pub(super) use crate::components::{AddLanguageConfig, AddThemeConfig, Block, BlockKind, NoRecentFiles, parse_standalone_image};
+pub(super) use crate::components::{AddLanguageConfig, AddThemeConfig, Block, BlockKind, NoRecentFiles};
 pub(super) use crate::i18n::{I18nManager, I18nStrings};
 pub(super) use crate::theme::{Theme, ThemeDimensions, ThemeManager};
 pub(super) use crate::window_chrome::{
@@ -107,6 +107,7 @@ impl RenderedRowSpacingInfo {
         anchors: VisibleTreeAnchors,
         is_toc: bool,
         had_toc: bool,
+        dynamic_height: bool,
         source_document_lines: usize,
     ) -> Self {
         Self {
@@ -124,7 +125,7 @@ impl RenderedRowSpacingInfo {
             is_list_item: kind.is_list_item(),
             is_toc,
             had_toc,
-            dynamic_height: *kind == BlockKind::Table,
+            dynamic_height,
             source_document_lines,
         }
     }
@@ -146,7 +147,10 @@ impl StridePrefix {
     }
 
     fn refresh(&mut self, strides: &[f32]) {
-        if self.nonnegative.len() != strides.len() + 1 { self.invalidate_from(0); }
+        let previous_rows = self.nonnegative.len().saturating_sub(1);
+        if previous_rows != strides.len() {
+            self.invalidate_from(previous_rows.min(strides.len()));
+        }
         let Some(start) = self.dirty_from.take() else { return; };
         let start = start.min(strides.len());
         self.nonnegative.truncate(start + 1);
@@ -162,6 +166,11 @@ impl StridePrefix {
             self.positive.push(positive);
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static PLANNED_VISIBLE_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// P4b：行结构计划——折叠过滤与分组扫描的一次性产物，按
@@ -194,6 +203,36 @@ pub(crate) struct RenderedRowPlan {
 }
 
 impl RenderedRowPlan {
+    fn append(&mut self, mut suffix: Self) {
+        let old_count = self.rows.len();
+        if let (Some(previous), Some(next), Some(gap)) = (
+            self.rows.last(),
+            suffix.rows.first(),
+            suffix.gaps.first_mut(),
+        ) {
+            *gap = rendered_row_top_gap(
+                Some(previous.last_spacing()),
+                next.first_spacing(),
+                self.block_gap,
+                self.rendered_mode,
+            );
+        }
+        self.rows.append(&mut suffix.rows);
+        self.visible_starts.append(&mut suffix.visible_starts);
+        self.gaps.append(&mut suffix.gaps);
+        self.first_ids.append(&mut suffix.first_ids);
+        self.strides
+            .borrow_mut()
+            .append(&mut suffix.strides.borrow_mut());
+        self.scrollbar_strides
+            .get_mut()
+            .append(suffix.scrollbar_strides.get_mut());
+        self.refresh_scrollbar_prefix_from(old_count);
+        self.stride_prefix.get_mut().invalidate_from(old_count);
+        self.row_meta_version = suffix.row_meta_version;
+        self.visible_len = suffix.visible_len;
+    }
+
     pub(super) fn strides(&self) -> std::cell::Ref<'_, Vec<f32>> {
         self.strides.borrow()
     }
@@ -860,6 +899,39 @@ impl Editor {
             .set(self.row_plan_block_reads.get() + 1);
     }
 
+    fn can_extend_rendered_plan(&self, plan: &RenderedRowPlan) -> bool {
+        if !self
+            .document
+            .appended_to_row_snapshot(plan.row_meta_version, plan.visible_len)
+        {
+            return false;
+        }
+        let visible = self.document.visible_blocks();
+        let Some(last) = plan.rows.last() else {
+            return false;
+        };
+        // 旧末尾还藏在折叠节内、刚好是标题，或新行会改变目录及分组时，需要重判边界。
+        if last.visible_end != plan.visible_len
+            || last.last_spacing().heading_level.is_some()
+            || last.entities().last().map(Entity::entity_id)
+                != plan
+                    .visible_len
+                    .checked_sub(1)
+                    .and_then(|index| visible.get(index))
+                    .map(|block| block.entity.entity_id())
+        {
+            return false;
+        }
+        (plan.visible_len..visible.len()).all(|index| {
+            let spacing = self.document.row_spacing_at(index);
+            spacing.heading_level.is_none()
+                && !spacing.is_toc
+                && !spacing.had_toc
+                && spacing.callout_anchor.is_none()
+                && spacing.footnote_anchor.is_none()
+        })
+    }
+
     /// P4b：对折叠过滤剩下的那段可见序列做一次分组扫描，产出可复用的行计划。
     /// `kept` 是过滤后的可见下标（升序）。行元数据全部取自同步可见列表那一趟
     /// 记下的快照，所以这里不读任何块实体；`rows` 只在真正需要挂元素时才克隆实体。
@@ -875,6 +947,8 @@ impl Editor {
         text_size: f32,
         cx: &mut Context<Self>,
     ) -> RenderedRowPlan {
+        #[cfg(test)]
+        PLANNED_VISIBLE_BLOCKS.set(PLANNED_VISIBLE_BLOCKS.get() + kept.len());
         let estimate = cx
             .global::<crate::theme::ThemeManager>()
             .current_arc()
@@ -916,7 +990,7 @@ impl Editor {
                     visible_start: first_index,
                     visible_end,
                     first_id,
-                    dynamic_height: false,
+                    dynamic_height: members.iter().any(|member| member.spacing.dynamic_height),
                     body: RenderedRowBody::Group {
                         callout_variant: Some(callout_variant),
                         members,
@@ -946,7 +1020,7 @@ impl Editor {
                     visible_start: first_index,
                     visible_end,
                     first_id,
-                    dynamic_height: false,
+                    dynamic_height: members.iter().any(|member| member.spacing.dynamic_height),
                     body: RenderedRowBody::Group {
                         callout_variant: None,
                         members,
@@ -960,23 +1034,13 @@ impl Editor {
                 visible_start: first_index,
                 visible_end: first_index + 1,
                 first_id,
-                dynamic_height: false,
+                dynamic_height: first_spacing.dynamic_height,
                 body: RenderedRowBody::Ordinary {
                     entity: entity_of(first_index),
                     spacing: first_spacing,
                 },
             });
             position += 1;
-        }
-
-        for row in &mut rows {
-            let dynamic_height = row.entities().any(|entity| {
-                let block = entity.read(cx);
-                block.kind() == BlockKind::Table
-                    || (block.kind() == BlockKind::Paragraph
-                        && parse_standalone_image(&block.record.title.visible_text()).is_some())
-            });
-            row.dynamic_height = dynamic_height;
         }
 
         // P7：行元数据与 stride 初值在构建期一次算好，未变更帧零重算。
@@ -1062,6 +1126,19 @@ mod sync;
 mod prefix_tests {
     use super::{StridePrefix, stride_probe};
     use crate::editor::Editor;
+
+    #[test]
+    fn stride_prefix_appends_and_truncates_at_the_first_changed_row() {
+        let mut prefix = StridePrefix::new();
+        prefix.refresh(&[1.5, 2.5]);
+        let before = stride_probe::rows();
+        prefix.refresh(&[1.5, 2.5, 3.0]);
+        assert_eq!(prefix.positive, [0.0, 1.5, 4.0, 7.0]);
+        assert_eq!(stride_probe::rows() - before, 1);
+        prefix.invalidate_from(1);
+        prefix.refresh(&[1.5, 5.5]);
+        assert_eq!(prefix.positive, [0.0, 1.5, 7.0]);
+    }
 
     #[test]
     fn stride_prefix_preserves_zero_height_windows_and_positive_scroll_weights() {

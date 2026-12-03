@@ -507,6 +507,7 @@ async fn audit_daily_new_workspace_open_ab(outer: &mut TestAppContext) {
         for run in 0..7 {
             {
                 let (editor, view) = create_test_window(cx, &workspace, &original);
+                crate::editor::render::PLANNED_VISIBLE_BLOCKS.set(0);
                 let start = Instant::now();
                 let (initial_roots, has_pending) = open_new_tab(&editor, view, &path);
                 let routed = start.elapsed().as_nanos();
@@ -525,7 +526,9 @@ async fn audit_daily_new_workspace_open_ab(outer: &mut TestAppContext) {
                 view.run_until_parked();
                 let through_drain = start.elapsed().as_nanos();
                 editor.read_with(view, |editor, _| {
-                    println!("open-row-plan\t{size_kib}\t{run}\t{}\t{}", editor.row_plan_rebuilds.get(), editor.row_plan_nanos.get());
+                    println!("open-row-plan\t{size_kib}\t{run}\t{}\t{}\t{}",
+                        editor.row_plan_rebuilds.get(), editor.row_plan_nanos.get(),
+                        crate::editor::render::PLANNED_VISIBLE_BLOCKS.get());
                 });
                 assert!(valid_first_scene, "正文首帧应排版至少首段");
                 assert!(has_pending);

@@ -140,26 +140,45 @@ impl Render for Editor {
             self.document.visible_blocks().len(),
             effective_text_size,
         );
+        let same_layout = |plan: &super::RenderedRowPlan| {
+            plan.fold_version == plan_key.1
+                && plan.toc_version == plan_key.2
+                && plan.rendered_mode == rendered_mode
+                && plan.block_gap == plan_key.4
+                && plan.text_size == plan_key.6
+        };
         let cached_plan = self
             .rendered_row_plan
-            .clone()
+            .as_ref()
             .filter(|plan| {
-                plan.row_meta_version == plan_key.0
-                    && plan.fold_version == plan_key.1
-                    && plan.toc_version == plan_key.2
-                    && plan.rendered_mode == plan_key.3
-                    && plan.block_gap == plan_key.4
+                same_layout(plan)
+                    && plan.row_meta_version == plan_key.0
                     && plan.visible_len == plan_key.5
-                    && plan.text_size == plan_key.6
-            });
+            })
+            .cloned();
         let plan_rebuilt = cached_plan.is_none();
+        let mut appended_from = None;
         let rendered_row_plan = match cached_plan {
             Some(plan) => plan,
             None => {
                 self.row_plan_rebuilds.set(self.row_plan_rebuilds.get() + 1);
                 let plan_started = std::time::Instant::now();
-                let kept = self.apply_heading_fold_filter(cx);
-                let plan = std::sync::Arc::new(self.build_rendered_row_plan(
+                let can_extend = self.rendered_row_plan.as_ref().is_some_and(|plan| {
+                    same_layout(plan) && std::sync::Arc::strong_count(plan) == 1
+                        && self.can_extend_rendered_plan(plan)
+                });
+                let prefix = if can_extend {
+                    self.rendered_row_plan.take().and_then(std::sync::Arc::into_inner)
+                } else {
+                    None
+                };
+                let kept = match &prefix {
+                    Some(prefix) => (prefix.visible_len..plan_key.5)
+                        .map(|index| index as u32)
+                        .collect(),
+                    None => self.apply_heading_fold_filter(cx),
+                };
+                let suffix = self.build_rendered_row_plan(
                     &kept,
                     plan_key.0,
                     plan_key.1,
@@ -169,7 +188,14 @@ impl Render for Editor {
                     plan_key.5,
                     plan_key.6,
                     cx,
-                ));
+                );
+                let plan = std::sync::Arc::new(if let Some(mut prefix) = prefix {
+                    appended_from = Some(prefix.rows.len());
+                    prefix.append(suffix);
+                    prefix
+                } else {
+                    suffix
+                });
                 self.rendered_row_plan = Some(plan.clone());
                 self.row_plan_nanos.set(
                     self.row_plan_nanos.get()
@@ -265,7 +291,12 @@ impl Render for Editor {
                     .iter()
                     .zip(&self.prev_visible_block_ids)
                     .any(|(row, prev)| row.first_id != *prev));
-        if structural_change {
+        if let Some(suffix) = appended_from
+            .filter(|start| *start == self.prev_visible_block_ids.len())
+            .and_then(|start| row_first_ids.get(start..))
+        {
+            self.prev_visible_block_ids.extend_from_slice(suffix);
+        } else if structural_change {
             // 续建只在末尾增加行，原来首屏的挂载起点仍然有效。
             if self.restored_row_start.is_some()
                 && !(rows.len() > self.prev_visible_block_ids.len()
