@@ -40,21 +40,21 @@
 | PERF-01 | In Progress | c75e78c5 | 编辑后原先在防抖前同步匹配。120 ms 后后台扫描最新快照，回写校验查询、身份、选项和修订。显式导航的立即可用和全文匹配表保留。834c6ddc 在最早起点已失配时即结束该行，覆盖末字符存在但中间缺字的退化。 | `audit_find_typing_defers_content_scans_until_the_latest_revision` |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |
-| UI-01 | Deferred | — | 自绘正文缺少有稳定 ID 的文本语义，读屏无法按文本范围编辑。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| UI-01 | In Progress | — | 自绘正文缺少有稳定 ID 的文本语义，读屏无法按文本范围编辑。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-04 | Deferred | — | 磁盘版本的最后校验、提交和历史登记仍有前台 I/O。FS-03 缩短了覆盖窗口，FS-05 证明恢复前备份失败必须阻断替换。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |
 | RES-04 | In Progress | 本次分屏正文修复 | 标签持有不可变共享正文，共享缓冲按修订提供弱引用快照。两个组的 1,114,112 字节缓存由两份降为一份。行测量的留存继续单独验证。 | `audit_res04_clean_split_tabs_retain_one_copy_of_the_same_revision` |
 | MER-02 | Fixed | 本次 SVG 缓存修复 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 | `audit_mer02_continuous_writes_bound_both_svg_directories` |
-| MER-03 | Deferred | — | 宽链全图缩略后高度约 1.49 像素，预览继续放大该位图会损失文字清晰度。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| MER-03 | Fixed | 本次图表预览修复 | 旧预览把受 4,096 px 限制的正文缩略图尺寸用于 100%。现按 SVG 固有大小布局画布，用原始 viewBox 偏移和缩放生成当前视口的矢量切片。128 px 对齐让小幅平移复用同一片。 | `audit_mer03_original_size_of_a_wide_diagram_keeps_native_coordinates`、`audit_mer03_rasterizes_the_selected_vector_region_at_zoom` |
 | IME-02 | Blocked | — | Windows 组合结束、候选位置及焦点迁移依赖 IMM 消息顺序，本机为 macOS ARM64。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
-| UI-02 | Deferred | — | 折叠按钮、任务框有鼠标入口，缺键盘焦点和展开或勾选状态的可访问操作。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| UI-02 | In Progress | — | 折叠按钮、任务框有鼠标入口，缺键盘焦点和展开或勾选状态的可访问操作。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | UI-03 | Fixed | 6483f684、6d1be6ee | 三个浅色预设提深次要文字，源码行号和标签复用可读 token；主题编辑器导出同步更新。 | `audit_light_tab_and_line_number_contrast`、`theme_editor_tokens_file_is_up_to_date` |
 | ARCH-02 | Fixed | 71ef2c50 | 锁只保证互斥，迟到的旧写入仍能覆盖新现场。采集时分配单调序号，拒收乱序旧任务。 | `audit_session_late_old_write_preserves_newest_snapshot` |
 | PLATFORM-01 | Blocked | — | Windows 监听器溢出会丢事件，macOS 的 FSEvents 无法触发相同的系统完成状态。 | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | DEP-02 | Blocked | 87775d8a、df7c6b40 | ARM64 上修正 Apple Blocks 的外部静态符号绑定，测试包使用一级优化，将展开表从 21,459,396 压至 14,612,996 字节。受控失败能回溯到导出函数和断言。两种架构的 Blocks 测试分别通过，x86_64 应用已交叉检查。 | [回溯与跨架构命令](20-regression-report.md)、[Intel 实机条件](21-remaining-issues.md) |
-| DEP-03 | Deferred | — | 已保存本机 SDK、链接器、Rust、子模块与关键文件哈希。CI runner、打包工具和外部资源仍会漂移，安装包归属及双构建一致性待验。[构建环境记录](measurements/remediation-environment.json) | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
+| DEP-03 | In Progress | — | 已保存本机 SDK、链接器、Rust、子模块与关键文件哈希。CI runner、打包工具和外部资源仍会漂移，安装包归属及双构建一致性待验。[构建环境记录](measurements/remediation-environment.json) | [专项证据](14-issue-registry.md)；[验收条件](21-remaining-issues.md) |
 | REL-02 | Fixed | 1ab88e48 | 导出错误原来可在成功测试中提前返回。成功组使用 CI 指定的浏览器并核验格式、页或长图尺寸；用假浏览器会失败。 | `render_pdf_from_print_html_uses_chromium_print_pipeline`、`long_image_height_covers_content_beyond_the_viewport` |
 | PERF-12 | Fixed | 9262702a | 当前根无需从头枚举，先查文档已有位置索引并核对实体，缺失时回退。512 段最后一根定位访问不超过两次。 | `audit_tail_mapping_uses_indexed_root_location` |
 | RES-05 | Fixed | 本次 SVG 缓存修复 | 公式缓存持续限制到 512 个文件和 64 MiB，以原子替换处理并发写。窗口持有 SVG 正文，最后一个使用者退出后释放解码图。 | `audit_res05_continuous_writes_enforce_the_disk_quota_in_one_session` |

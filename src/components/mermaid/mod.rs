@@ -94,6 +94,28 @@ fn remember_render(display_key: &str, rendered: &MermaidSvgRender) {
     cache.renders.insert(display_key.to_string(), rendered.clone());
 }
 
+impl MermaidSvgRender {
+    pub(crate) fn preview_region(&self, region: [f32; 4], scale: f32)
+        -> anyhow::Result<crate::components::document_image::GeneratedSvg>
+    {
+        let svg = &self.image.svg;
+        let (start, end) = svg_root_tag_range(svg)?;
+        let root = &svg[start..end];
+        let [offset_x, offset_y, _, _] = svg_root_attr(root, "viewBox").and_then(|v| parse_view_box(&v))
+            .unwrap_or([0.0, 0.0, self.intrinsic.width, self.intrinsic.height]);
+        let [x, y, width, height] = region;
+        let size = MermaidSvgSize { width: width.max(1.0), height: height.max(1.0) };
+        let region = [offset_x + x / scale, offset_y + y / scale, width / scale, height / scale];
+        let root = rewrite_svg_root_tag(root, size, Some(region))?;
+        let result = format!("{}{}{}", &svg[..start], root, &svg[end..]);
+        let key = format!("tile-{:x}-{:x}-{:x}-{:x}-{:x}.svg",
+            x.to_bits(), y.to_bits(), width.to_bits(), height.to_bits(), scale.to_bits());
+        Ok(crate::components::document_image::GeneratedSvg {
+            path: self.image.path.with_extension(key), svg: result.into(),
+        })
+    }
+}
+
 /// Opening fence metadata for a Mermaid fenced code block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MermaidFence {
@@ -118,6 +140,7 @@ pub(crate) struct MermaidSource {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MermaidSvgRender {
     pub(crate) image: crate::components::document_image::GeneratedSvg,
+    pub(crate) intrinsic: MermaidSvgSize,
     /// Concrete display width encoded into the cached SVG.
     pub(crate) display_width: f32,
     /// Concrete display height encoded into the cached SVG.
@@ -230,6 +253,7 @@ fn render_mermaid_display_cached(source: &MermaidSource, available_width: f32, r
         let (start, end) = svg_root_tag_range(&svg)?;
         let size = svg_root_explicit_size(&svg[start..end])?;
         let rendered = MermaidSvgRender {
+            intrinsic,
             image: crate::components::document_image::GeneratedSvg { path: display_path, svg: svg.into() },
             display_width: size.width,
             display_height: size.height,
@@ -242,6 +266,7 @@ fn render_mermaid_display_cached(source: &MermaidSource, available_width: f32, r
     let (svg, size) = scale_mermaid_svg_for_display(&base_svg, scale)?;
     write_svg_cache(&display_path, &svg)?;
     let rendered = MermaidSvgRender {
+        intrinsic,
         image: crate::components::document_image::GeneratedSvg { path: display_path, svg: svg.into() },
         display_width: size.width,
         display_height: size.height,
@@ -537,7 +562,7 @@ pub(crate) fn scale_mermaid_svg_for_display(
         width: (base_size.width * scale).max(1.0),
         height: (base_size.height * scale).max(1.0),
     };
-    let rewritten_root = rewrite_svg_root_tag(root_tag, size)?;
+    let rewritten_root = rewrite_svg_root_tag(root_tag, size, None)?;
     let mut rewritten = String::with_capacity(svg.len() + 48);
     rewritten.push_str(&svg[..start]);
     rewritten.push_str(&rewritten_root);
@@ -596,18 +621,19 @@ fn svg_root_explicit_size(root_tag: &str) -> anyhow::Result<MermaidSvgSize> {
 }
 
 fn parse_view_box_size(view_box: &str) -> Option<MermaidSvgSize> {
+    let [_, _, width, height] = parse_view_box(view_box)?;
+    Some(MermaidSvgSize { width, height })
+}
+
+fn parse_view_box(view_box: &str) -> Option<[f32; 4]> {
     let values = view_box
         .split(|ch: char| ch.is_ascii_whitespace() || ch == ',')
         .filter(|part| !part.is_empty())
         .map(str::parse::<f32>)
         .collect::<Result<Vec<_>, _>>()
         .ok()?;
-    (values.len() == 4 && values[2].is_finite() && values[3].is_finite()).then_some(
-        MermaidSvgSize {
-            width: values[2].max(1.0),
-            height: values[3].max(1.0),
-        },
-    )
+    let values: [f32; 4] = values.try_into().ok()?;
+    (values.iter().all(|v| v.is_finite()) && values[2] > 0.0 && values[3] > 0.0).then_some(values)
 }
 
 fn parse_svg_length(value: &str) -> Option<f32> {
@@ -628,11 +654,11 @@ fn svg_root_attr(root_tag: &str, attr_name: &str) -> Option<String> {
         .and_then(|attr| attr.value)
 }
 
-fn rewrite_svg_root_tag(root_tag: &str, size: MermaidSvgSize) -> anyhow::Result<String> {
+fn rewrite_svg_root_tag(root_tag: &str, size: MermaidSvgSize, region: Option<[f32; 4]>) -> anyhow::Result<String> {
     let attrs = svg_root_attrs(root_tag)
         .into_iter()
         .filter(|attr| {
-            !["width", "height", "style"]
+            !(region.is_some() && attr.name.eq_ignore_ascii_case("viewBox")) && !["width", "height", "style"]
                 .iter()
                 .any(|name| attr.name.eq_ignore_ascii_case(name))
         })
@@ -643,6 +669,9 @@ fn rewrite_svg_root_tag(root_tag: &str, size: MermaidSvgSize) -> anyhow::Result<
     for attr in attrs {
         rewritten.push(' ');
         rewritten.push_str(attr.trim());
+    }
+    if let Some([x, y, width, height]) = region {
+        rewritten.push_str(&format!(" viewBox=\"{x} {y} {width} {height}\""));
     }
     rewritten.push_str(&format!(
         " width=\"{:.3}\" height=\"{:.3}\">",

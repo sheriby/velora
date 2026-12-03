@@ -58,6 +58,7 @@ impl ImageFilePreview {
 pub(super) struct MermaidPreview {
     rendered: Option<crate::components::MermaidSvgRender>,
     document_identity: u64,
+    tile: Option<([f32; 5], crate::components::document_image::GeneratedSvg)>,
     source: crate::components::MermaidSource,
     dark: bool,
     scale: Option<f32>,
@@ -72,7 +73,7 @@ pub(super) struct MermaidPreview {
 
 impl MermaidPreview {
     fn image_size(&self) -> (f32, f32) {
-        self.rendered.as_ref().map(|image| (image.display_width, image.display_height)).unwrap_or((1.0, 1.0))
+        self.rendered.as_ref().map(|image| (image.intrinsic.width, image.intrinsic.height)).unwrap_or((1.0, 1.0))
     }
 
     fn fit_scale(&self) -> f32 {
@@ -107,7 +108,7 @@ impl Editor {
             return;
         };
         self.mermaid_preview = Some(MermaidPreview {
-            rendered: None, source, dark, document_identity: self.buffer.identity(), scale: None,
+            rendered: None, source, dark, document_identity: self.buffer.identity(), tile: None, scale: None,
             viewport: size(px(1.0), px(1.0)), pan: point(px(0.0), px(0.0)), drag_start: None,
             focus: cx.focus_handle(), restore_focus: None,
         });
@@ -140,6 +141,7 @@ impl Editor {
             None => {}
             Some(Ok(rendered)) => {
                 preview.rendered = Some(rendered);
+                preview.tile = None;
                 preview.dark = dark;
                 preview.clamp_pan();
             }
@@ -219,7 +221,25 @@ impl Editor {
             (viewport.width - width) / 2.0 + preview.pan.x,
             (viewport.height - height) / 2.0 + preview.pan.y,
         );
-        let source = preview.rendered.as_ref().map(|rendered| rendered.image.clone());
+        // 以 128 像素对齐的视口切片覆盖平移过程，相邻鼠标事件可以继续使用同一张图。
+        let near = |position: Pixels| (f32::from(-position).max(0.0) / 128.0).floor() * 128.0;
+        let far = |position: Pixels, viewport: Pixels, extent: Pixels|
+            (((f32::from(viewport - position).max(0.0) / 128.0).ceil() * 128.0).min(f32::from(extent))).max(0.0);
+        let x = near(origin.x);
+        let y = near(origin.y);
+        let w = far(origin.x, viewport.width, width) - x;
+        let h = far(origin.y, viewport.height, height) - y;
+        let key = [x, y, w, h, scale];
+        if let Some(rendered) = &preview.rendered
+            && w > 0.0 && h > 0.0
+            && preview.tile.as_ref().is_none_or(|(previous, _)| *previous != key)
+        {
+            match rendered.preview_region([x, y, w, h], scale) {
+                Ok(image) => preview.tile = Some((key, image)),
+                Err(error) => eprintln!("无法生成 Mermaid 预览区域：{error}"),
+            }
+        }
+        let source = preview.tile.as_ref().map(|(_, image)| image.clone());
         let overlay_focus = preview.focus.clone();
         let owner = cx.entity().downgrade();
         let c = &theme.colors;
@@ -394,13 +414,10 @@ impl Editor {
                 }),
             )
             .children(source.map(|source|
-                document_image(source)
-                    .debug_selector(|| "mermaid-preview-image".into())
-                    .absolute()
-                    .left(origin.x)
-                    .top(origin.y)
-                    .w(width)
-                    .h(height)
+                div().debug_selector(|| "mermaid-preview-image".into()).absolute()
+                    .left(origin.x).top(origin.y).w(width).h(height)
+                    .child(document_image(source).debug_selector(|| "mermaid-preview-tile".into()).absolute()
+                        .left(px(x)).top(px(y)).w(px(w)).h(px(h)))
             ));
         Some(
             div()
@@ -648,6 +665,52 @@ mod theme_tests {
     use super::Editor;
     use crate::theme::ThemeManager;
     use gpui::{BorrowAppContext as _, TestAppContext};
+
+    #[gpui::test]
+    fn audit_mer03_rasterizes_the_selected_vector_region_at_zoom(cx: &mut TestAppContext) {
+        use crate::components::{MermaidSvgRender, MermaidSvgSize, document_image::GeneratedSvg};
+        cx.update(|cx| {
+            let image = GeneratedSvg { path: "wide.svg".into(), svg:
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="4" viewBox="10 -4 60000 60"><rect x="10" y="-4" width="30000" height="60" fill="red"/><rect x="30010" y="-4" width="30000" height="60" fill="blue"/></svg>"#.into()
+            };
+            let graph = MermaidSvgRender { image, intrinsic: MermaidSvgSize { width: 60000.0, height: 60.0 },
+                display_width: 4096.0, display_height: 4.096, display_scale: 4096.0 / 60000.0 };
+            for scale in [1.0, 2.0] {
+                for (left, color) in [(0.0, [0, 0, 255, 255]), (50000.0, [255, 0, 0, 255])] {
+                    let tile = graph.preview_region([left * scale, 0.0, 200.0, 60.0 * scale], scale).unwrap();
+                    let decoded = cx.svg_renderer().render_single_frame(tile.svg.as_bytes(), 1.0).unwrap();
+                    assert_eq!(decoded.size(0).width.0, 400);
+                    assert_eq!(decoded.size(0).height.0, (120.0 * scale) as i32);
+                    assert_eq!(decoded.as_bytes(0).unwrap().get(4..8), Some(color.as_slice()));
+                }
+            }
+        });
+    }
+
+    #[gpui::test]
+    fn audit_mer03_original_size_of_a_wide_diagram_keeps_native_coordinates(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::i18n::I18nManager::init(cx);
+            ThemeManager::init_with_theme_id(cx, "velora-dark");
+            crate::components::init(cx);
+        });
+        let body = (0..511).map(|index| format!("N{index} --> N{}", index + 1)).collect::<Vec<_>>().join("\n");
+        let graph = format!("```mermaid\nflowchart LR\n{body}\n```");
+        let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "正文".into(), None));
+        editor.update(view, |editor, cx| editor.open_mermaid_preview(&graph, cx));
+        for _ in 0..3 {
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            view.run_until_parked();
+        }
+        editor.read_with(view, |editor, _| {
+            let preview = editor.mermaid_preview.as_ref().unwrap();
+            let rendered = preview.rendered.as_ref().unwrap();
+            let intrinsic = crate::components::mermaid::svg_intrinsic_size(&rendered.image.svg).unwrap();
+            assert!(intrinsic.width > 8192.0);
+            assert!((preview.image_size().0 - intrinsic.width).abs() < 1.0,
+                "100% 只剩缩略图宽度 {}，原图宽 {}", preview.image_size().0, intrinsic.width);
+        });
+    }
 
     #[gpui::test]
     fn mermaid_preview_theme_change_keeps_its_zoom(cx: &mut TestAppContext) {

@@ -2,7 +2,7 @@
 
 按优先级登记 53 项，其中 P0 有 1 项，P1 有 17 项，P2 有 30 项，P3 有 5 项。修复时沿用编号；实验条件和覆盖边界见对应专项。
 
-本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 43 项、 In Progress 2 项、 Deferred 6 项、 Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
+本次执行增加两项 P1（FS-09、FS-10）与一项 P2（FS-11）。合计 56 项，其中 Fixed 44 项、 In Progress 5 项、 Deferred 2 项、 Blocked 5 项。原审计建议及基线数据保留在表中；本轮实现与验收逐项见[修复报告](18-remediation-report.md)，暂缓和阻塞的重启条件见[剩余问题](21-remaining-issues.md)。
 
 ## P0
 
@@ -26,7 +26,7 @@
 | [PERF-03](01-performance-audit.md) | Fixed | 全部替换对每条命中线性查映射，跨块时重复整篇建表。正常入口源码确认和工作区探针 | 分散命中使查找近似平方增长，范围映射失配时全量回退 | 用按序的一次遍历找区间，批量套用字节编辑和区域重投影，验收正则／零宽／跨块与一次撤销 |
 | [RES-01](05-memory-and-resource-audit.md) | Fixed | 最后使用者关闭后正文解码图仍在应用缓存。GPUI 隔离测试复现 | 未提供作用域图片缓存，默认 `App.loading_assets` 延长寿命 | 共享的、以解码字节约束的缓存，最后引用释放；基于缓存键、解码内存、Atlas 分开验收 |
 | [MER-01](06-mermaid-audit.md) | Fixed | 可见图表首次生成阻塞前台。512 节点基线及调用链交叉确认 | 正文渲染和预览中的同步布局、读写和生成，两种主题冷缓存各重算 | 正文、预览和 AI 消息订阅后台布局，同键两请求仅执行一次基础布局。完成时按窗口当前源码和主题取图。[回归](20-regression-report.md) |
-| [UI-01](08-ui-ux-audit.md) | Deferred | 正文缺少 AccessKit 文本语义。元素红测与供应商源码确认 | 自绘正文无稳定 ID／角色，外层聚焦不创建可访问内容 | 提供稳定 TextInput／TextRun、选择与编辑操作，实机验证 VoiceOver、Narrator 键盘与输入 |
+| [UI-01](08-ui-ux-audit.md) | In Progress | 正文缺少 AccessKit 文本语义。元素红测与供应商源码确认 | 自绘正文无稳定 ID／角色，外层聚焦不创建可访问内容 | 提供稳定 TextInput／TextRun、选择与编辑操作，实机验证 VoiceOver、Narrator 键盘与输入 |
 | [FS-04](10-data-safety-audit.md) | Fixed | 后台标签保存关闭期间产生新输入，旧快照提交后标签被关 | `src/editor/workspace/tabs.rs:stage_and_close_cached_tabs` 校验磁盘版本，却缺少与当前草稿的比较 | 提交前复用 `src/editor/workspace/documents.rs:workspace_save_snapshot_is_current`；真正移除前按文档身份及当前版本复核，过期时保留脏标签。回归须含改内容、关闭重开同路径、部分成功三种情形。 |
 | [FS-08](10-data-safety-audit.md) | Fixed | 保存当前页时取消后台脏页的自动保存和恢复快照 | `src/editor/persistence.rs:apply_successful_save` 清掉窗口共用的 `autosave_task`，随后没有给其余脏标签补排 | 只完成本次文档的保存，按剩余脏文档重排任务。验证手动保存、另存及同时有 IME 组合输入时各文档独立结算。 |
 | [SEARCH-01](04-markdown-correctness.md) | Fixed | 相交模糊命中导致删除命中范围以外的字节 | `src/editor/workspace/search_engine.rs:CompiledQuery::fuzzy_hits` 过滤完全包含，保留部分相交；`src/editor/workspace/find_replace.rs:replace_all_document_matches` 把原版偏移逆序用到已经缩短的块 | 先在同一版本上确定不可相交的替换计划，计数、当前文档和跨文件写入共用。模糊、零宽、UTF-8 以及命中外首尾字节必须逐项断言。 |
@@ -50,17 +50,17 @@
 | [RES-02](05-memory-and-resource-audit.md) | Fixed | 搜索驱逐元数据随文件版本无界增长，独立复现 | 清理旧槽，按版本或稳定键更新，限制条数及正文许可；10,000 次同路径更新后与有效条目数同阶 |
 | [RES-04](05-memory-and-resource-audit.md) | In Progress | 干净标签与分屏存多份正文及测量数据，源码确认 | 优先共享只读正文和现场，按预算保留；不牺牲未保存稿与撤销，测打开／切换／关闭 |
 | [MER-02](06-mermaid-audit.md) | Fixed | 图表磁盘缓存随版本积累，源码确认 | 基础图和显示图两个目录各有 256 个文件、32 MiB 配额。写入合并触发后台维护，首次访问也清理存量。两窗口共享解码，同一 SVG 从磁盘驱逐后仍可使用。 |
-| [MER-03](06-mermaid-audit.md) | Deferred | 极宽图缩至约 1.5 px 高，预览放大使用同位图。尺寸实测 | 可读性阈值、键盘预览入口与按需矢量／分块渲染，覆盖宽图与 2× 像素密度 |
+| [MER-03](06-mermaid-audit.md) | Fixed | 极宽图缩至约 1.5 px 高，预览放大使用同位图。尺寸实测 | 预览按 SVG 固有坐标处理缩放，按当前视口生成矢量切片。512 节点原宽 73,978.16；原尺寸和 200% 都用实际像素对照验证。[回归](20-regression-report.md) |
 | [MD-01](04-markdown-correctness.md) | Fixed | 带空格分隔线被列表吞掉，隔离复现 | 共用块优先级判据，保持原文和容器范围 |
 | [MD-02](04-markdown-correctness.md) | Fixed | 从 2 起步的有序项误打断段落，隔离复现 | 区分列表起始和段落中断，覆盖顶层、容器与独立 2 起步列表 |
 | [MD-03](04-markdown-correctness.md) | Fixed | GFM 短表格正文行落到段落，隔离复现 | 统一正文行收集判据，保持格映射、分隔与 HTML 结构 |
 | [IME-02](09-ime-and-unicode-audit.md) | Blocked | Windows 组合收尾和候选光标依赖消息组合，待实机 | 采集实际 IMM 消息，覆盖焦点转移、候选移动与缩放 |
-| [UI-02](08-ui-ux-audit.md) | Deferred | 折叠和任务框缺键盘及可操作语义，源码确认 | 复用现有动作与稳定焦点，检查 Space、Enter、读屏状态和撤销 |
+| [UI-02](08-ui-ux-audit.md) | In Progress | 折叠和任务框缺键盘及可操作语义，源码确认 | 复用现有动作与稳定焦点，检查 Space、Enter、读屏状态和撤销 |
 | [UI-03](08-ui-ux-audit.md) | Fixed | 部分浅色文字对比偏低，基于主题计算 | 微调语义 token，验证明暗和各种状态对比与辨识 |
 | [ARCH-02](07-architecture-audit.md) | Fixed | 会话写锁未约束修订顺序，源码确认 | 单写者或单调修订，模拟保存逆序，重启恢复最近状态 |
 | [PLATFORM-01](11-cross-platform-audit.md) | Blocked | Windows 监听溢出后缺重扫语义，源码确认 | 处理系统丢事件完成状态，验证回退重扫与脏文档一致 |
 | [DEP-02](12-dependency-and-build-audit.md) | Blocked | macOS FFI 未来兼容及测试链接告警，构建复现 | 绑定与测试展开表已修正。ARM64 及 Rosetta 各通过 8 项 Blocks 测试，Intel 应用交叉检查通过，待物理 Intel Mac 原生验证 |
-| [DEP-03](12-dependency-and-build-audit.md) | Deferred | 工具链和发布输入随时间漂移，源码确认 | 生成构建溯源与许可证清单，记录并固定需要重现的工具 |
+| [DEP-03](12-dependency-and-build-audit.md) | In Progress | 工具链和发布输入随时间漂移，源码确认 | 生成构建溯源与许可证清单，记录并固定需要重现的工具 |
 | [REL-02](13-testing-and-reliability.md) | Fixed | 成功导出用例能因失败提前通过，源码确认 | 固定 Chromium 路径的至少一组实际产物冒烟断言，保留缺浏览器的专门用例 |
 | [FS-05](10-data-safety-audit.md) | Fixed | 一项损坏的历史元数据阻断普通保存 | `src/editor/persistence.rs:StagedDocumentWrite::prepare_with_baseline` 依赖 `src/config/file_history.rs:capture_baseline_with` 枚举旧历史。隔离损坏元数据、保留其余可恢复字节，仍为当前磁盘正文建立可靠基线，再允许保存。验收须保留“恢复历史前备份失败就中止”的现有契约。 |
 | [FS-06](10-data-safety-audit.md) | Fixed | 剪枝使尚保留的历史版本引用失效 | `src/config/file_history.rs:load_and_prune` 与 `src/editor/file_history.rs:select_file_history_version` 应通过稳定的版本序号衔接，在历史锁内解析当前表示。分别验收版本已删除与版本已转换。 |
