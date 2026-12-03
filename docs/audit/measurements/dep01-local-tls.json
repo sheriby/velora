@@ -1,0 +1,36 @@
+{
+  "平台": "darwin-arm64",
+  "Rust": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "构件": "registry+https://github.com/rust-lang/crates.io-index#reqwest@0.13.4",
+  "特性": [
+    "__rustls",
+    "__rustls-aws-lc-rs",
+    "__tls",
+    "blocking",
+    "charset",
+    "default",
+    "default-tls",
+    "http2",
+    "json",
+    "rustls",
+    "socks",
+    "stream",
+    "system-proxy"
+  ],
+  "构件SHA256": "ab01343a36fd207f798ad3bc8d189c5b28919cf9a4356771295e303a28e51866",
+  "服务端请求": [
+    {
+      "mode": "direct",
+      "alpn": "h2"
+    },
+    {
+      "mode": "proxy",
+      "alpn": "h2"
+    }
+  ],
+  "代理连接": [
+    "CONNECT"
+  ],
+  "错误主机名": "连接失败，未发送 HTTP 请求",
+  "未信任根": "连接失败，未发送 HTTP 请求"
+}

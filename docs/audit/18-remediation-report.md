@@ -36,7 +36,7 @@
 | FS-09 | Fixed | 9fcbaa6b | 拖入文件的另存面板漏检待保存稿修订。复用常规另存回调，面板等待期间输入会保留，过期稿不会写进所选路径。 | `audit_drop_save_keeps_typing_during_the_path_prompt` |
 | IME-01 | Blocked | ed5f619d | 组合期间的空隐式替换进入取消分支，回滚本次预编辑，清理标记和临时重做，恢复选中的原文。平台取消信号仍待实机验收。 | `audit_ime_01_cancel_replacement_preserves_the_original_selection` |
 | ARCH-01 | Fixed | 本轮 | 启动和保存设置去掉进程级环境写入。每次调用固定 HTTP 客户端，三个协议沿用同一客户端完成后续工具轮次。空设置交给系统启动环境。 | `audit_arch01_each_protocol_uses_the_saved_proxy_for_its_request`、`audit_arch01_switching_proxy_keeps_inflight_turns_on_the_original_connection`、`audit_arch01_clearing_preferences_inherits_the_launch_proxy` |
-| DEP-01 | Blocked | 14c47899 | 锁定 rustls 0.23.46、rustls-webpki 0.103.16 与 h2 0.4.16；三者在 ARM64 的正常依赖树中。跨平台和真实端点验收待补。 | `cargo tree --locked` |
+| DEP-01 | Blocked | 14c47899 | 锁定 rustls 0.23.46、rustls-webpki 0.103.16 与 h2 0.4.16；三者在 ARM64 的正常依赖树中。用同一 Reqwest 构件走本机 TLS 直连及 CONNECT，服务端均实际协商 h2。错误主机名及未信任根在发送 HTTP 前失败。 | [本地握手与构件摘要](measurements/dep01-local-tls.json) |
 | PERF-01 | Fixed | c75e78c5、本次搜索修复 | 查询与正文输入共用防抖；文档保留完整命中表，显示层只增量投影挂载行。模糊长行用单字符位置索引定位后继，连续同字符合并查找，保留重叠命中。 | 24 轮随机用例覆盖列表、高亮、跳转、替换；[模糊匹配 A/B](measurements/perf01-dense-fuzzy.json) |
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |

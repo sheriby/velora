@@ -19,7 +19,7 @@
 | [FS-02](10-data-safety-audit.md) | Fixed | UTF-16 首个正文字符被丢弃或误解码。四组字节复现，隔离补丁全绿 | 手剥 BOM 后，`FileShape::detect_and_decode` 调用的 decoder 再嗅探开头正文 | 固定已识别端序，核对 LE／BE 与首个 U+FEFF／U+FFFE 编辑后的精确字节 |
 | [IME-01](09-ime-and-unicode-audit.md) | Blocked | IME 取消会删除原选区。应用回调隔离复现，Windows 平台调用链确认 | 标记态中的空替换按提交清空，取消失去区别 | 明确取消与提交协议，组合内保留原内容，实机验证取消／提交／撤销及保存防抖 |
 | [ARCH-01](07-architecture-audit.md) | Fixed | 修改偏好时写入进程环境，空设置清空启动代理。 | yoagent 的三个协议曾各自创建客户端。 | 每次请求创建并传入独立客户端。三协议均走自设代理，切换保留在途轮次，清空后继承启动环境。[回归](20-regression-report.md) |
-| [DEP-01](12-dependency-and-build-audit.md) | Blocked | 当前网络栈有已知修复版本。OSV 和正常依赖树确认 | 通用网络路径启用锁定的 TLS 与 HTTP/2 依赖 | 补丁级重解析，三平台构建与真实客户端证书、代理、HTTP/2 功能回归 |
+| [DEP-01](12-dependency-and-build-audit.md) | Blocked | 当前网络栈有已知修复版本。OSV 和正常依赖树确认 | 通用网络路径启用锁定的 TLS 与 HTTP/2 依赖 | ARM64 上锁定传输栈的信任链、主机名、代理及 h2 已实测。尚缺两平台及真实上游端点。[记录](measurements/dep01-local-tls.json) |
 | [PERF-10](01-performance-audit.md) | Fixed | 首个纯文本块为 TXT 初始化 20 个未使用的语法查询，原生打开路径与进程级组件对照确认 | 解析出 PlainText 后仍访问冷的全语言高亮注册表 | 在注册表前返回纯文本的空 spans；冷进程验证首窗、Rust 高亮正对照与二次打开 |
 | [PERF-01](01-performance-audit.md) | Fixed | 文档查找逐编辑执行全量匹配和高亮。核心计时及前台链确认 | 修订变更使全篇命中表失效，防抖前先同步扫描，模糊长行有平方路径 | 后台更新并用文档和修订守卫、按挂载范围投影、单独优化模糊算法；验证连续键、跨行正则和全部命中一致 |
 | [PERF-02](01-performance-audit.md) | Fixed | 工作区打开和切页同期全量构建。前台更新测试一次建 2501 根 | 工作区替换文档走全量投影，窗口新建已有分批机制 | 首批与按需恢复保住选区和滚动位置，续建复用表格实体，普通段免逐字符归一化。同机 1 MiB 新标签首屏 10.28 → 9.76 ms，全文就绪 147.57 → 120.19 ms。[14 次交错对照](measurements/perf02-prose-ab.json) |

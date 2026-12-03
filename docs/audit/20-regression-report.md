@@ -171,3 +171,5 @@ FS-11 原生探针现在自行创建隔离应用包及用户配置。以 `python
 UI-02 补充覆盖子控件持有焦点时的正文编辑动作。旧版在标题「章节」选中「章」后，切到折叠按钮按退格会把标题改为「节」。修复后正文逐字相同，Escape 回到原块且仍选中「章」。执行测试程序的 `audit_ui02` 通过 2 项，`reading_mode` 通过 15 项。
 
 PERF-04 的 `audit_perf04_verified_save_never_decodes_the_opened_bytes_again` 用同一份 UTF-16 文件经过首次校验、暂存和最终校验，旧版计数 2 次，修复后为 0，最终字节等于待写原文。定向运行 `save_autosave_ime` 36 项、`staged` 2 项、`audit_fs11` 3 项均通过。
+
+DEP-01 在回环地址签发临时叶证书，将测试根传给单个客户端。执行 `node scripts/audit/tls_transport.mjs target/giant-ab-build-messages.jsonl docs/audit/measurements/dep01-local-tls.json`。构件来自 `cargo test --release --locked --bin velora --no-run --message-format=json-render-diagnostics` 的 Cargo 消息。直接连接和 CONNECT 后均收到准确的响应正文，服务器记录两次 h2，另两次因主机名或信任链校验未到达 HTTP 层。此处计入 ARM64 传输栈覆盖；应用协议和 UI 由各自用例覆盖。[运行记录](measurements/dep01-local-tls.json)
