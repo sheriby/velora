@@ -10,7 +10,7 @@ use gpui::{
     px,
 };
 
-use crate::components::{Block, InlineTextTree};
+use crate::components::{Block, BlockKind, InlineTextTree};
 use crate::config::preferences::FontPreferences;
 use crate::theme::Theme;
 
@@ -1078,17 +1078,16 @@ fn pipeless_table_stops_at(line: &str) -> bool {
     if rest.starts_with("```") || rest.starts_with("~~~") {
         return true;
     }
-    if let Some(after_hash) = rest.strip_prefix('#') {
-        if after_hash.is_empty() || after_hash.starts_with([' ', '\t']) {
-            return true;
-        }
+    if BlockKind::parse_atx_heading_line(rest).is_some() || BlockKind::parse_separator_line(rest) {
+        return true;
     }
-    if matches!(rest.chars().next(), Some('-' | '*' | '_')) {
-        let marker = rest.chars().next().unwrap_or('-');
-        let count = rest.chars().take_while(|ch| *ch == marker).count();
-        if count >= 3 && rest[count..].trim().is_empty() {
-            return true;
-        }
+    if rest.starts_with(['<', '#']) {
+        // 表格接续行按开放段落的规则区分块级 HTML、行内标签及空 ATX 标题。
+        // 保留这个上下文：孤立的 <span> 能开 HTML 块，在表格中却只是格内容。
+        use pulldown_cmark::{Event, Parser, Tag};
+        let paragraph = format!("x\n{rest}");
+        return Parser::new(&paragraph)
+            .any(|event| matches!(event, Event::Start(Tag::HtmlBlock | Tag::Heading { .. })));
     }
     if let Some(marker) = rest.chars().next()
         && matches!(marker, '-' | '*' | '+')

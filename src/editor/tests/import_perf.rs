@@ -349,6 +349,52 @@ async fn newline_before_the_pending_tail_keeps_the_tail(cx: &mut TestAppContext)
         });
     });
 }
+#[gpui::test]
+async fn remediation_newline_in_workspace_tab_preserves_focus_and_tail_spans(
+    cx: &mut TestAppContext,
+) {
+    init_editor_test_app(cx);
+    let path = temp_markdown_path("opening-newline");
+    let source = (0..700)
+        .map(|index| format!("第{index}段。\n\n"))
+        .collect::<String>();
+    fs::write(&path, &source).unwrap();
+    cx.on_quit({
+        let path = path.clone();
+        move || fs::remove_file(path).unwrap()
+    });
+    let (editor, view) =
+        cx.add_window_view(|_, cx| Editor::from_markdown(cx, "起始页".into(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_workspace_file(path, window, cx);
+        assert!(editor.document.pending_tail().is_some());
+        let first = editor.document.first_root().unwrap().clone();
+        editor.on_block_event(
+            first,
+            &BlockEvent::RequestNewline {
+                trailing: InlineTextTree::plain("新段"),
+                source_already_mutated: false,
+            },
+            cx,
+        );
+        let focused = editor.active_entity_id.unwrap();
+        let edited = editor.buffer.text();
+        assert!(edited.contains("新段"));
+        while editor.document.pending_tail().is_some() {
+            editor.materialize_pending_chunk(73, cx);
+        }
+        assert_eq!(editor.buffer.text(), edited);
+        let active = editor.document.block_entity_by_id(focused).unwrap();
+        assert_eq!(active.read(cx).display_text(), "新段");
+        let last = editor.document.root_blocks().iter()
+            .find(|root| root.read(cx).display_text() == "第699段。").unwrap();
+        let span = editor.document.source_span_of(last.entity_id()).unwrap();
+        assert_eq!(editor.buffer.slice(span), "第699段。");
+        editor.undo_document(cx);
+        assert_eq!(editor.buffer.text(), source);
+    });
+}
+
 /// 回车落在最后一根材料化根块上（紧邻未物化尾部）时同样不该整段物化：
 /// 懒导入的分块边界只落在根边界，回车只改这一根与它的新兄弟。
 #[gpui::test]

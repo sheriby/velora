@@ -1277,25 +1277,20 @@ impl Editor {
         let Some(tail) = self.document.pending_tail().cloned() else {
             return false;
         };
-        // 续建的块按**打开时的行号**接在已有根块后面：这条路径的正确性押在
-        // 「用户打字只改行内字节、不改行数」上（行数变化必然是结构事件，而结构
-        // 事件先 flush 尾巴）。约定一旦破了，后面每一块都会落到错行的字节上，
-        // 所以这里把它变成显式守卫：行数对不上就先整条尾巴物化，宁可多一次
-        // 整篇落笔，也不把续建位置写偏。
-        if self.buffer.line_count() != tail.lines.len() {
-            debug_assert!(
-                false,
-                "非结构事件改变了缓冲区行数：续建行基址失效（{} != {}）",
-                self.buffer.line_count(),
-                tail.lines.len()
-            );
+        // 前段可以在两批之间拆段或粘贴。解析前瞻仍以打开时的行号寻址，
+        // 区间则按未编辑尾部距文末的行数，换算到当前缓冲区。
+        let Some(remaining) = tail.lines.get(tail.next_line..) else {
             self.rebuild_document_from_buffer(cx);
             return false;
-        }
+        };
+        let Some(buffer_line_base) = self.buffer.line_count().checked_sub(remaining.len()) else {
+            self.rebuild_document_from_buffer(cx);
+            return false;
+        };
 
         let (roots, root_spans, consumed) = Self::build_root_block_chunk(
             cx,
-            &tail.lines[tail.next_line..],
+            remaining,
             ChunkCursor {
                 root_budget,
                 is_document_start: false,
@@ -1310,10 +1305,10 @@ impl Editor {
             .map(|block| block.read(cx).kind().is_list_item())
             .unwrap_or(tail.previous_root_is_list_item);
         let next_line = tail.next_line + consumed;
-        let has_reference_markers = tail.lines.iter().skip(tail.next_line).take(consumed)
+        let has_reference_markers = remaining.iter().take(consumed)
             .any(|line| runtime_context::contains_reference_definition_marker(line));
         let first_visible = self.document.visible_blocks().len();
-        self.attach_root_spans(&roots, &root_spans, tail.next_line);
+        self.attach_root_spans(&roots, &root_spans, buffer_line_base);
         self.document.append_roots(roots, cx);
         self.install_appended_runtimes(first_visible, has_reference_markers, cx);
 

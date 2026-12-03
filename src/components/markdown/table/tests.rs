@@ -298,6 +298,21 @@ mod tests {
     }
 
     #[test]
+    fn remediation_table_body_respects_headings_html_and_thematic_breaks() {
+        for (body, expected_end) in [
+            ("## 后续章节", 2), ("###### 小节", 2), ("#", 2), ("### ", 2), ("_ _ _", 2),
+            ("<div>正文</div>", 2), ("<!-- 注释 -->", 2),
+            ("普通正文", 3), ("####### 字面井号", 3), ("<span>行内内容</span>", 3),
+            ("<span>", 3), ("<https://example.org>", 3),
+        ] {
+            let lines = ["| A | B |", "| - | - |", body].map(str::to_owned);
+            assert_eq!(collect_root_table_candidate_region(&lines, 0), expected_end, "{body}");
+            let lines = ["A | B", "- | -", body].map(str::to_owned);
+            assert_eq!(collect_pipeless_table_region(&lines, 0), Some(expected_end), "{body}");
+        }
+    }
+
+    #[test]
     fn prose_with_pipe_is_not_a_pipeless_table() {
         let lines = vec!["this | that".to_string(), "and the next line".to_string()];
         assert!(collect_pipeless_table_region(&lines, 0).is_none());
