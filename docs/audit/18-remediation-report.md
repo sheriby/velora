@@ -41,7 +41,7 @@
 | RES-01 | Fixed | cd93ed13 | 已挂载的两个窗口按资源共享一次解码，仅可见元素持有强引用。最后使用者关闭后弱指针失效，并调用 GPUI 释放图集；外部改图后几何更新。单张可见大动画的峰值和 GPU 物理驻留另算。 | `audit_closed_document_releases_its_body_image_from_the_app_cache`、`embedded_images_refresh_after_external_changes` |
 | MER-01 | Fixed | 本次图表后台布局 | 正文和放大预览以前直接在窗口回调生成 SVG。现在相同请求共享后台任务，不同显示尺寸共用基础布局。切页和主题变更后按当前文档身份取结果，关闭预览仍按既有入口交还焦点。 | `audit_mer01_opening_a_cold_preview_yields_before_diagram_layout`、`audit_mer01_two_cold_consumers_share_the_base_layout` |
 | UI-01 | Blocked | 本次正文语义修复 | 缺少 ID 与角色的自绘正文现提供稳定多行文本输入节点和按硬行拆分的 TextRun。双向选区保留字簇与字节偏移；过期修订和预编辑期间拒绝改写。 | 元素 ID/角色及多行 Unicode 端点回归通过。读屏端跨块与系统动作仍待实机。 |
-| PERF-04 | In Progress | 本次保存历史修复 | 自动保存及无需关闭的普通保存将历史正文交给有序文件线程。读历史、恢复及退出会等待已派发的写入，显式关闭与恢复前备份保留同步完成语义。首次检查只认原字节，提交前流式校验 SHA-256 并立即改名。两次校验均省去解码。直接复用依赖树中启用 ARM SHA 指令的 sha2 0.11.0；既有恢复、差量历史、更新与会话目录仍用相同的 32 字节或小写十六进制。 | 线程身份、三次提交的指纹/字节顺序回归；UTF-16 BOM 加 CRLF 保存的全文解码计数从 2 到 0。 |
+| PERF-04 | Deferred | `769e77f2`、`80d73eb4`、`99565d85` | 自动保存及无需关闭的普通保存将历史正文交给有序文件线程。读历史、恢复及退出会等待已派发的写入，显式关闭与恢复前备份保留同步完成语义。首次检查只认原字节，提交前流式校验 SHA-256 并立即改名。两次校验均省去解码。直接复用依赖树中启用 ARM SHA 指令的 sha2 0.11.0；既有恢复、差量历史、更新与会话目录仍用相同的 32 字节或小写十六进制。 | 普通历史排队、原字节免解码及硬件 SHA 已落地。1 MiB 历史注入 30 ms 时，前台 P50 50.09 → 0.08 ms。32 MiB 主文件最终校验与提交 P50 72.06 → 17.95 ms，仍在前台。[分段对照](19-performance-comparison.md) |
 | PERF-06 | Fixed | a506ce78 | 从整个选区逐块克隆改为比较两端差集；扩一块只访问端点附近，选中实体集合不变。 | `audit_selection_extends_one_block_without_visiting_its_interior` |
 | PERF-07 | Fixed | c75e78c5 | 换词、切根和关闭时撤销旧代，后台在文件边界检查所有者。已启动的单文件操作可读完。 | `audit_retired_workspace_search_skips_its_files` |
 | GPUI-02 | Fixed | 177c77b8 | 图像正常、加载、失败和行内路径共用 Arc 主题及语言表。构造回调只增加共享引用。 | `audit_image_placeholders_share_theme_and_translations` |
@@ -59,4 +59,4 @@
 | PERF-12 | Fixed | 9262702a | 当前根无需从头枚举，先查文档已有位置索引并核对实体，缺失时回退。512 段最后一根定位访问不超过两次。 | `audit_tail_mapping_uses_indexed_root_location` |
 | RES-05 | Fixed | 本次 SVG 缓存修复 | 公式缓存持续限制到 512 个文件和 64 MiB，以原子替换处理并发写。窗口持有 SVG 正文，最后一个使用者退出后释放解码图。 | `audit_res05_continuous_writes_enforce_the_disk_quota_in_one_session` |
 | FS-10 | Fixed | 6535223d | 已绑定草稿无条件走 Markdown 打开入口。按既有文件模式、视图及编码恢复；切回缓存标签后复核实际磁盘版本。保存恢复稿得到带 BOM 的 UTF-16LE、CRLF 和原有井号。 | `audit_recovery_merge_keeps_txt_mode_and_file_bytes` |
-| FS-11 | Fixed | 本轮及 `0ba9d819` | 保存以打开或上次成功写出的原始字节为依据。另存同路径、工作区后台及分屏共享文档校验同一 SHA-256；字节相同才允许替换。重启快照用独立字段保存字节身份，旧数字哈希随独立草稿恢复。 | `audit_fs11_` 的后台、分屏、会话各自覆盖仅改 BOM 和仅改换行，共 6 项；[独立原生进程](measurements/fs11-native-recovery.json) |
+| FS-11 | Fixed | `0ba9d819`、`e7addce3`、`34fe2fd5`、`bfb5def6` | 保存以打开或上次成功写出的原始字节为依据。另存同路径、工作区后台及分屏共享文档校验同一 SHA-256；字节相同才允许替换。重启快照用独立字段保存字节身份，旧数字哈希随独立草稿恢复。 | `audit_fs11_` 的后台、分屏、会话各自覆盖仅改 BOM 和仅改换行，共 6 项；[独立原生进程](measurements/fs11-final-native.json) |

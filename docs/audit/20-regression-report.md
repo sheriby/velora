@@ -187,3 +187,5 @@ PERF-04 更换 SHA 后端前后，独立生成的 80,003 字节 UTF-8 BOM／CRLF
 ## ARM64 安装包
 
 `99565d85` 分别使用独立的 `VELORA_PACKAGE_OUTPUT_DIR` 运行两次 `bash scripts/package-macos.sh`，共用依赖构建目录。第二次先 `touch src/main.rs` 并设置 `SCCACHE_RECACHE=1`，实际重编 Velora 应用。`pkgutil --expand-full` 解包后逐一核对载荷、应用目录、内部构建输入和包外封签。五个载荷文件均逐字节一致，pkg 容器摘要不同。清单收录 669 个活跃构建依赖、515 个输入文件。xar 容器的目录创建时间、文件 inode 和修改时间，以及 Bom 和压缩 Payload 的摘要在两次构建间发生变化。[各文件摘要与工具链](measurements/dep03-package-rebuild.json)
+
+`python3 -B scripts/audit/recovery_byte_versions.py target/release/velora --output docs/audit/measurements/fs11-final-native.json` 在最终生产 Release 上运行四组独立 macOS 进程。只改 BOM 和只改换行的两组均留下外部原字节和完整草稿；相同字节的基线正常保存草稿；只有旧数字基线的会话保留独立草稿。[最终字节](measurements/fs11-final-native.json)

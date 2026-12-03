@@ -1,0 +1,33 @@
+{
+  "binary_sha256": "7c4ab5a39ae086295e61c0241ac0d78977daf9c36e22055363981efb76a8942a",
+  "cases": [
+    {
+      "case": "相同基线",
+      "opened_hex": "e7a381e79b98e6ada3e696870a",
+      "external_hex": "e7a381e79b98e6ada3e696870a",
+      "final_hex": "e9878de590afe5898de79a84e88d89e7a8bf0a",
+      "draft_retained": false
+    },
+    {
+      "case": "只改BOM",
+      "opened_hex": "e7a381e79b98e6ada3e696870a",
+      "external_hex": "efbbbfe7a381e79b98e6ada3e696870a",
+      "final_hex": "efbbbfe7a381e79b98e6ada3e696870a",
+      "draft_retained": true
+    },
+    {
+      "case": "只改换行",
+      "opened_hex": "e7a381e79b98e6ada3e696870a",
+      "external_hex": "e7a381e79b98e6ada3e696870d0a",
+      "final_hex": "e7a381e79b98e6ada3e696870d0a",
+      "draft_retained": true
+    },
+    {
+      "case": "旧数字基线",
+      "opened_hex": "e7a381e79b98e6ada3e696870a",
+      "external_hex": "e7a381e79b98e6ada3e696870a",
+      "final_hex": "e7a381e79b98e6ada3e696870a",
+      "draft_retained": true
+    }
+  ]
+}
