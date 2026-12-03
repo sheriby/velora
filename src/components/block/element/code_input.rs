@@ -4,6 +4,7 @@ use gpui::TextRun;
 pub struct BlockTextElement {
     pub(crate) input: Entity<Block>,
     pub(crate) is_placeholder: bool,
+    pub(crate) plain_display: bool,
     pub(crate) placeholder_text: Option<SharedString>,
     pub(crate) placeholder_color: Option<Hsla>,
 }

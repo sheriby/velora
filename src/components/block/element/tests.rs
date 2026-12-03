@@ -1465,3 +1465,34 @@ fn plain_multiline_window(cx: &mut TestAppContext) -> (gpui::Entity<Block>, &mut
     }
     (block, view)
 }
+
+#[gpui::test]
+fn audit_perf05_soft_wrapped_prose_submits_only_viewport_glyphs(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::i18n::I18nManager::init(cx);
+        crate::theme::ThemeManager::init(cx);
+        crate::ui::init(cx);
+    });
+    let (block, view) = cx.add_window_view(|_, cx| {
+        Block::with_record(
+            cx,
+            BlockRecord::with_plain_text(BlockKind::Paragraph, &"中文 glyph 👩‍💻 ".repeat(2048)),
+        )
+    });
+    block.update_in(view, |block, window, cx| {
+        block.focus_handle.focus(window, cx)
+    });
+    for _ in 0..2 {
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        view.run_until_parked();
+    }
+    super::probe::PAINTED_GLYPHS.set(0);
+    view.update(|window, cx| window.draw(cx).clear(cx));
+    let submitted = super::probe::PAINTED_GLYPHS.get();
+    let rows = block.read_with(view, |block, _| {
+        block.last_layout.as_ref().unwrap()[0].wrap_boundaries.len() + 1
+    });
+    eprintln!("软折行数 {rows}，提交字形 {submitted}");
+    assert!(rows > 128);
+    assert!((1..7000).contains(&submitted), "重绘仍然提交了整条软折行");
+}

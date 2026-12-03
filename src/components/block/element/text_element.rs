@@ -4,10 +4,15 @@ impl BlockTextElement {
     pub fn new(input: Entity<Block>, is_placeholder: bool) -> Self {
         Self {
             input,
+            plain_display: false,
             is_placeholder,
             placeholder_text: None,
             placeholder_color: None,
         }
+    }
+
+    pub fn plain_display(input: Entity<Block>) -> Self {
+        Self { plain_display: true, ..Self::new(input, false) }
     }
 
     pub fn with_placeholder(
@@ -18,6 +23,7 @@ impl BlockTextElement {
     ) -> Self {
         Self {
             input,
+            plain_display: false,
             is_placeholder,
             placeholder_text: Some(placeholder_text),
             placeholder_color,
@@ -88,22 +94,23 @@ impl Element for BlockTextElement {
         let input = self.input.read(cx);
         let shared_text = input.shared_display_text();
         let is_placeholder = self.is_placeholder;
-        let show_inline_code_backgrounds = !input.is_source_raw_mode();
+        let show_inline_code_backgrounds = !self.plain_display && !input.is_source_raw_mode();
         let show_source_line_numbers = input.show_source_line_numbers();
         let source_line_count = source_line_count(shared_text.as_ref());
-        let wrap_prose = !is_placeholder
+        let plain_display = self.plain_display;
+        let wrap_prose = !plain_display && !is_placeholder
             && !input.is_source_raw_mode()
             && (input.kind() == BlockKind::Paragraph || input.kind().is_list_item());
-        let code_ranges: Vec<_> = input
-            .inline_spans()
-            .iter()
-            .filter(|span| span.style.code)
-            .map(|span| span.range.clone())
-            .collect();
+        let code_ranges: Vec<_> = if plain_display {
+            Vec::new()
+        } else {
+            input.inline_spans().iter().filter(|span| span.style.code)
+                .map(|span| span.range.clone()).collect()
+        };
         // 输入法预编辑区（拼音）是临时文本，渲染间距要能认出它的边界。
         let marked_range = input.marked_range.clone();
         let space_prose =
-            !is_placeholder && !input.is_source_raw_mode() && !input.kind().is_code_block();
+            !plain_display && !is_placeholder && !input.is_source_raw_mode() && !input.kind().is_code_block();
         let style = window.text_style();
 
         let (display_text, text_color): (SharedString, Hsla) = if is_placeholder {
@@ -190,6 +197,7 @@ impl Element for BlockTextElement {
                 .map(|range| (range.start, range.end)),
             highlight_generation: input.highlight_generation(),
             wrap_width: None,
+            plain_display,
             wrap_prose,
             space_prose,
             font_size: f32::from(font_size).to_bits(),
@@ -263,7 +271,7 @@ impl Element for BlockTextElement {
                 }
                 // P3：runs 只在备忘未命中时构建——命中帧连 build_text_runs
                 // 的产物都不该再付（此前它建在闭包外，每帧每挂载块白做一遍）。
-                let runs: Vec<TextRun> = if is_placeholder_block {
+                let runs: Vec<TextRun> = if is_placeholder_block || plain_display {
                     vec![base_run.clone()]
                 } else {
                     let fonts = crate::config::EditorSettings::scaled_fonts(closure_cx);
@@ -299,6 +307,11 @@ impl Element for BlockTextElement {
                 // WrappedLine 条目，块高度不再爆炸，超出部分裁切显示），
                 // 其余行照常按容器宽换行。没有超长行时保持整块一次 shape
                 // 的原路径。
+                let uniform_color = match runs.as_slice() {
+                    [run] if run.run.underline.is_none() && run.run.strikethrough.is_none()
+                        && run.run.background_color.is_none() => Some(run.run.color),
+                    _ => None,
+                };
                 let uniform_style = match runs.as_slice() {
                     [run] if !space_prose && !wrap_prose && !is_placeholder_block
                         && marked_range.is_none() && run.font_size.is_none()
@@ -476,6 +489,7 @@ impl Element for BlockTextElement {
                     block.set_shape_memo(ShapeMemoEntry {
                         key,
                         uniform_style,
+                        uniform_color,
                         lines: lines.clone(),
                     });
                 });
@@ -514,14 +528,14 @@ impl Element for BlockTextElement {
             crate::config::EditorSettings::scaled_font_sizes(cx).0,
         );
         // 与 request_layout 同一条判据：只有带行内代码的块才容纳代码字号。
-        let has_inline_code = input.inline_spans().iter().any(|span| span.style.code);
+        let has_inline_code = !self.plain_display && input.inline_spans().iter().any(|span| span.style.code);
         let line_height = if has_inline_code {
             window.line_height().max(px(code_size) * 1.35)
         } else {
             window.line_height()
         };
         let focused = input.focus_handle.is_focused(window);
-        let show_inline_code_backgrounds = !input.is_source_raw_mode();
+        let show_inline_code_backgrounds = !self.plain_display && !input.is_source_raw_mode();
         let show_source_line_numbers = input.show_source_line_numbers();
 
         // 预绘制可以因布局复用再次进入，排版结果必须一直保留到本帧结束。
@@ -847,7 +861,7 @@ impl Element for BlockTextElement {
         // 标记文本 `==x==`：GPUI 的 paint_line 不消费 run 上的 background_color，
         // 与行内代码一样必须自己算四边形；否则正文里根本铺不出底色。
         let mut mark_quads = Vec::new();
-        if !input.is_source_raw_mode() && !self.is_placeholder {
+        if !self.plain_display && !input.is_source_raw_mode() && !self.is_placeholder {
             let shared_ranges = input.shared_hard_line_ranges();
             let mark_color = theme.colors.mark_bg;
             for span in input.inline_spans() {
@@ -1008,6 +1022,9 @@ impl Element for BlockTextElement {
             source_line_number_tops(&lines, line_height)
         };
         let clip = window.content_mask().bounds;
+        let uniform_color = self.input.read(cx).shape_memo.as_ref()
+            .filter(|memo| std::sync::Arc::ptr_eq(&memo.lines, &lines))
+            .and_then(|memo| memo.uniform_color);
         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
         let (number_right, marker_left) = source_gutter_columns(text_bounds.left(), font_size);
         let line_numbers = prepaint.source_line_numbers.clone();
@@ -1074,6 +1091,15 @@ impl Element for BlockTextElement {
             if text_bounds.top() + y_offset < clip.top() - line_height { continue; }
             #[cfg(test)]
             probe::PAINTED_LINES.set(probe::PAINTED_LINES.get() + 1);
+            if line.wrap_boundaries.len() >= 64 && line_height > px(0.0) && let Some(color) = uniform_color {
+                if let Err(error) = paint_uniform_wrapped_rows(line, point(text_bounds.left(), top), line_height,
+                    text_align, text_bounds, clip, color, window, cx) {
+                    eprintln!("绘制可见软折行失败：{error}");
+                }
+                continue;
+            }
+            #[cfg(test)]
+            probe::PAINTED_GLYPHS.set(probe::PAINTED_GLYPHS.get() + line.unwrapped_layout.runs.iter().map(|run| run.glyphs.len()).sum::<usize>());
             line.paint(
                 point(text_bounds.left(), top),
                 line_height,
@@ -1140,4 +1166,106 @@ fn reshape_uniform_lines(
     }
     lines.extend_from_slice(&previous[previous.len() - suffix..]);
     Some(lines)
+}
+
+/// 字形和断行取自命中测试使用的同一份整形结果，仅把可见视觉行送入标准 GPUI 绘制器。
+fn paint_uniform_wrapped_rows(
+    line: &WrappedLine,
+    origin: Point<Pixels>,
+    height: Pixels,
+    align: TextAlign,
+    bounds: Bounds<Pixels>,
+    clip: Bounds<Pixels>,
+    color: Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) -> anyhow::Result<()> {
+    let layout = &line.unwrapped_layout;
+    let row_count = line.wrap_boundaries.len() + 1;
+    let start = (((clip.top() - origin.y) / height).floor().max(0.0) as usize).saturating_sub(1);
+    let end = ((((clip.bottom() - origin.y) / height).ceil().max(0.0) as usize) + 1).min(row_count);
+    let boundary = |row: usize| {
+        row.checked_sub(1)
+            .and_then(|index| line.wrap_boundaries.get(index))
+            .copied()
+    };
+    let glyph_x = |boundary: gpui::WrapBoundary| {
+        layout
+            .runs
+            .get(boundary.run_ix)?
+            .glyphs
+            .get(boundary.glyph_ix)
+            .map(|glyph| glyph.position.x)
+    };
+    for row in start..end {
+        let first = boundary(row).unwrap_or(gpui::WrapBoundary {
+            run_ix: 0,
+            glyph_ix: 0,
+        });
+        let next = boundary(row + 1);
+        let base = if row == 0 {
+            px(0.)
+        } else {
+            glyph_x(first).unwrap_or_default()
+        };
+        let width = next.and_then(glyph_x).unwrap_or(layout.width) - base;
+        let last_run = next.map_or(layout.runs.len(), |last| last.run_ix.saturating_add(1));
+        let mut runs = Vec::new();
+        for (relative_index, run) in layout
+            .runs
+            .get(first.run_ix..last_run)
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+        {
+            let index = first.run_ix + relative_index;
+            let from = if index == first.run_ix {
+                first.glyph_ix
+            } else {
+                0
+            };
+            let to = next
+                .filter(|end| end.run_ix == index)
+                .map_or(run.glyphs.len(), |end| end.glyph_ix);
+            let Some(slice) = run.glyphs.get(from..to).filter(|glyphs| !glyphs.is_empty()) else {
+                continue;
+            };
+            let mut glyphs = slice.to_vec();
+            for glyph in &mut glyphs {
+                glyph.position.x -= base;
+            }
+            #[cfg(test)]
+            probe::PAINTED_GLYPHS.set(probe::PAINTED_GLYPHS.get() + glyphs.len());
+            runs.push(gpui::ShapedRun {
+                font_id: run.font_id,
+                font_size: run.font_size,
+                glyphs,
+            });
+        }
+        let visible = gpui::LineLayout {
+            ascent: layout.ascent,
+            descent: layout.descent,
+            font_size: layout.font_size,
+            len: layout.len,
+            width,
+            runs,
+        };
+        let decoration = gpui::DecorationRun {
+            len: layout.len.min(u32::MAX as usize) as u32,
+            color,
+            underline: None,
+            strikethrough: None,
+            background_color: None,
+        };
+        visible.paint(
+            point(origin.x, origin.y + height * row as f32),
+            height,
+            align,
+            Some(bounds.size.width),
+            &[decoration],
+            window,
+            cx,
+        )?;
+    }
+    Ok(())
 }

@@ -472,6 +472,7 @@ mod probe {
     use std::cell::Cell;
     thread_local! {
         pub(super) static SHAPED_LINES: Cell<usize> = const { Cell::new(0) };
+        pub(super) static PAINTED_GLYPHS: Cell<usize> = const { Cell::new(0) };
         pub(super) static PAINTED_LINES: Cell<usize> = const { Cell::new(0) };
         static HARD_LINE_RANGE_BUILDS: Cell<u64> = const { Cell::new(0) };
         static TEXT_RUNS_BUILDS: Cell<u64> = const { Cell::new(0) };

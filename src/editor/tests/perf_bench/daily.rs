@@ -726,3 +726,59 @@ fn daily_edit_positions(outer: &mut TestAppContext) {
     }
     context.quit();
 }
+
+#[gpui::test]
+#[ignore = "墙钟预算闸门：原生文本系统下的巨型表格和长软折行 CPU 场景"]
+async fn daily_large_block_redraw(outer: &mut TestAppContext) {
+    let mut context = TestAppContext::build_with_text_system(
+        outer.dispatcher.clone(),
+        Some("daily-large-block"),
+        Arc::new(gpui_apple::AppleTextSystem::new()),
+    );
+    init_editor_test_app(&mut context);
+    for rows in [100, 1000, 4000, 0] {
+        let source = if rows == 0 {
+            "中文 glyph 👩‍💻 ".repeat(2048)
+        } else {
+            format!(
+                "{}{}{}",
+                "| H ".repeat(8) + "|\n",
+                "| --- ".repeat(8) + "|\n",
+                ("| 字 ".repeat(8) + "|\n").repeat(rows)
+            )
+        };
+        let bytes = source.len();
+        let started = Instant::now();
+        let (editor, view) = context.add_window_view(|_, cx| {
+            Editor::from_markdown_with_chunk_budget(cx, source, None, usize::MAX)
+        });
+        let block = editor.read_with(view, |editor, _| {
+            editor.document.first_root().unwrap().clone()
+        });
+        if rows == 0 {
+            editor.update(view, |editor, _| editor.focus_block(block.entity_id()));
+        }
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        println!(
+            "large-block-open {rows} {bytes} {}",
+            started.elapsed().as_nanos()
+        );
+        for _ in 0..3 {
+            redraw(view);
+        }
+        for trial in 0..11 {
+            let started = Instant::now();
+            view.update(|window, cx| {
+                block.update(cx, |_, cx| cx.notify());
+                window.draw(cx).clear(cx);
+            });
+            let elapsed = started.elapsed();
+            println!("large-block-frame {rows} {trial} {}", elapsed.as_nanos());
+            view.run_until_parked();
+        }
+        drop(block);
+        drop(editor);
+        view.update(|window, _| window.remove_window());
+        view.run_until_parked();
+    }
+}

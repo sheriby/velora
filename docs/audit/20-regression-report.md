@@ -155,3 +155,7 @@ FS-11 原生探针现在自行创建隔离应用包及用户配置。以 `python
 ## PERF-05 大表格
 
 `audit_perf05_stable_table_redraw_scales_with_visible_rows` 原先在一次通知和绘制中构造 768 行、计算 1,540 个单元格指纹。对同一个 384×2 表格，现在构造 50 行、指纹为零；跳至 384 行的第二列输入后，缓冲末行含新字，窗口缩窄后仍有 385 个有序的行边界。`table_` 共 209 项通过。
+
+## PERF-05 长软折行
+
+`audit_perf05_soft_wrapped_prose_submits_only_viewport_glyphs` 用中英文及 ZWJ 形成 158 条视觉行，原先绘制送入 26,624 个字形，首屏现在为 6,760。大段落未聚焦时仍有纯文本显示分支，`long_paragraph_renders_as_plain_source` 通过。混合装饰文本保留原绘制路径。

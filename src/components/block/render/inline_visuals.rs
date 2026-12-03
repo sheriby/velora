@@ -462,7 +462,7 @@ impl Block {
                 .line_height(relative(theme.typography.text_line_height))
                 .text_align(self.text_align())
                 .text_color(text_color)
-                .child(SharedString::from(self.display_text().to_string()))
+                .child(BlockTextElement::plain_display(cx.entity()))
                 .into_any_element();
         }
 

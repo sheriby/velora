@@ -941,6 +941,7 @@ pub(crate) struct ShapeMemoKey {
     /// 旧配色的 shape 备忘作废。
     pub highlight_generation: u64,
     pub wrap_width: Option<u32>,
+    pub plain_display: bool,
     pub wrap_prose: bool,
     pub space_prose: bool,
     pub font_size: u32,
@@ -998,6 +999,7 @@ pub(crate) struct ShapeMemoEntry {
     pub key: ShapeMemoKey,
     pub lines: Arc<Vec<Arc<WrappedLine>>>,
     pub uniform_style: Option<gpui::TextRun>,
+    pub uniform_color: Option<gpui::Hsla>,
 }
 
 /// 行号槽整形的缓存键：标签内容、字号、字体与主题（占位色烘焙在 run 里）。
