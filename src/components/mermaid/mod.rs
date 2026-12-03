@@ -1558,3 +1558,41 @@ mod concurrent_layout_tests {
         assert_eq!(LAYOUTS.load(Ordering::SeqCst), 1, "同一图表只需布局一次");
     }
 }
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use gpui::{AppContext as _, TestAppContext};
+
+    #[gpui::test]
+    fn regression_input_mermaid_recovers_from_io_error(cx: &mut TestAppContext) {
+        let owner = cx.new(|_| ());
+        let graph = parse_mermaid_fence_source(&format!(
+            "```mermaid\nflowchart LR\n A[{}] --> B\n```",
+            uuid::Uuid::new_v4()
+        ))
+        .unwrap();
+        let path = mermaid_base_cache_path(&mermaid_cache_key(&graph.body)).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let request = |cx: &mut TestAppContext| {
+            cx.update(|cx| request_diagram(&graph, 400., false, owner.entity_id(), cx))
+        };
+        assert!(request(cx).is_none());
+        cx.run_until_parked();
+        assert!(matches!(request(cx), Some(Err(_))));
+        std::fs::remove_dir(&path).unwrap();
+        assert!(
+            render_mermaid_svg_for_theme(&graph, 400., false).is_ok(),
+            "恢复后同一生产渲染器应可生成"
+        );
+        assert!(matches!(request(cx), Some(Err(_))), "连续重绘不应立即重试");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        assert!(request(cx).is_none(), "冷却结束后应当重新请求图表");
+        cx.run_until_parked();
+        assert!(
+            matches!(request(cx), Some(Ok(_))),
+            "磁盘错误已消除，同宽同主题重新打开仍取到旧错误"
+        );
+    }
+}
