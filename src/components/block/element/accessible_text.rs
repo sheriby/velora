@@ -171,21 +171,7 @@ impl AccessibleText {
                     return;
                 };
                 target.update(cx, |block, cx| {
-                    if block.display_generation() != generation
-                        || block.is_read_only()
-                        || block.has_marked_text()
-                    {
-                        return;
-                    }
-                    block.focus_handle.focus(window, cx);
-                    let range = block.range_to_utf16(&(0..block.visible_len()));
-                    gpui::EntityInputHandler::replace_text_in_range(
-                        block,
-                        Some(range),
-                        value.as_ref(),
-                        window,
-                        cx,
-                    );
+                    block.set_accessible_value(generation, value, window, cx);
                 });
             });
         }
@@ -193,6 +179,28 @@ impl AccessibleText {
         actions
             .interactivity()
             .paint(id, None, bounds, None, window, cx, |_, _, _| {});
+    }
+}
+
+impl Block {
+    pub(crate) fn set_accessible_value(
+        &mut self,
+        generation: u64,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.display_generation() != generation || self.is_read_only() || self.has_marked_text() {
+            return;
+        }
+        if self.display_text() == value {
+            return;
+        }
+        self.focus_handle.focus(window, cx);
+        cx.emit(BlockEvent::RequestFocus);
+        // SetValue 指向一个节点。键入路径会替换跨块选区，也会把单字符括号扩成一对。
+        self.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
+        self.replace_text_in_visible_range(0..self.visible_len(), value, None, false, cx);
     }
 }
 

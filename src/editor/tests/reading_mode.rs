@@ -502,3 +502,64 @@ fn audit_ui02_control_does_not_edit_parent_selection(cx: &mut TestAppContext) {
         assert_eq!(heading.selected_range, 0.."章".len());
     });
 }
+
+#[gpui::test]
+fn regression_input_accesskit_setvalue_literal(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "old".into(), None));
+    redraw(view);
+    let target = editor.read_with(view, |editor, _| {
+        editor.document.first_root().unwrap().clone()
+    });
+    target.update_in(view, |block, window, cx| {
+        block.set_accessible_value(block.display_generation(), "(", window, cx)
+    });
+    redraw(view);
+    assert_eq!(
+        editor.read_with(view, |editor, _| editor.buffer.text()),
+        "("
+    );
+    editor.update(view, |editor, cx| editor.undo_document(cx));
+    assert_eq!(
+        editor.read_with(view, |editor, _| editor.buffer.text()),
+        "old"
+    );
+}
+
+#[gpui::test]
+fn regression_input_accesskit_setvalue_scope(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown(cx, "first\n\nsecond\n\nthird".into(), None)
+    });
+    redraw(view);
+    let target = editor.update(view, |editor, cx| {
+        use crate::editor::{CrossBlockSelection, CrossBlockSelectionEndpoint};
+        let roots = editor.document.root_blocks().to_vec();
+        editor.cross_block_selection = Some(CrossBlockSelection {
+            anchor: CrossBlockSelectionEndpoint {
+                entity_id: roots.first().unwrap().entity_id(),
+                offset: 1,
+            },
+            focus: CrossBlockSelectionEndpoint {
+                entity_id: roots.get(1).unwrap().entity_id(),
+                offset: 1,
+            },
+        });
+        editor.sync_cross_block_selection_visuals(cx);
+        roots.last().unwrap().clone()
+    });
+    target.update_in(view, |block, window, cx| {
+        block.set_accessible_value(block.display_generation(), "changed", window, cx)
+    });
+    redraw(view);
+    assert_eq!(
+        editor.read_with(view, |editor, _| editor.buffer.text()),
+        "first\n\nsecond\n\nchanged"
+    );
+    editor.update(view, |editor, cx| editor.undo_document(cx));
+    assert_eq!(
+        editor.read_with(view, |editor, _| editor.buffer.text()),
+        "first\n\nsecond\n\nthird"
+    );
+}
