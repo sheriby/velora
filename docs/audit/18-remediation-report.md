@@ -59,4 +59,4 @@
 | PERF-12 | Fixed | 9262702a | 当前根无需从头枚举，先查文档已有位置索引并核对实体，缺失时回退。512 段最后一根定位访问不超过两次。 | `audit_tail_mapping_uses_indexed_root_location` |
 | RES-05 | Fixed | 本次 SVG 缓存修复 | 公式缓存持续限制到 512 个文件和 64 MiB，以原子替换处理并发写。窗口持有 SVG 正文，最后一个使用者退出后释放解码图。 | `audit_res05_continuous_writes_enforce_the_disk_quota_in_one_session` |
 | FS-10 | Fixed | 6535223d | 已绑定草稿无条件走 Markdown 打开入口。按既有文件模式、视图及编码恢复；切回缓存标签后复核实际磁盘版本。保存恢复稿得到带 BOM 的 UTF-16LE、CRLF 和原有井号。 | `audit_recovery_merge_keeps_txt_mode_and_file_bytes` |
-| FS-11 | Fixed | 本轮及 `0ba9d819` | 保存以打开或上次成功写出的原始字节为依据。另存同路径、工作区后台及分屏共享文档校验同一 SHA-256；字节相同才允许替换。重启快照用独立字段保存字节身份，旧数字哈希随独立草稿恢复。 | `audit_fs11_background_close_keeps_external_bom_and_dirty_tab`、`audit_fs11_split_save_keeps_external_line_endings_and_shared_draft`、`audit_fs11_restarted_session_keeps_format_change_and_recovers_draft`、[原生进程](measurements/fs11-native-recovery.json) |
+| FS-11 | Fixed | 本轮及 `0ba9d819` | 保存以打开或上次成功写出的原始字节为依据。另存同路径、工作区后台及分屏共享文档校验同一 SHA-256；字节相同才允许替换。重启快照用独立字段保存字节身份，旧数字哈希随独立草稿恢复。 | `audit_fs11_` 的后台、分屏、会话各自覆盖仅改 BOM 和仅改换行，共 6 项；[独立原生进程](measurements/fs11-native-recovery.json) |

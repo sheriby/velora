@@ -529,13 +529,23 @@ fn audit_recovery_merge_keeps_txt_mode_and_file_bytes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn audit_fs11_background_close_keeps_external_bom_and_dirty_tab(cx: &mut TestAppContext) {
+fn audit_fs11_background_close_with_bom(cx: &mut TestAppContext) {
+    verify_background_byte_conflict(cx, "\u{feff}原文\n".as_bytes());
+}
+
+#[gpui::test]
+fn audit_fs11_background_close_with_crlf(cx: &mut TestAppContext) {
+    verify_background_byte_conflict(cx, "原文\r\n".as_bytes());
+}
+
+fn verify_background_byte_conflict(cx: &mut TestAppContext, external: &[u8]) {
     fixture(cx, |editor, view, path| {
         view.simulate_input("草稿");
         let draft = editor.read_with(view, |editor, _| editor.buffer.text());
         assert!(draft.contains("草稿"));
-        editor.update_in(view, |editor, window, cx| editor.new_workspace_document(window, cx));
-        let external = "\u{feff}原文\n".as_bytes();
+        editor.update_in(view, |editor, window, cx| {
+            editor.new_workspace_document(window, cx)
+        });
         std::fs::write(&path, external).unwrap();
         editor.update_in(view, |editor, window, cx| {
             editor.close_workspace_tabs(std::slice::from_ref(&path), window, cx);
@@ -544,7 +554,12 @@ fn audit_fs11_background_close_keeps_external_bom_and_dirty_tab(cx: &mut TestApp
         view.run_until_parked();
         assert_eq!(std::fs::read(&path).unwrap(), external);
         editor.read_with(view, |editor, _| {
-            let tab = editor.workspace.open_documents.iter().find(|tab| tab.path == path).unwrap();
+            let tab = editor
+                .workspace
+                .open_documents
+                .iter()
+                .find(|tab| tab.path == path)
+                .unwrap();
             assert!(tab.dirty);
             assert_eq!(tab.markdown.as_str(), draft);
         });
@@ -552,31 +567,51 @@ fn audit_fs11_background_close_keeps_external_bom_and_dirty_tab(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn audit_fs11_restarted_session_keeps_format_change_and_recovers_draft(cx: &mut TestAppContext) {
+fn audit_fs11_restarted_session_with_crlf(cx: &mut TestAppContext) {
+    verify_restarted_byte_conflict(cx, "原文\r\n".as_bytes());
+}
+
+#[gpui::test]
+fn audit_fs11_restarted_session_with_bom(cx: &mut TestAppContext) {
+    verify_restarted_byte_conflict(cx, "\u{feff}原文\n".as_bytes());
+}
+
+fn verify_restarted_byte_conflict(cx: &mut TestAppContext, external: &[u8]) {
     fixture(cx, |editor, view, path| {
         let before = editor.read_with(view, |editor, _| editor.file_version);
         let id = uuid::Uuid::new_v4();
         let snapshot = crate::config::RecoverySnapshot {
-            base_version: before, id, source_path: Some(path.clone()), markdown: "退出前的草稿".into(),
+            base_version: before,
+            id,
+            source_path: Some(path.clone()),
+            markdown: "退出前的草稿".into(),
         };
         crate::config::save_recovery_snapshot(&snapshot).unwrap();
-        let external = "原文\r\n".as_bytes();
         std::fs::write(&path, external).unwrap();
         editor.update_in(view, |editor, window, cx| {
             editor.close_workspace_document(&path, window, cx);
             editor.open_workspace_file(path.clone(), window, cx);
         });
-        view.cx.update(|cx| crate::restore_recovery_windows(cx, &Default::default()));
+        view.cx
+            .update(|cx| crate::restore_recovery_windows(cx, &Default::default()));
         view.run_until_parked();
-        view.executor().advance_clock(std::time::Duration::from_secs(3));
+        view.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
         view.run_until_parked();
         assert_eq!(std::fs::read(&path).unwrap(), external);
-        let recovered = view.cx.update(|cx| cx.windows().into_iter().any(|window| {
-            crate::ui::window_content::<Editor>(window, cx).is_some_and(|editor| {
-                editor.update(cx, |editor, _, _| editor.file_path.is_none()
-                    && editor.is_recovered_document && editor.buffer.text() == snapshot.markdown).unwrap()
+        let recovered = view.cx.update(|cx| {
+            cx.windows().into_iter().any(|window| {
+                crate::ui::window_content::<Editor>(window, cx).is_some_and(|editor| {
+                    editor
+                        .update(cx, |editor, _, _| {
+                            editor.file_path.is_none()
+                                && editor.is_recovered_document
+                                && editor.buffer.text() == snapshot.markdown
+                        })
+                        .unwrap()
+                })
             })
-        }));
+        });
         assert!(recovered);
     });
 }
