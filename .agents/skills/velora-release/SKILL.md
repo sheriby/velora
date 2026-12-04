@@ -15,7 +15,7 @@ description: Cut a Velora release — decide the version, write docs/releases/vX
 - **tag 名就是版本号**：`vX.Y.Z`，预发布加后缀（`v0.1.5-beta.1`）。CI 会按 tag 改自己检出里的 `Cargo.toml` 与 `Cargo.lock`；本地打包 `scripts/package-macos.sh:5` 仍读 `Cargo.toml` 的版本，所以仓库里该 bump 还得 bump。
 - **notes 路径 = `docs/releases/<tag>.md`**，例 `docs/releases/v0.2.2.md`。文件不存在或只有空白 → CI 退回 `--generate-notes`，发布说明就不是你写的那份了。
 - tag 里含 `beta` → 该 Release 自动标 prerelease（`--latest=false`）。
-- 产物名（CI 定死）：`velora-<version>-macos-arm64.pkg`、`velora-<version>-macos-x64.pkg`、`velora-<version>-windows-x64-setup.exe`。
+- macOS 的 `macos-arm64`、`macos-x64` 各出 PKG 与 DMG，Windows x64 出 `windows-x64-setup.exe` 与 `windows-x64-portable.zip`。完整命名见 `docs/releases/TEMPLATE.md`，每个包配 `<完整文件名>.sha256`。
 - 发完想补 notes：把文件提交后跑 `workflow_dispatch`（输入同一个 tag），它执行 `gh release edit --notes-file`；文件缺失时这个 job 直接报错退出。
 - tag 用**注释标签**，消息写一句话：`v0.2.2: 选中菜单、右键菜单与命令面板补齐就近入口…`（见 `git for-each-ref refs/tags`）。旧的 `dist/RELEASE-NOTES-*.md` 是 0.1.x 的老写法，现行只写 `docs/releases/`。
 
@@ -48,9 +48,14 @@ cargo test --bin velora                  # 测试数当场取，不沿用记忆
 
 | 平台 | 文件 | 说明 |
 | :--- | :--- | :--- |
+| macOS (Apple Silicon) | `velora-X.Y.Z-macos-arm64.dmg` | 将 Velora 拖到「应用程序」 |
 | macOS (Apple Silicon) | `velora-X.Y.Z-macos-arm64.pkg` | 双击安装 |
+| macOS (Intel) | `velora-X.Y.Z-macos-x64.dmg` | 将 Velora 拖到「应用程序」 |
 | macOS (Intel) | `velora-X.Y.Z-macos-x64.pkg` | 双击安装 |
+| Windows (x64) | `velora-X.Y.Z-windows-x64-portable.zip` | 解压后运行 `velora.exe` |
 | Windows (x64) | `velora-X.Y.Z-windows-x64-setup.exe` | 双击安装 |
+
+每个包均附有 `<完整文件名>.sha256` 校验文件。
 
 ## ✨ 新增        （按入口分组，粗体小标题）
 ## ⚡ 性能        （有实测前后数据才写）
@@ -79,13 +84,13 @@ cargo test --bin velora                  # 测试数当场取，不沿用记忆
 2. 一笔提交：`chore(release): vX.Y.Z 版本号、CHANGELOG 与发布说明`，只动四个文件：`Cargo.toml`、`Cargo.lock`、`CHANGELOG.md`、`docs/releases/vX.Y.Z.md`。
 3. `git status` 干净（`dist/` 与构建产物不进工作树）。
 4. 注释 tag：`git tag -a vX.Y.Z -m "vX.Y.Z: <一句话>"`。
-5. **停下来问人**：push tag 是公开且不可逆的动作（触发 CI 出三个安装包 + 建 GitHub Release，tag 不能改名重发）。先把这四样摆出来等确认——tag 名、指向的 commit（`git rev-parse --short HEAD`）、notes 文件路径、三个产物名——确认后 `git push origin vX.Y.Z`。
+5. **停下来问人**：push tag 是公开且不可逆的动作（触发 CI 出包并创建 GitHub Release）。先列出 tag 名、指向的 commit（`git rev-parse --short HEAD`）、notes 文件路径和产物名，确认后 `git push origin vX.Y.Z`。
 6. push 之后 CI 跑 `build → release`；产物与 Release 出现后，若要改文案：提交 notes → `workflow_dispatch`（输入 tag）。
 
 ## 6 发版检查清单
 
 - [ ] notes 文件名与 tag 完全一致（`docs/releases/vX.Y.Z.md`）且已提交
-- [ ] 下载表文件名符合 CI 命名规则（`-macos-arm64.pkg` / `-macos-x64.pkg` / `-windows-x64-setup.exe`）
+- [ ] 下载表列出两种 macOS 架构的 PKG 与 DMG、Windows x64 的 EXE 与 ZIP，并说明各包的 `.sha256` 校验文件
 - [ ] 「完整变更」链接的 prev 是上一个 tag（`git describe --tags --abbrev=0`）
 - [ ] `CHANGELOG.md` 有日期；`Cargo.toml` 与 `Cargo.lock` 版本一致
 - [ ] 测试数字与行数当场取的；验证边界写清（哪些只在测试里验过、没上实机）

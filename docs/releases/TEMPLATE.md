@@ -6,9 +6,14 @@
 
 | 平台 | 文件 | 说明 |
 | :--- | :--- | :--- |
+| macOS (Apple Silicon) | `velora-1.0.0-macos-arm64.dmg` | 将 Velora 拖到「应用程序」 |
 | macOS (Apple Silicon) | `velora-1.0.0-macos-arm64.pkg` | 双击安装 |
+| macOS (Intel) | `velora-1.0.0-macos-x64.dmg` | 将 Velora 拖到「应用程序」 |
 | macOS (Intel) | `velora-1.0.0-macos-x64.pkg` | 双击安装 |
+| Windows (x64) | `velora-1.0.0-windows-x64-portable.zip` | 解压后运行 `velora.exe` |
 | Windows (x64) | `velora-1.0.0-windows-x64-setup.exe` | 双击安装 |
+
+每个包均附有 `<完整文件名>.sha256` 校验文件。
 
 ## ✨ 新特性
 

@@ -97,13 +97,32 @@ jobs:
         run: |
           bash scripts/package-macos.sh
           version="$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)"
-          mv "dist/velora-$version.pkg" "dist/velora-$version-$PACKAGE_PLATFORM.pkg"
-          mv "dist/velora-$version.pkg.provenance.json" "dist/velora-$version-$PACKAGE_PLATFORM.pkg.provenance.json"
+          for extension in pkg dmg; do
+            mv "dist/velora-$version.$extension" "dist/velora-$version-$PACKAGE_PLATFORM.$extension"
+          done
 
       - name: Package Windows
         if: matrix.platform == 'windows-x64'
         shell: pwsh
         run: ./scripts/package-windows.ps1
+
+      - name: Check Windows portable launch
+        if: matrix.platform == 'windows-x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Get-Item 'dist/*-windows-x64-portable.zip'
+          $directory = Join-Path $env:RUNNER_TEMP 'velora-portable-launch'
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $directory
+          $executable = Join-Path $directory 'velora.exe'
+          $process = Start-Process -FilePath $executable -WorkingDirectory $directory -ArgumentList '--version' -PassThru
+          if (-not $process.WaitForExit(15000)) {
+              $process.Kill()
+              throw '免安装版未能在解压目录中正常启动。'
+          }
+          if ($process.ExitCode -ne 0) {
+              throw "免安装版启动失败，退出码 $($process.ExitCode)。"
+          }
 
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -111,8 +130,9 @@ jobs:
           name: release-${{ matrix.platform }}
           path: |
             dist/*.pkg
+            dist/*.dmg
             dist/*-setup.exe
-            dist/*.provenance.json
+            dist/*-portable.zip
           if-no-files-found: error
 
   release:
@@ -153,12 +173,20 @@ jobs:
             flags+=(--prerelease --latest=false)
           fi
           version="${RELEASE_TAG#v}"
-          gh release create "$RELEASE_TAG" \
-            "dist/velora-$version-macos-arm64.pkg" \
-            "dist/velora-$version-macos-x64.pkg" \
-            "dist/velora-$version-windows-x64-setup.exe" \
-            dist/*.provenance.json \
-            "${flags[@]}"
+          packages=(
+            "velora-$version-macos-arm64.pkg"
+            "velora-$version-macos-arm64.dmg"
+            "velora-$version-macos-x64.pkg"
+            "velora-$version-macos-x64.dmg"
+            "velora-$version-windows-x64-setup.exe"
+            "velora-$version-windows-x64-portable.zip"
+          )
+          assets=()
+          for package in "${packages[@]}"; do
+            (cd dist && test -s "$package" && sha256sum -- "$package" > "$package.sha256")
+            assets+=("dist/$package" "dist/$package.sha256")
+          done
+          gh release create "$RELEASE_TAG" "${assets[@]}" "${flags[@]}"
 
   update_notes:
     name: Update release notes

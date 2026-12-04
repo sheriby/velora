@@ -1,4 +1,4 @@
-"""在安装包内记录构建输入和随依赖分发的归属文件，包外记录最终字节摘要。"""
+"""生成包内构建输入与依赖归属文件，并将它们随 Windows 免安装版分发。"""
 
 import argparse
 import hashlib
@@ -8,6 +8,8 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import tempfile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -99,12 +101,14 @@ def prepare(output, binary):
     if platform.system() == "Darwin":
         tools.update(SDK=run("xcrun", "--show-sdk-version"), Clang=run("xcrun", "clang", "--version"),
                      链接器=run("xcrun", "ld", "-version_details"),
-                     pkgbuild=digest(Path("/usr/bin/pkgbuild")), productbuild=digest(Path("/usr/bin/productbuild")))
+                     pkgbuild=digest(Path("/usr/bin/pkgbuild")), productbuild=digest(Path("/usr/bin/productbuild")),
+                     hdiutil=digest(Path("/usr/bin/hdiutil")))
     else:
         for name, variable in [("fxc", "GPUI_FXC_PATH"), ("makensis", "VELORA_NSIS_COMPILER")]:
             tools[name] = digest(Path(os.environ[variable]))
         tools["Windows SDK"] = os.environ.get("WindowsSDKVersion") or Path(os.environ["GPUI_FXC_PATH"]).parent.parent.name
         tools["MSVC"] = os.environ.get("VCToolsVersion")
+        tools["Windows Rust 编译选项"] = os.environ.get("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS")
     paths = run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
                 "Cargo.toml", "Cargo.lock", "build.rs", ".cargo", "src", "assets", "resources",
                 "scripts/package*", "vendor", ".github/workflows/release.yml").split("\0")
@@ -120,18 +124,28 @@ def prepare(output, binary):
                 "可执行文件SHA256": digest(binary), "归属清单SHA256": digest(notices)})
 
 
+def windows_zip(output, binary, notices):
+    files = (binary, ROOT / "LICENSE-APACHE", notices / "BUILD-INPUTS.json", notices / "THIRD-PARTY.txt")
+    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / output.name
+        with ZipFile(staged, "w", compression=ZIP_DEFLATED) as archive:
+            for path in files:
+                archive.write(path, path.name)
+        staged.replace(output)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     first = sub.add_parser("prepare")
     first.add_argument("directory", type=Path)
     first.add_argument("binary", type=Path)
-    second = sub.add_parser("seal")
-    second.add_argument("package", type=Path)
-    second.add_argument("inputs", type=Path)
+    second = sub.add_parser("windows-zip")
+    second.add_argument("output", type=Path)
+    second.add_argument("binary", type=Path)
+    second.add_argument("notices", type=Path)
     args = parser.parse_args()
     if args.command == "prepare":
         prepare(args.directory, args.binary)
     else:
-        write_json(args.package.with_name(args.package.name + ".provenance.json"),
-                   {"安装包SHA256": digest(args.package), "包内BUILD-INPUTS.json的SHA256": digest(args.inputs)})
+        windows_zip(args.output, args.binary, args.notices)

@@ -1,0 +1,125 @@
+"""检查免安装包、拖拽安装镜像和公开发布的逐包校验文件。"""
+
+import hashlib
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from zipfile import ZipFile
+
+
+ROOT = Path(__file__).resolve().parent.parent
+ASSET_SUFFIXES = (
+    "macos-arm64.pkg", "macos-arm64.dmg", "macos-x64.pkg", "macos-x64.dmg",
+    "windows-x64-setup.exe", "windows-x64-portable.zip",
+)
+
+
+class PackageReleaseTest(unittest.TestCase):
+    def test_windows_packaging_uses_static_crt_and_checks_runtime_imports(self):
+        script = (ROOT / "scripts/package-windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("target-feature=+crt-static", script)
+        self.assertIn("/DEPENDENTS $binaryPath", script)
+        self.assertIn("vcruntime|msvcp|concrt", script)
+
+    def test_windows_zip_contains_the_executable_and_notices_at_its_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "velora.exe"
+            executable.write_bytes(b"fixture executable")
+            (root / "BUILD-INPUTS.json").write_bytes(b"{}\n")
+            (root / "THIRD-PARTY.txt").write_bytes(b"notices\n")
+            output = root / "velora-1.2.3-windows-x64-portable.zip"
+            result = subprocess.run(
+                [sys.executable, ROOT / "scripts/package-provenance.py", "windows-zip", output, executable, root],
+                capture_output=True, text=True,
+            )
+            self.assertTrue(output.is_file(), result.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with ZipFile(output) as archive:
+                expected = {
+                    "velora.exe": executable, "BUILD-INPUTS.json": root / "BUILD-INPUTS.json",
+                    "THIRD-PARTY.txt": root / "THIRD-PARTY.txt", "LICENSE-APACHE": ROOT / "LICENSE-APACHE",
+                }
+                self.assertCountEqual(archive.namelist(), expected.keys())
+                for name, path in expected.items():
+                    self.assertEqual(archive.read(name), path.read_bytes())
+
+    @unittest.skipUnless(sys.platform == "darwin", "磁盘镜像需要 macOS 的 hdiutil")
+    def test_macos_dmg_contains_the_bundled_app_and_applications_link(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("scripts", "assets/icon", "resources/macos/pkg", "target/release", "tools"):
+                (root / name).mkdir(parents=True)
+            for name in ("scripts/package-macos.sh", "assets/icon/velora.png", "resources/macos/Info.plist",
+                         "resources/macos/pkg/Distribution.xml"):
+                shutil.copy(ROOT / name, root / name)
+            (root / "Cargo.toml").write_text('version = "1.2.3"\n', encoding="utf-8")
+            shutil.copy(sys.executable, root / "target/release/velora")
+            # 用已有可执行文件填充打包夹具，真正执行 pkgbuild、productbuild 和 hdiutil。
+            fake_cargo = root / "tools/cargo"
+            fake_cargo.write_text('#!/bin/sh\ntest "$1" = build\n', encoding="utf-8")
+            fake_cargo.chmod(0o755)
+            (root / "scripts/package-provenance.py").write_text(
+                'from pathlib import Path\nimport sys\n'
+                'if sys.argv[1] != "prepare":\n    sys.exit(0)\n'
+                'root = Path(sys.argv[2])\n'
+                '(root / "BUILD-INPUTS.json").write_text("{}")\n'
+                '(root / "THIRD-PARTY.txt").write_text("notices")\n', encoding="utf-8",
+            )
+            output = root / "dist"
+            result = subprocess.run(
+                ["bash", root / "scripts/package-macos.sh"], cwd=root, capture_output=True, text=True,
+                env={**os.environ, "PATH": f'{root / "tools"}{os.pathsep}{os.environ["PATH"]}',
+                     "VELORA_PACKAGE_OUTPUT_DIR": str(output), "CARGO_TARGET_DIR": str(root / "target")},
+            )
+            image = output / "velora-1.2.3.dmg"
+            self.assertTrue(image.is_file(), result.stdout + result.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((output / "velora-1.2.3.pkg").is_file())
+            mount = root / "mounted"
+            subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image],
+                           check=True, capture_output=True)
+            try:
+                self.assertEqual((mount / "Applications").readlink(), Path("/Applications"))
+                contents = mount / "velora.app/Contents"
+                self.assertTrue(os.access(contents / "MacOS/velora", os.X_OK))
+                self.assertTrue((contents / "Resources/THIRD-PARTY.txt").is_file())
+                metadata = plistlib.loads((contents / "Info.plist").read_bytes())
+                self.assertEqual(metadata["CFBundleShortVersionString"], "1.2.3")
+            finally:
+                subprocess.run(["hdiutil", "detach", mount], check=True, capture_output=True)
+
+    def test_release_uploads_every_package_with_its_own_sha256_file(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        step = workflow.split("      - name: Create GitHub Release\n", 1)[1].split("\n  update_notes:", 1)[0]
+        publish = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dist = root / "dist"
+            dist.mkdir()
+            packages = [f"velora-1.2.3-{suffix}" for suffix in ASSET_SUFFIXES]
+            for name in packages:
+                (dist / name).write_bytes(name.encode())
+            (dist / "old.exe.provenance.json").write_bytes(b"{}\n")
+            result = subprocess.run(
+                ["bash", "-e", "-c", "gh() { printf '%s\\n' \"$@\"; }\n" + publish],
+                cwd=root, capture_output=True, text=True,
+                env={**os.environ, "RELEASE_TAG": "v1.2.3", "IS_BETA": "false"},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            uploaded = [line for line in result.stdout.splitlines() if line.startswith("dist/")]
+            checksums = [f"{name}.sha256" for name in packages]
+            self.assertCountEqual(uploaded, [f"dist/{name}" for name in packages + checksums])
+            for name, checksum in zip(packages, checksums):
+                sha256 = hashlib.sha256((dist / name).read_bytes()).hexdigest()
+                self.assertEqual((dist / checksum).read_text(encoding="utf-8"), f"{sha256}  {name}\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

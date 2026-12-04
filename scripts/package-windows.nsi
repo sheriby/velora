@@ -7,6 +7,9 @@
 !ifndef REPO_ROOT
   !define REPO_ROOT ".."
 !endif
+!ifndef VELORA_BINARY
+  !define VELORA_BINARY "${REPO_ROOT}\target\release\velora.exe"
+!endif
 
 !include "LogicLib.nsh"
 !include "Sections.nsh"
@@ -48,7 +51,7 @@ UninstPage instfiles
 Section "安装 Velora" SEC_MAIN
   SectionIn RO
   SetOutPath "$INSTDIR"
-  File "${REPO_ROOT}\target\release\velora.exe"
+  File "${VELORA_BINARY}"
   File "${REPO_ROOT}\LICENSE-APACHE"
   File "${REPO_ROOT}\target\package-notices\BUILD-INPUTS.json"
   File "${REPO_ROOT}\target\package-notices\THIRD-PARTY.txt"

@@ -98,6 +98,7 @@ cargo test --bin velora update_flow_ -- --test-threads=1
 ## 8. 脚本与资源
 
 - `scripts/generate-fixtures.mjs`（perf 夹具：1MiB/10MiB 重复中文段落单元）+ `.test.mjs` 自测。
-- `scripts/package-macos.sh`：release 构建 → `.app`（Info.plist/图标）→ pkgbuild/productbuild → `dist/`。
-- `scripts/package-windows.ps1` + `.nsi`：PowerShell 7 在 Windows x64 MSVC 环境原生 `--release` 构建，自动定位 `fxc.exe`，断言 PE32+ 且内嵌 manifest 字符串（回归守卫），生成 NSIS 安装包。
+- `scripts/package-macos.sh`：从同一份 `.app` 生成 PKG 和带「应用程序」入口的 DMG，产物落在 `dist/`。
+- `scripts/package-windows.ps1` + `.nsi`：PowerShell 7 在 Windows x64 MSVC 环境原生 `--release` 构建，自动定位 `fxc.exe`，检查 PE32+、内嵌 manifest 和静态 CRT。生成 NSIS 安装包和免安装 ZIP，发布流水线会在解压目录运行 `velora.exe --version`。
+- `.github/workflows/release.yml` 为每个最终发布包生成 `<完整文件名>.sha256`。应用内更新使用 GitHub Release API 的 `digest`，继续选择 PKG 或 NSIS 安装包。
 - `resources/`：macOS Info.plist 与 pkg Distribution、Windows `.rc`/`.manifest`（build.rs 内嵌）。

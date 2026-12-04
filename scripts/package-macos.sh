@@ -56,6 +56,7 @@ test -x "$APP_BUNDLE/Contents/MacOS/velora"
 
 APP_OUTPUT="$OUTPUT_DIR/velora.app"
 PKG_OUTPUT="$OUTPUT_DIR/velora-$VERSION.pkg"
+DMG_OUTPUT="$OUTPUT_DIR/velora-$VERSION.dmg"
 rm -rf "$APP_OUTPUT"
 rm -f "$PKG_OUTPUT"
 ditto "$APP_BUNDLE" "$APP_OUTPUT"
@@ -77,6 +78,13 @@ productbuild \
 
 pkgutil --expand-full "$PKG_OUTPUT" "$PACKAGE_WORK_DIR/expanded-package"
 test -f "$PACKAGE_WORK_DIR/expanded-package/velora-component.pkg/Payload/velora.app/Contents/Info.plist"
-python3 "$REPO_ROOT/scripts/package-provenance.py" seal "$PKG_OUTPUT" "$APP_BUNDLE/Contents/Resources/BUILD-INPUTS.json"
+
+# 拖拽入口只放进磁盘镜像，不能进入安装到 /Applications 的 PKG 载荷。
+ln -s /Applications "$PACKAGE_WORK_DIR/payload/Applications"
+hdiutil create -ov -fs HFS+ -format UDZO -volname Velora \
+    -srcfolder "$PACKAGE_WORK_DIR/payload" "$DMG_OUTPUT"
+hdiutil verify "$DMG_OUTPUT"
+
 echo "已生成：$APP_OUTPUT"
 echo "已生成：$PKG_OUTPUT"
+echo "已生成：$DMG_OUTPUT"
