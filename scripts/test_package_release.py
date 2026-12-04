@@ -107,12 +107,14 @@ class PackageReleaseTest(unittest.TestCase):
             for name in packages:
                 (dist / name).write_bytes(name.encode())
             (dist / "old.exe.provenance.json").write_bytes(b"{}\n")
+            script = root / "publish.sh"
+            script.write_text("gh() { printf '%s\\n' \"$@\"; }\n" + publish, encoding="utf-8", newline="\n")
             result = subprocess.run(
-                ["bash", "-e", "-c", "gh() { printf '%s\\n' \"$@\"; }\n" + publish],
-                cwd=root, capture_output=True, text=True,
+                [os.environ.get("VELORA_TEST_BASH", "bash"), "-e", "-o", "pipefail", script.name],
+                cwd=root, capture_output=True, encoding="utf-8", errors="replace",
                 env={**os.environ, "RELEASE_TAG": "v1.2.3", "IS_BETA": "false"},
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             uploaded = [line for line in result.stdout.splitlines() if line.startswith("dist/")]
             checksums = [f"{name}.sha256" for name in packages]
             self.assertCountEqual(uploaded, [f"dist/{name}" for name in packages + checksums])
