@@ -183,7 +183,7 @@ jobs:
           )
           assets=()
           for package in "${packages[@]}"; do
-            (cd dist && test -s "$package" && sha256sum -- "$package" > "$package.sha256")
+            (cd dist && test -s "$package" && sha256sum --binary -- "$package" > "$package.sha256")
             assets+=("dist/$package" "dist/$package.sha256")
           done
           gh release create "$RELEASE_TAG" "${assets[@]}" "${flags[@]}"

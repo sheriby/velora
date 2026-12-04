@@ -37,6 +37,14 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Test release packages and checksums
+        run: |
+          test_bash="$BASH"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            test_bash="$(cygpath -aw "$BASH")"
+          fi
+          VELORA_TEST_BASH="$test_bash" python scripts/test_package_release.py
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -58,14 +66,6 @@ jobs:
 
       - name: Test package desktop integration
         run: python scripts/test_package_desktop.py
-
-      - name: Test release packages and checksums
-        run: |
-          test_bash="$BASH"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            test_bash="$(cygpath -aw "$BASH")"
-          fi
-          VELORA_TEST_BASH="$test_bash" python scripts/test_package_release.py
 
       - name: Test theme editor
         # 网页工具的纯函数用 Node 自带 test runner 跑；tokens.js 与 Theme 结构的
