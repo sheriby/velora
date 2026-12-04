@@ -204,6 +204,15 @@ impl I18nStringsDe {
             menu_check_updates: self
                 .menu_check_updates
                 .unwrap_or(defaults.menu_check_updates),
+            menu_create_desktop_shortcut: self
+                .menu_create_desktop_shortcut
+                .unwrap_or(defaults.menu_create_desktop_shortcut),
+            desktop_shortcut_failed_title: self
+                .desktop_shortcut_failed_title
+                .unwrap_or(defaults.desktop_shortcut_failed_title),
+            desktop_shortcut_requires_app_bundle: self
+                .desktop_shortcut_requires_app_bundle
+                .unwrap_or(defaults.desktop_shortcut_requires_app_bundle),
             menu_about: self.menu_about.unwrap_or(defaults.menu_about),
             menu_install_cli_tool: self
                 .menu_install_cli_tool

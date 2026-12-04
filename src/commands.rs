@@ -12,6 +12,8 @@
 
 use gpui::Action;
 
+#[cfg(target_os = "macos")]
+use crate::components::CreateDesktopShortcut;
 use crate::components::{
     OpenAiAssistant, ToggleAiSidebar, BoldSelection, ClearFormatSelection, CloseWindow, CodeSelection, CopyAsMarkdown, CopyAsPlainText,
     SplitEditorLeft, SplitEditorRight, SplitEditorUp, SplitEditorDown,
@@ -115,6 +117,8 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: "ai_expand", menu: CommandMenu::Edit, separator_before: false, writable_only: false, label: |strings| format!("AI {}", strings.ai_action_expand), action: || Box::new(crate::components::AiExpand) },
 
     command!("check_updates", App, menu_check_updates, CheckForUpdates),
+    #[cfg(target_os = "macos")]
+    command!("create_desktop_shortcut", App, menu_create_desktop_shortcut, CreateDesktopShortcut),
     command!(sep "quit", App, menu_quit, QuitApplication),
     // 文件
     command!("new_document", File, menu_new_document, NewDocument),
@@ -469,6 +473,11 @@ mod tests {
             .map(|spec| spec.id)
             .collect::<Vec<_>>();
 
-        assert_eq!(app_ids, vec!["preferences", "check_updates", "quit"]);
+        assert_eq!(app_ids, vec![
+            "preferences", "check_updates",
+            #[cfg(target_os = "macos")]
+            "create_desktop_shortcut",
+            "quit",
+        ]);
     }
 }

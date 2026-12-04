@@ -746,6 +746,57 @@ mod tests {
     }
 
     #[test]
+    fn desktop_shortcut_command_is_available_on_macos() {
+        let menus = build_menus(&ThemeManager::default(), &I18nManager::default(), &[], false);
+        let command = crate::commands::command_by_id("create_desktop_shortcut");
+        assert_eq!(command.is_some(), cfg!(target_os = "macos"));
+        if let Some(command) = command {
+            assert_eq!(command.menu, CommandMenu::App);
+            let items = &command_menu(&menus, "preferences").items;
+            assert!(items.iter().any(|item| item_action_type(item) == Some(action_type_of(command.id))));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn desktop_shortcut_points_to_the_app_and_can_be_created_again() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let desktop = root.join("Desktop");
+        let bundle = root.join("已安装 Velora.app");
+        let executable = bundle.join("Contents/MacOS/velora");
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        std::fs::write(&executable, b"").unwrap();
+        std::fs::create_dir(&desktop).unwrap();
+        let first = crate::app_menu::create_desktop_shortcut(&executable, &desktop);
+        let second = crate::app_menu::create_desktop_shortcut(&executable, &desktop);
+        let target = std::fs::read_link(desktop.join("Velora.app"));
+        let dev = crate::app_menu::create_desktop_shortcut(&root.join("velora"), &desktop);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(first.ok(), Some(desktop.join("Velora.app")));
+        assert_eq!(second.ok(), Some(desktop.join("Velora.app")));
+        assert_eq!(target.ok(), Some(bundle));
+        assert_eq!(dev.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn desktop_shortcut_preserves_an_existing_file_with_the_same_name() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let desktop = root.join("Desktop");
+        let executable = root.join("velora.app/Contents/MacOS/velora");
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        std::fs::write(&executable, b"").unwrap();
+        std::fs::create_dir(&desktop).unwrap();
+        let shortcut = desktop.join("Velora.app");
+        std::fs::write(&shortcut, b"existing").unwrap();
+        let result = crate::app_menu::create_desktop_shortcut(&executable, &desktop);
+        let contents = std::fs::read(&shortcut);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(contents.unwrap(), b"existing");
+    }
+
+    #[test]
     fn help_menu_contains_about_only() {
         let theme_manager = ThemeManager::default();
         let i18n_manager = I18nManager::default();

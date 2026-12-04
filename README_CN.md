@@ -126,6 +126,11 @@ cargo test
 - **macOS**——执行 `scripts/package-macos.sh`，生成 `dist/velora.app` 与 `dist/velora-<版本>.pkg`。安装包未签名、未公证，仅用于本机与小范围内部试用。
 - **Windows**——在 Windows x64 上用 PowerShell 7 执行 `./scripts/package-windows.ps1`，通过 MSVC 原生构建 release 安装包，生成 `dist/velora-<版本>-windows-x64-setup.exe`。需要 Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 与 NSIS；CI 在原生 Windows 上运行构建与测试。
 
+安装后可把 Velora 设为 `.md` 和 `.markdown` 的默认打开应用。
+
+- **macOS**——在 Finder 中选中文件，点「显示简介 → 打开方式」，选 Velora 后点「全部更改」。桌面快捷方式可从「Velora → 创建桌面快捷方式」添加。
+- **Windows**——在「设置 → 应用 → 默认应用」中搜索 Velora 并选择扩展名。需要桌面快捷方式时，在安装器中勾选「创建桌面快捷方式」。
+
 ## ⚙️ 配置
 
 配置位于系统应用配置目录（macOS 为 `~/Library/Application Support/velora/`）：

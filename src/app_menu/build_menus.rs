@@ -517,6 +517,10 @@ pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &OpenPreferences, cx| {
         dispatch_menu_action(&OpenPreferences, cx);
     });
+    #[cfg(target_os = "macos")]
+    cx.on_action(|action: &CreateDesktopShortcut, cx| {
+        dispatch_menu_action(action, cx);
+    });
     cx.on_action(|action: &OpenRecentFile, cx| {
         dispatch_menu_action(action, cx);
     });

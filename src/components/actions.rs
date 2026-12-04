@@ -104,6 +104,8 @@ actions!(
 
         CloseWindow,
         CheckForUpdates,
+        #[cfg(target_os = "macos")]
+        CreateDesktopShortcut,
         ShowAbout,
         InstallCliTool,
         UninstallCliTool,

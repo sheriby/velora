@@ -32,6 +32,8 @@ use crate::config::{
     read_recent_folders, read_session, record_recent_file,
     remove_recent_file,
 };
+#[cfg(target_os = "macos")]
+use crate::components::CreateDesktopShortcut;
 use crate::editor::{Editor, InfoDialogKind};
 use crate::export::ExportFormat;
 use crate::i18n::{I18nManager, I18nStrings};
@@ -339,6 +341,62 @@ fn record_recent_file_and_refresh(path: &Path, cx: &mut App) {
     }
     install_menus(cx);
     cx.refresh_windows();
+}
+
+#[cfg(target_os = "macos")]
+fn create_desktop_shortcut(executable: &Path, desktop: &Path) -> std::io::Result<PathBuf> {
+    use std::io::ErrorKind;
+
+    let bundle = executable
+        .parent()
+        .filter(|path| path.ends_with("Contents/MacOS"))
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .filter(|path| path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("app")))
+        .ok_or(ErrorKind::InvalidInput)?;
+    let shortcut = desktop.join("Velora.app");
+    match std::os::unix::fs::symlink(bundle, &shortcut) {
+        Ok(()) => Ok(shortcut),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            if std::fs::read_link(&shortcut).is_ok_and(|target| target == bundle) {
+                Ok(shortcut)
+            } else {
+                Err(error)
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn request_desktop_shortcut(cx: &mut App) {
+    use std::io::ErrorKind;
+
+    let task = cx.background_executor().spawn(async {
+        let executable = std::env::current_exe()?.canonicalize()?;
+        let user_dirs = directories::UserDirs::new().ok_or(ErrorKind::NotFound)?;
+        let desktop = user_dirs.desktop_dir().ok_or(ErrorKind::NotFound)?;
+        create_desktop_shortcut(&executable, desktop)
+    });
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| match result {
+            Ok(shortcut) => cx.reveal_path(&shortcut),
+            Err(error) => {
+                let strings = cx.global::<I18nManager>().strings();
+                let title = strings.desktop_shortcut_failed_title.clone();
+                let detail = if error.kind() == ErrorKind::InvalidInput {
+                    strings.desktop_shortcut_requires_app_bundle.clone()
+                } else {
+                    error.to_string()
+                };
+                let window = editor_window_for_folder_open(cx)
+                    .unwrap_or_else(|| open_editor_window(cx, String::new(), None));
+                show_message_on_active_editor_in(Some(window.into()), &title, &detail, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 #[cfg(target_os = "macos")]
@@ -1016,6 +1074,12 @@ pub(crate) fn dispatch_menu_action(action: &dyn Action, cx: &mut App) {
 }
 
 fn dispatch_menu_action_after_event(action: &dyn Action, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    if action.as_any().is::<CreateDesktopShortcut>() {
+        request_desktop_shortcut(cx);
+        return;
+    }
+
     if let Some(handler) = editor_menu_handler(action) {
         if with_active_editor(cx, handler).is_none() {
             if action.as_any().is::<NewDocument>() {

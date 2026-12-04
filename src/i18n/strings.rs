@@ -154,6 +154,9 @@ pub struct I18nStrings {
     pub menu_open_command_palette: String,
     /// Help menu item for checking updates.
     pub menu_check_updates: String,
+    pub menu_create_desktop_shortcut: String,
+    pub desktop_shortcut_failed_title: String,
+    pub desktop_shortcut_requires_app_bundle: String,
     /// Help menu item for showing About information.
     pub menu_about: String,
     /// Help menu item for installing the CLI tool (symlink to /usr/local/bin).

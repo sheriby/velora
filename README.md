@@ -124,6 +124,11 @@ cargo test
 - **macOS** — run `scripts/package-macos.sh` to produce `dist/velora.app` and `dist/velora-<version>.pkg`. The package is unsigned and unnotarized, intended for local and small-scale internal use.
 - **Windows** — run `./scripts/package-windows.ps1` in PowerShell 7 on Windows x64 to build a release installer with the native MSVC toolchain: `dist/velora-<version>-windows-x64-setup.exe`. Requires the Rust MSVC toolchain, Visual Studio C++ Build Tools, the Windows SDK and NSIS. CI builds and tests on native Windows runners.
 
+After installation, you can set Velora as the default app for `.md` and `.markdown` files.
+
+- **macOS** — select a file in Finder, open **Get Info**, and choose Velora under **Open with**. Click **Change All** to apply the choice to that file type. To add a desktop shortcut, choose **Velora → Create Desktop Shortcut**.
+- **Windows** — open **Settings → Apps → Default apps**, search for Velora, and select the file extension. To add a desktop shortcut, select **创建桌面快捷方式** (Create Desktop Shortcut) in the installer.
+
 ## ⚙️ Configuration
 
 Configuration lives in the OS app-config directory (`~/Library/Application Support/velora/` on macOS):
