@@ -1310,8 +1310,8 @@ impl Editor {
         &mut self,
         path: PathBuf,
         identity: DocumentSaveIdentity,
-        saved_text: String,
-        saved_bytes: Vec<u8>,
+        mut saved_text: String,
+        mut saved_bytes: Vec<u8>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(identity == self.document_save_identity(),
@@ -1321,12 +1321,58 @@ impl Editor {
         let same_document = self.file_path.as_ref()
             .is_some_and(|current| canonical_write_target(current) == canonical_write_target(&path));
         let current = same_document.then(|| self.opened_file_version()).flatten();
+        let relocated = if !self.code_document
+            && let Some(original) = self.local_link_base_dir()
+            && let Some(target) = path.parent()
+        {
+            let replacements = crate::components::markdown::image::relocate_relative_images(
+                &saved_text, &original, target,
+            )?;
+            if replacements.is_empty() {
+                None
+            } else {
+                // 写盘失败时仍编辑原文档。独立缓冲区也避免另存时改动持有原文档的分屏。
+                let mut buffer = super::buffer::TextBuffer::from_text(&saved_text);
+                if let Some(shape) = self.buffer.file_shape() {
+                    buffer.restore_file_shape(shape);
+                }
+                let edits: Vec<_> = replacements.into_iter().rev()
+                    .map(|(range, text)| buffer.edit(range, &text))
+                    .collect();
+                saved_text = buffer.text();
+                saved_bytes = buffer.file_bytes();
+                Some((buffer, edits))
+            }
+        } else {
+            None
+        };
         if let Some(expected) = current.or(local).or(other_group) {
             let baseline = verify_file_version(&path, expected)?;
             StagedDocumentWrite::prepare_with_baseline(&path, &saved_bytes, Some(&baseline))?
                 .commit_checked(&path, expected)?;
         } else {
             StagedDocumentWrite::prepare(&path, &saved_bytes)?.commit()?;
+        }
+        if let Some((buffer, edits)) = relocated {
+            let mut selection = self.capture_source_selection_snapshot(cx);
+            self.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
+            for edit in edits {
+                let start = edit.new_range.start;
+                let old_end = start + edit.removed.len();
+                for offset in [&mut selection.range.start, &mut selection.range.end] {
+                    if *offset >= old_end {
+                        *offset = edit.new_range.end + (*offset - old_end);
+                    } else if *offset > start {
+                        *offset = start + (*offset - start).min(edit.new_range.len());
+                    }
+                }
+                self.record_buffer_edit(edit);
+            }
+            self.buffer = buffer;
+            self.file_path = Some(crate::file_url::strip_verbatim_prefix(&path));
+            self.rebuild_document_from_buffer(cx);
+            self.apply_selection_snapshot_in_current_mode(&selection, cx);
+            self.finalize_pending_undo_capture(cx);
         }
         anyhow::ensure!(self.apply_successful_save(path, saved_text, saved_bytes, false, cx), "文件已保存，但文件历史写入失败");
         Ok(())

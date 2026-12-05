@@ -1,6 +1,7 @@
 //! Standalone image syntax, references, and source resolution.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use gpui::SharedUri;
@@ -141,6 +142,109 @@ pub(crate) fn resolve_image_source(source: &str, base_dir: Option<&Path>) -> Ima
         .map(|dir| dir.join(path))
         .unwrap_or_else(|| path.to_path_buf());
     ImageResolvedSource::Local(resolved)
+}
+
+/// 跨目录保存时只调整图片目的地的字节。事件流先排除代码等字面内容，也把
+/// 引用式图片定位到定义处；直接重写行会把示例代码和图注里的写法一起改掉。
+pub(crate) fn relocate_relative_images(
+    markdown: &str,
+    original_directory: &Path,
+    target_directory: &Path,
+) -> anyhow::Result<Vec<(Range<usize>, String)>> {
+    use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
+
+    if original_directory == target_directory || !markdown.contains("![") {
+        return Ok(Vec::new());
+    }
+    let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let mut events = Parser::new_ext(markdown, options).into_offset_iter();
+    let mut destinations = std::collections::BTreeMap::new();
+    while let Some((event, range)) = events.next() {
+        let Event::Start(Tag::Image { link_type, dest_url, id, .. }) = event else {
+            continue;
+        };
+        let ImageResolvedSource::Local(path) = resolve_image_source(&dest_url, None) else {
+            continue;
+        };
+        if path.as_os_str().is_empty() || path_writing_is_absolute(&path) || dest_url.contains("://") {
+            continue;
+        }
+        let raw = match dest_url {
+            pulldown_cmark::CowStr::Borrowed(raw) => Some(raw),
+            _ if link_type == LinkType::Inline => markdown.get(range).and_then(|image| {
+                let content = image.strip_suffix(')')?;
+                content.match_indices("](").find_map(|(start, _)| {
+                    source_destination(content.get(start + 2..)?, &dest_url)
+                })
+            }),
+            _ => events.reference_definitions().get(&id).and_then(|definition| {
+                let source = markdown.get(definition.span.clone())?;
+                let label_end = find_unescaped_char(source, 1, b']')?;
+                source_destination(source.get(label_end + 2..)?, &dest_url)
+            }),
+        };
+        if let Some(raw) = raw
+            && let Some(start) = (raw.as_ptr() as usize).checked_sub(markdown.as_ptr() as usize)
+            && let Some(end) = start.checked_add(raw.len())
+            && markdown.get(start..end) == Some(raw)
+        {
+            destinations.insert(start, (end, raw));
+        }
+    }
+    if destinations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (prefix, absolute) = image_directory_prefix(original_directory, target_directory)?;
+    if prefix.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(destinations
+        .into_iter()
+        .map(|(start, (end, raw))| {
+            let tail = strip_file_scheme_prefix(raw).unwrap_or(raw);
+            let scheme = if absolute { "" } else { raw.strip_suffix(tail).unwrap_or_default() };
+            let tail = tail.strip_prefix("./").unwrap_or(tail);
+            (start..end, format!("{scheme}{prefix}{tail}"))
+        })
+        .collect())
+}
+
+fn source_destination<'a>(raw: &'a str, parsed: &str) -> Option<&'a str> {
+    let target = raw.trim();
+    let target = super::link::split_target_title(target).map_or(target, |(source, _)| source);
+    let normalized = super::link::normalize_markdown_destination(target)?;
+    (normalized == parsed).then(|| angle_bracket_destination(target))
+}
+
+fn image_directory_prefix(original: &Path, target: &Path) -> anyhow::Result<(String, bool)> {
+    let canonical_directory = |path: &Path| {
+        std::path::absolute(if path.as_os_str().is_empty() { Path::new(".") } else { path })
+            .map(crate::file_url::canonical_path)
+    };
+    let original = canonical_directory(original)?;
+    let target = canonical_directory(target)?;
+    let common = original.components().zip(target.components())
+        .take_while(|(original, target)| original == target).count();
+    if common == 0 {
+        let url = url::Url::from_directory_path(&original)
+            .map_err(|_| anyhow::anyhow!("无法生成图片目录的文件链接：{}", original.display()))?;
+        return Ok((url.as_str().replace('(', "%28").replace(')', "%29"), true));
+    }
+    let mut prefix = "../".repeat(target.components().count() - common);
+    for component in original.components().skip(common) {
+        let segment = component.as_os_str().to_str()
+            .ok_or_else(|| anyhow::anyhow!("图片相对路径不能表示原目录：{}", original.display()))?;
+        for byte in segment.bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                prefix.push(char::from(byte));
+            } else {
+                prefix.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        prefix.push('/');
+    }
+    Ok((prefix, false))
 }
 
 /// 写法按任一平台语法像机器本地绝对路径。

@@ -1,5 +1,70 @@
 use super::common::*;
 
+fn save_across_directories_keeps_image_targets(cx: &mut TestAppContext, first_save: bool) {
+    init_editor_test_app(cx);
+    let root = temp_fixture_dir().join(temp_fixture_token());
+    let target_dir = root.join("notes");
+    fs::create_dir_all(root.join("assets")).expect("准备原素材目录");
+    fs::create_dir_all(target_dir.join("assets")).expect("准备目标素材目录");
+    fs::write(root.join("assets/蓝图.png"), b"original").expect("写入原素材");
+    fs::write(target_dir.join("assets/蓝图.png"), b"other").expect("写入目标目录的同名素材");
+    cx.on_quit({ let root = root.clone(); move || fs::remove_dir_all(root).expect("清理夹具") });
+
+    let source = concat!(
+        "__保留写法__\n\n",
+        "![图片](<./assets/蓝图.png> \"标题\"){width=50%}\n\n",
+        "![引用][diagram] ![同一引用][diagram]\n\n",
+        "[diagram]: ./assets/A\\(B\\).png '标题'\n\n",
+        "`![示例](./assets/蓝图.png)` ![网络](https://example.com/p.png)\n",
+    );
+    let expected = source
+        .replacen("<./assets/蓝图.png>", "<../assets/蓝图.png>", 1)
+        .replacen("[diagram]: ./assets/", "[diagram]: ../assets/", 1);
+    let original_path = root.join("original.md");
+    let raw = source.replacen('\n', "\r\n", 1);
+    let (editor, view) = cx.add_window_view(|_, cx| {
+        if first_save {
+            Editor::from_markdown(cx, source.into(), None)
+        } else {
+            fs::write(&original_path, &raw).expect("写入混排行尾的原文档");
+            let loaded = crate::editor::encoding::load_document(&original_path).expect("读取原文档");
+            Editor::from_loaded_document(cx, loaded, Some(original_path.clone()))
+        }
+    });
+    editor.update_in(view, |editor, window, cx| {
+        editor.workspace.root = Some(root.clone());
+        if first_save {
+            editor.save_document(window, cx);
+        } else {
+            editor.save_document_as(window, cx);
+        }
+    });
+    view.run_until_parked();
+    assert!(view.did_prompt_for_new_path());
+    let saved = target_dir.join("saved.md");
+    view.simulate_new_path_selection(|_| Some(saved.clone()));
+    view.run_until_parked();
+    let expected_disk = if first_save { expected.clone() } else { expected.replacen('\n', "\r\n", 1) };
+    assert_eq!(fs::read_to_string(&saved).expect("读取保存结果"), expected_disk);
+    editor.read_with(view, |editor, _| {
+        assert_eq!(editor.buffer.text(), expected);
+        assert_eq!(editor.file_path.as_ref(), Some(&saved));
+        assert!(!editor.document_dirty);
+    });
+    assert_eq!(fs::read(root.join("assets/蓝图.png")).expect("保留原素材"), b"original");
+    assert_eq!(fs::read(target_dir.join("assets/蓝图.png")).expect("保留同名素材"), b"other");
+}
+
+#[gpui::test]
+fn first_save_across_directories_keeps_image_targets(cx: &mut TestAppContext) {
+    save_across_directories_keeps_image_targets(cx, true);
+}
+
+#[gpui::test]
+fn save_as_across_directories_keeps_image_targets(cx: &mut TestAppContext) {
+    save_across_directories_keeps_image_targets(cx, false);
+}
+
 #[gpui::test]
 #[cfg(unix)]
 async fn core_repair_autosave_preserves_symlink_targets(cx: &mut TestAppContext) {
