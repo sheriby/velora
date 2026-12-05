@@ -1332,6 +1332,97 @@ async fn toggling_view_mode_round_trip_keeps_the_reading_position(cx: &mut TestA
     );
 }
 
+fn check_nested_view_mode_anchor(cx: &mut TestAppContext, start_in_source: bool) {
+    init_editor_test_app(cx);
+    let anchor = "子条目 18 的正文";
+    let mut markdown = String::from("光标保留在开头。\n\n");
+    for index in 0..600 {
+        markdown.push_str(&format!("前文第 {index} 段。\n\n"));
+    }
+    markdown.push_str("- 父条目\n");
+    for index in 0..32 {
+        markdown.push_str(&format!("  - 子条目 {index} 的正文\n"));
+    }
+    markdown.push('\n');
+    for index in 0..600 {
+        markdown.push_str(&format!("后文第 {index} 段。\n\n"));
+    }
+    let anchor_offset = markdown.find(anchor).expect("夹具包含目标子条目");
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, markdown, None));
+    settle_view_frames(cx);
+    let caret = "光标".len();
+    editor.update(cx, |editor, cx| {
+        let first = editor.document.first_root().expect("首段").clone();
+        first.update(cx, |block, _| block.selected_range = caret..caret);
+        editor.focus_block(first.entity_id());
+        if start_in_source {
+            editor.toggle_view_mode_from_ui(cx);
+        }
+        editor.toggle_reading_mode(cx);
+    });
+    settle_view_frames(cx);
+
+    let (block, local, anchor_line) = editor.read_with(cx, |editor, cx| {
+        let (block, local) = if start_in_source {
+            editor.block_and_display_offset_for_source_offset(anchor_offset, cx)
+                .expect("源码投影包含目标行")
+        } else {
+            let block = editor.document.visible_blocks().iter()
+                .find(|entry| entry.entity.read(cx).display_text() == anchor)
+                .expect("渲染投影包含目标子条目").entity.clone();
+            (block, 0)
+        };
+        (block, local, editor.buffer.line_of(anchor_offset))
+    });
+    editor.update(cx, |editor, cx| {
+        let (top, _) = editor.estimated_row_span_for_block(block.entity_id()).expect("目标行");
+        editor.set_vertical_scroll_offset(-px(top), cx);
+    });
+    settle_view_frames(cx);
+    editor.update(cx, |editor, cx| {
+        let bounds = block.read(cx).visible_range_bounds(local..local).expect("目标行的文字几何");
+        let delta = bounds.top() - editor.scroll_handle.bounds().top() + px(1.0);
+        editor.set_vertical_scroll_offset(editor.scroll_handle.offset().y - delta, cx);
+    });
+    settle_view_frames(cx);
+
+    for source in [start_in_source, !start_in_source] {
+        editor.read_with(cx, |editor, cx| {
+            assert!(editor.is_read_only());
+            assert_eq!(editor.view_mode == ViewMode::Source, source);
+            assert_eq!(editor.capture_source_selection_snapshot(cx).range, caret..caret);
+            if source {
+                assert_eq!(source_line_at_viewport_top(editor, cx), Some(anchor_line));
+            } else {
+                let (top, _, _) = editor.block_at_viewport_top(cx).expect("视口顶部的正文块");
+                assert_eq!(top.read(cx).display_text(), anchor, "视口应停在同一条嵌套列表项");
+            }
+        });
+        if source == start_in_source {
+            editor.update(cx, |editor, cx| editor.toggle_view_mode_from_ui(cx));
+            settle_view_frames(cx);
+        }
+    }
+    let scroll_before_editing = editor.read_with(cx, |editor, _| editor.scroll_handle.offset().y);
+    editor.update(cx, |editor, cx| editor.toggle_reading_mode(cx));
+    settle_view_frames(cx);
+    editor.read_with(cx, |editor, cx| {
+        assert!(!editor.is_read_only());
+        assert_eq!(editor.capture_source_selection_snapshot(cx).range, caret..caret);
+        assert_eq!(editor.scroll_handle.offset().y, scroll_before_editing);
+    });
+}
+
+#[gpui::test]
+fn view_mode_preserves_nested_scroll_anchor_into_source(cx: &mut TestAppContext) {
+    check_nested_view_mode_anchor(cx, false);
+}
+
+#[gpui::test]
+fn view_mode_preserves_nested_scroll_anchor_into_rendered(cx: &mut TestAppContext) {
+    check_nested_view_mode_anchor(cx, true);
+}
+
 
 /// 拖动滚动条期间文档变短：冻结的上限不能把滚动偏移带到当前可滚范围之外。
 #[gpui::test]

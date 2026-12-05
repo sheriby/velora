@@ -771,28 +771,31 @@ impl Editor {
         let block = entity.read(cx);
         let local = block.index_for_mouse_position(point(bounds.left() + px(1.0), y));
         let id = entity.entity_id();
-        let span = self.document.source_span_of(id)?;
-        let identity = span.start + local.min(span.len());
         if self.view_mode == ViewMode::Source || self.code_document {
+            let span = self.document.source_span_of(id)?;
             return Some(ViewModeScrollAnchor {
-                offset: identity,
+                offset: span.start + local.min(span.len()),
                 settle_frames: Self::VIEW_MODE_SCROLL_SETTLE_FRAMES,
             });
         }
-        // 渲染块的源码偏移要走与选区快照同源的换算。映射缺失时只有 raw/代码块
-        // 能按块内偏移直接读（它们本来就是同一坐标）；普通渲染块的显示文本与
-        // 源码不等长（`1)`→`1.`、`__粗__`→`**粗**`），硬拼会落进记号中间，退回块首。
+        // 子块没有独立登记的 source_span，先走选区快照同源的映射，才能取到
+        // 列表、引用等容器内实际压在视口顶的子块。
         let offset = match self.source_mapping_for_entity(id, cx) {
             Some(mapping) => {
                 let content = block.current_range_to_markdown_range(local..local).start;
                 let last = mapping.content_to_source.len().saturating_sub(1);
-                mapping.full_source_range.start + mapping.content_to_source[content.min(last)]
+                let relative = *mapping.content_to_source.get(content.min(last))?;
+                mapping.full_source_range.start + relative.min(mapping.full_source_range.len())
             }
-            None if block.uses_raw_text_editing() || block.kind().is_code_block() => identity,
             None => {
-                self.view_anchor_mapping_fallbacks
-                    .set(self.view_anchor_mapping_fallbacks.get() + 1);
-                span.start
+                let span = self.block_source_range(id, cx)?;
+                if block.uses_raw_text_editing() || block.kind().is_code_block() {
+                    span.start + local.min(span.len())
+                } else {
+                    self.view_anchor_mapping_fallbacks
+                        .set(self.view_anchor_mapping_fallbacks.get() + 1);
+                    span.start
+                }
             }
         };
         Some(ViewModeScrollAnchor {
@@ -843,30 +846,39 @@ impl Editor {
         offset: usize,
         cx: &App,
     ) -> Option<(Entity<Block>, usize)> {
-        for entry in self.document.visible_blocks() {
-            let id = entry.entity.entity_id();
-            let Some(span) = self.document.source_span_of(id) else {
-                continue;
-            };
-            if offset < span.start || offset > span.end {
-                continue;
-            }
-            let block = entry.entity.read(cx);
-            if self.view_mode == ViewMode::Source || self.code_document {
-                return Some((entry.entity.clone(), (offset - span.start).min(block.visible_len())));
-            }
-            // 渲染块要沿与选区快照同源的反向换算回到显示偏移；映射缺失时
-            // 退回按块内偏移直接读（代码块等 raw 编辑的块本就是同一坐标）。
-            let Some(mapping) = self.source_mapping_for_entity(id, cx) else {
-                return Some((entry.entity.clone(), (offset - span.start).min(block.visible_len())));
-            };
+        let (root, span) = self.document.root_blocks().iter().find_map(|root| {
+            let span = self.document.source_span_of(root.entity_id())?;
+            Self::source_range_contains(&span, offset).then_some((root, span))
+        })?;
+        if self.view_mode == ViewMode::Source || self.code_document {
+            let local = (offset - span.start).min(root.read(cx).visible_len());
+            return Some((root.clone(), local));
+        }
+
+        // 根块的范围也覆盖子块。用同一份映射向下找真正拥有该字节的块；
+        // 表格、分隔线等没有文本映射的子块也要按自己的区间落点。
+        let mut mappings = Vec::new();
+        let mut ranges = HashMap::new();
+        self.push_root_source_mappings(root, &mut mappings, &mut ranges, cx);
+        let mut target = root.clone();
+        while let Some(child) = target.read(cx).children.iter().find(|child| {
+            ranges.get(&child.entity_id())
+                .is_some_and(|range| Self::source_range_contains(range, offset))
+        }) {
+            target = child.clone();
+        }
+        let id = target.entity_id();
+        let block = target.read(cx);
+        let display = if let Some(mapping) = mappings.iter().find(|mapping| mapping.entity.entity_id() == id) {
             let last = mapping.source_to_content.len().saturating_sub(1);
             let relative = offset.saturating_sub(mapping.full_source_range.start);
-            let content = mapping.source_to_content[relative.min(last)];
-            let display = block.markdown_range_to_current_range(content..content).start;
-            return Some((entry.entity.clone(), display));
-        }
-        None
+            let content = *mapping.source_to_content.get(relative.min(last))?;
+            block.markdown_range_to_current_range(content..content).start
+        } else {
+            let start = ranges.get(&id).map_or(span.start, |range| range.start);
+            offset.saturating_sub(start).min(block.visible_len())
+        };
+        Some((target, display))
     }
 
     /// 换投影时交还的阅读位置：目标块的块内几何来自上一帧的绘制结果，未挂载时
