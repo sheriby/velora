@@ -2,6 +2,7 @@
 //! 窗口标题显示 velora。
 
 use super::*;
+use super::render::RowHeightIndex;
 pub(crate) use crate::export::html::heading_line_for_anchor;
 use crate::file_url::{percent_decode_or_raw, resolve_local_link_path, split_link_anchor};
 use crate::components::markdown::link::EXTERNAL_LINK_SCHEMES;
@@ -59,29 +60,29 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn map_scroll_offset(position: f32, from: &[f32], to: &[f32]) -> f32 {
-        let prefix = |values: &[f32]| {
-            let mut result = vec![0.0];
-            let mut total = 0.0;
-            for value in values { total += value.max(1.0); result.push(total); }
-            result
-        };
+        let prefix = |values: &[f32]| RowHeightIndex::new(values.iter().map(|value| value.max(1.0)));
         Self::map_scroll_prefix(position, &prefix(from), &prefix(to), from, to)
     }
 
-    fn map_scroll_prefix(position: f32, from_prefix: &[f32], to_prefix: &[f32], from: &[f32], to: &[f32]) -> f32 {
+    fn map_scroll_prefix(
+        position: f32,
+        from_prefix: &RowHeightIndex,
+        to_prefix: &RowHeightIndex,
+        from: &[f32],
+        to: &[f32],
+    ) -> f32 {
         let position = position.max(0.0);
         let rows = from.len().min(to.len());
-        let from_ends = from_prefix.get(1..=rows).unwrap_or(&[]);
-        let row = from_ends.partition_point(|end| *end < position);
+        let row = from_prefix.last_matching_prefix(|end| end < position).unwrap_or(0).min(rows);
         if row < rows {
-            let from_start = from_prefix.get(row).copied().unwrap_or_default();
+            let from_start = from_prefix.offset_at(row).unwrap_or_default();
             let from_height = from.get(row).copied().unwrap_or(1.0).max(1.0);
-            let to_start = to_prefix.get(row).copied().unwrap_or_default();
+            let to_start = to_prefix.offset_at(row).unwrap_or_default();
             let to_height = to.get(row).copied().unwrap_or(1.0).max(1.0);
             return to_start + (position - from_start) / from_height * to_height;
         }
-        let from_total = from_prefix.get(rows).copied().unwrap_or_default();
-        let to_total = to_prefix.get(rows).copied().unwrap_or_default();
+        let from_total = from_prefix.offset_at(rows).unwrap_or_default();
+        let to_total = to_prefix.offset_at(rows).unwrap_or_default();
         let scale = if from_total > 0.0 { to_total / from_total } else { 1.0 };
         to_total + (position - from_total) * scale
     }
@@ -204,22 +205,9 @@ impl Editor {
         overdraw: f32,
         focus_row: Option<usize>,
     ) -> RenderWindow {
-        let mut prefix = vec![0.0];
-        let mut total = 0.0;
-        for stride in strides { total += stride.max(0.0); prefix.push(total); }
-        Self::rendered_window_from_prefix(&prefix, scroll_y, viewport_height, overdraw, focus_row)
-    }
-
-    #[cfg(test)]
-    pub(super) fn rendered_window_from_prefix(
-        prefix: &[f32],
-        scroll_y: f32,
-        viewport_height: f32,
-        overdraw: f32,
-        focus_row: Option<usize>,
-    ) -> RenderWindow {
+        let prefix = RowHeightIndex::new(strides.iter().map(|stride| stride.max(0.0)));
         Self::rendered_window_with_row_floor(
-            prefix, scroll_y, viewport_height, overdraw, focus_row, None,
+            &prefix, scroll_y, viewport_height, overdraw, focus_row, None,
         )
     }
 
@@ -240,14 +228,14 @@ impl Editor {
     }
 
     pub(super) fn rendered_window_with_row_floor(
-        prefix: &[f32],
+        prefix: &RowHeightIndex,
         scroll_y: f32,
         viewport_height: f32,
         overdraw: f32,
         focus_row: Option<usize>,
         row_floor: Option<usize>,
     ) -> RenderWindow {
-        let n = prefix.len().saturating_sub(1);
+        let n = prefix.row_count();
         if n == 0 {
             return RenderWindow {
                 run_start: 0,
@@ -263,15 +251,17 @@ impl Editor {
         let band_bottom = scroll_y + viewport_height + overdraw;
         let viewport_bottom = scroll_y + viewport_height;
 
-        let tops = prefix.get(..n).unwrap_or(&[]);
-        let bottoms = prefix.get(1..=n).unwrap_or(&[]);
-        let mut run_start = bottoms.partition_point(|bottom| *bottom < band_top);
-        let mut run_end = tops.partition_point(|top| *top <= band_bottom);
-        let mut top_of_start = prefix.get(run_start).copied().unwrap_or_default();
-        let mut bottom_of_end = prefix.get(run_end).copied().unwrap_or_default();
-        let viewport_first = bottoms.partition_point(|bottom| *bottom < scroll_y);
-        let viewport_last = tops.partition_point(|top| *top <= viewport_bottom);
-        let total = prefix.last().copied().unwrap_or_default();
+        let ends_before = |y| prefix.last_matching_prefix(|bottom| bottom < y).unwrap_or(0);
+        let starts_through = |y| {
+            prefix.last_matching_prefix(|top| top <= y).map_or(0, |row| (row + 1).min(n))
+        };
+        let mut run_start = ends_before(band_top);
+        let mut run_end = starts_through(band_bottom);
+        let mut top_of_start = prefix.offset_at(run_start).unwrap_or_default();
+        let mut bottom_of_end = prefix.offset_at(run_end).unwrap_or_default();
+        let viewport_first = ends_before(scroll_y);
+        let viewport_last = starts_through(viewport_bottom);
+        let total = prefix.offset_at(n).unwrap_or_default();
 
         // P4b 冷启动保护：绝大多数 stride 还是估计值时，行高被严重低估
         // （一行真实 9000px 估计 16px），带状扫描会一口气挂载几十个巨行。
@@ -285,12 +275,12 @@ impl Editor {
             let lead_floor = viewport_first.saturating_sub(COLD_RUN_MAX_ROWS);
             if run_start < lead_floor {
                 run_start = lead_floor;
-                top_of_start = prefix.get(lead_floor).copied().unwrap_or_default();
+                top_of_start = prefix.offset_at(lead_floor).unwrap_or_default();
             }
             let cover_end = (viewport_last + COLD_RUN_MAX_ROWS).min(run_end);
             if cover_end < run_end {
                 run_end = cover_end;
-                bottom_of_end = prefix.get(run_end).copied().unwrap_or_default();
+                bottom_of_end = prefix.offset_at(run_end).unwrap_or_default();
             }
             needs_fill = run_end < viewport_last;
         }
@@ -303,15 +293,15 @@ impl Editor {
             run_end = n;
             bottom_of_end = total;
             let floor = (total - viewport_height - overdraw).max(0.0);
-            run_start = tops.partition_point(|top| *top <= floor).saturating_sub(1);
-            top_of_start = prefix.get(run_start).copied().unwrap_or_default();
+            run_start = starts_through(floor).saturating_sub(1);
+            top_of_start = prefix.offset_at(run_start).unwrap_or_default();
         }
 
         // 刚滚动就切走时，前文还有未量过的行。切回后扩展挂载上边界会首次量到
         // 那些行，让同一段文字向下挪；用户未操作前沿用离开时的上边界。
         if let Some(row_floor) = row_floor.filter(|floor| *floor < run_end) {
             run_start = run_start.max(row_floor);
-            top_of_start = prefix.get(run_start).copied().unwrap_or_default();
+            top_of_start = prefix.offset_at(run_start).unwrap_or_default();
         }
 
         // Keep the focused row mounted; GPUI blurs an unmounted caret. It goes on
@@ -322,8 +312,8 @@ impl Editor {
         let mut bottom_h = total - bottom_of_end;
         let mut focus_island = None;
         if let Some(focus_row) = focus_row.map(|row| row.min(n - 1)) {
-            let focus_top = prefix.get(focus_row).copied().unwrap_or_default();
-            let focus_bottom = prefix.get(focus_row + 1).copied().unwrap_or(focus_top);
+            let focus_top = prefix.offset_at(focus_row).unwrap_or_default();
+            let focus_bottom = prefix.offset_at(focus_row + 1).unwrap_or(focus_top);
             if focus_row < run_start {
                 focus_island = Some(FocusIsland {
                     row: focus_row,
@@ -692,13 +682,13 @@ impl Editor {
         let tops = &prefix.nonnegative;
         let content_y = (-scroll_y).max(0.0);
         let row = tops
-            .partition_point(|top| *top <= content_y)
-            .saturating_sub(1)
+            .last_matching_prefix(|top| top <= content_y)
+            .unwrap_or(0)
             .min(rows - 1);
         Some(ScrollRowAnchor {
             rendered_mode: plan.rendered_mode,
             row,
-            within: content_y - tops.get(row).copied().unwrap_or(0.0),
+            within: content_y - tops.offset_at(row).unwrap_or_default(),
         })
     }
 
@@ -757,7 +747,7 @@ impl Editor {
         }
         let row = anchor.row.min(plan.rows.len() - 1);
         let prefix = plan.stride_prefix();
-        let top = prefix.nonnegative.get(row).copied().unwrap_or(0.0);
+        let top = prefix.nonnegative.offset_at(row).unwrap_or_default();
         Some(-(top + anchor.within))
     }
 
@@ -957,8 +947,8 @@ impl Editor {
             .partition_point(|start| *start <= visible_index)
             .saturating_sub(1);
         let prefix = plan.stride_prefix();
-        let top = *prefix.nonnegative.get(row)?;
-        let bottom = prefix.nonnegative.get(row + 1).copied().unwrap_or(top);
+        let top = prefix.nonnegative.offset_at(row)?;
+        let bottom = prefix.nonnegative.offset_at(row + 1).unwrap_or(top);
         Some((top, bottom))
     }
 
@@ -969,7 +959,7 @@ impl Editor {
             .visible_starts
             .partition_point(|start| *start <= visible_index)
             .saturating_sub(1);
-        let top = plan.stride_prefix().nonnegative.get(row).copied().unwrap_or(0.0);
+        let top = plan.stride_prefix().nonnegative.offset_at(row).unwrap_or_default();
         Some(px(-top))
     }
 

@@ -24,7 +24,7 @@
 
 - 状态在 Editor：`row_stride_cache`（每行 footprint，键 = 行首块）、上一帧挂载集合 `prev_mounted_run`、`prev_visible_block_ids`；类型 `RenderWindow` / `MountedRun` / `FocusIsland`（`src/editor/mod.rs`）。
 - **stride 学习**：从仍可寻址的上帧挂载集合读 `scroll_handle.bounds_for_item(child)` 回收真实高度；列宽或派生主题度量变化时清缓存；未测行用块最小高度做下界估计。
-- **窗口选取**：`window_state.rs:rendered_window_from_prefix`——用行高**前缀索引**二分定位与 `[scroll_y - overdraw, scroll_y + viewport + overdraw]` 相交的连续行段；估计不足时回退尾段。**焦点行恒挂载**为独立 focus island（自带前导 spacer）。稳定帧不扫描全文行高。
+- **窗口选取**：`window_state.rs:rendered_window_with_row_floor` 通过行高树状数组定位与 `[scroll_y - overdraw, scroll_y + viewport + overdraw]` 相交的连续行段，估计不足时回退尾段。测得新行高时逐行更新布局与滚动条索引。**焦点行恒挂载**为独立 focus island（自带前导 spacer）。稳定帧不扫描全文行高。
 - 屏外行渲染成等高 spacer（丢掉行自身外边距）；只有窗口内 + focus island 的行创建真实元素。
 - 冷启动补帧有预算上限（单帧预挂载行数、续挂帧数），不依赖正文光标闪烁去驱动。
 

@@ -92,6 +92,45 @@ async fn core_repair_stable_frames_do_not_rescan_all_row_heights(cx: &mut TestAp
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
+async fn scrolling_a_ten_mib_document_limits_row_height_index_work(cx: &mut TestAppContext) {
+    use crate::editor::render::stride_probe;
+
+    init_editor_test_app(cx);
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/perf/ten-mib.md");
+    let source = fs::read_to_string(fixture).expect("先生成 10 MiB 性能夹具");
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
+    editor.update(view, |editor, cx| {
+        editor.workspace.is_open = false;
+        editor.flush_pending_materialization(cx);
+    });
+    for _ in 0..6 { redraw(view); }
+
+    let mut peak_updates = 0;
+    let mut measured_steps = 0;
+    let mut durations = Vec::new();
+    for _ in 0..24 {
+        let before = stride_probe::rows();
+        let started = Instant::now();
+        editor.update(view, |editor, cx| editor.scroll_viewport_by(px(-320.0), cx));
+        redraw(view);
+        redraw(view);
+        durations.push(started.elapsed());
+        let updates = stride_probe::rows() - before;
+        peak_updates = peak_updates.max(updates);
+        measured_steps += usize::from(updates > 0);
+    }
+    durations.sort_unstable();
+    let rows = editor.read_with(view, |editor, _| {
+        assert!(editor.scroll_handle.offset().y < px(-1000.0));
+        editor.rendered_row_plan.as_ref().expect("存在正文行计划").rows.len()
+    });
+    assert!(rows > 100_000 && measured_steps > 0, "探针须在长文档首次量出新行高");
+    eprintln!("10 MiB 滚动 {rows} 行，{measured_steps} 步触发行高更新，单步最多更新 {peak_updates} 项，中位耗时 {:?}", durations[durations.len() / 2]);
+    assert!(peak_updates < rows / 8, "一处量高变化更新了近整份行高索引，共 {peak_updates} 项");
+}
+
+#[gpui::test]
 async fn core_repair_visual_search_targets_finish_scroll_without_taking_query_focus(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
     let mut pending = Vec::new();
@@ -1603,7 +1642,7 @@ async fn scrolling_above_the_restored_row_releases_the_mount_floor(cx: &mut Test
         let prefix = plan.stride_prefix();
         let floor = 150usize.min(plan.rows.len().saturating_sub(1));
         (
-            prefix.nonnegative.get(floor).copied().unwrap_or(0.0),
+            prefix.nonnegative.offset_at(floor).unwrap_or_default(),
             editor.document.visible_blocks()[0].entity.entity_id(),
         )
     });

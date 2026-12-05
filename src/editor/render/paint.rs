@@ -427,8 +427,8 @@ impl Render for Editor {
             if let Some(floor) = self.restored_row_start
                 && stride_prefix
                     .nonnegative
-                    .get(floor)
-                    .is_some_and(|top| current_scroll_y + 0.5 < *top)
+                    .offset_at(floor)
+                    .is_some_and(|top| current_scroll_y + 0.5 < top)
             {
                 self.restored_row_start = None;
             }

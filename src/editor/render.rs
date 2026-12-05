@@ -131,40 +131,123 @@ impl RenderedRowSpacingInfo {
     }
 }
 
+/// 行高会随挂载而变化。树状数组只更新覆盖被量高行的节点，按偏移定位也走同一棵树。
+/// 累计值用 f64，避免长文档的总高度吃掉亚像素变化。
+pub(super) struct RowHeightIndex {
+    sums: Vec<f64>,
+}
+
+impl RowHeightIndex {
+    pub(super) fn new(heights: impl IntoIterator<Item = f32>) -> Self {
+        let mut sums: Vec<_> = std::iter::once(0.0)
+            .chain(heights.into_iter().map(f64::from))
+            .collect();
+        for position in 1..sums.len() {
+            let parent = position + Self::covered_rows(position);
+            if let Some(value) = sums.get(position).copied()
+                && let Some(total) = sums.get_mut(parent)
+            {
+                *total += value;
+            }
+        }
+        #[cfg(test)]
+        stride_probe::add(sums.len() - 1);
+        Self { sums }
+    }
+
+    fn covered_rows(position: usize) -> usize {
+        position & position.wrapping_neg()
+    }
+
+    pub(super) fn row_count(&self) -> usize {
+        self.sums.len() - 1
+    }
+
+    fn prefix_sum(&self, mut rows: usize) -> f64 {
+        let mut total = 0.0;
+        while rows > 0 {
+            total += self.sums.get(rows).copied().unwrap_or_default();
+            rows -= Self::covered_rows(rows);
+        }
+        total
+    }
+
+    pub(super) fn offset_at(&self, row: usize) -> Option<f32> {
+        (row <= self.row_count()).then(|| self.prefix_sum(row) as f32)
+    }
+
+    /// 前缀偏移单调。每次试接一段合计，逐步缩小可跳过的行数。
+    pub(super) fn last_matching_prefix(&self, matches: impl Fn(f32) -> bool) -> Option<usize> {
+        if !matches(0.0) {
+            return None;
+        }
+        let rows = self.row_count();
+        if rows == 0 {
+            return Some(0);
+        }
+        let mut step = 1usize << rows.ilog2();
+        let mut position = 0;
+        let mut total = 0.0;
+        while step > 0 {
+            let next = position + step;
+            if let Some(value) = self.sums.get(next)
+                && matches((total + value) as f32)
+            {
+                position = next;
+                total += value;
+            }
+            step >>= 1;
+        }
+        Some(position)
+    }
+
+    fn append(&mut self, heights: impl IntoIterator<Item = f32>) {
+        for height in heights {
+            let position = self.sums.len();
+            let start = position - Self::covered_rows(position);
+            let previous = self.prefix_sum(position - 1) - self.prefix_sum(start);
+            self.sums.push(previous + f64::from(height));
+            #[cfg(test)]
+            stride_probe::add(1);
+        }
+    }
+
+    fn replace(&mut self, row: usize, previous: f32, height: f32) {
+        if previous == height {
+            return;
+        }
+        let delta = f64::from(height) - f64::from(previous);
+        let mut position = row + 1;
+        while let Some(total) = self.sums.get_mut(position) {
+            *total += delta;
+            #[cfg(test)]
+            stride_probe::add(1);
+            position += Self::covered_rows(position);
+        }
+    }
+}
+
 pub(crate) struct StridePrefix {
-    pub(super) nonnegative: Vec<f32>,
-    pub(super) positive: Vec<f32>,
-    dirty_from: Option<usize>,
+    pub(super) nonnegative: RowHeightIndex,
+    pub(super) positive: RowHeightIndex,
 }
 
 impl StridePrefix {
-    fn new() -> Self {
-        Self { nonnegative: vec![0.0], positive: vec![0.0], dirty_from: Some(0) }
+    fn new(strides: &[f32]) -> Self {
+        Self {
+            nonnegative: RowHeightIndex::new(strides.iter().map(|stride| stride.max(0.0))),
+            positive: RowHeightIndex::new(strides.iter().map(|stride| stride.max(1.0))),
+        }
     }
 
-    fn invalidate_from(&mut self, row: usize) {
-        self.dirty_from = Some(self.dirty_from.map_or(row, |current| current.min(row)));
+    fn append(&mut self, strides: &[f32]) {
+        self.nonnegative.append(strides.iter().map(|stride| stride.max(0.0)));
+        self.positive.append(strides.iter().map(|stride| stride.max(1.0)));
     }
 
-    fn refresh(&mut self, strides: &[f32]) {
-        let previous_rows = self.nonnegative.len().saturating_sub(1);
-        if previous_rows != strides.len() {
-            self.invalidate_from(previous_rows.min(strides.len()));
-        }
-        let Some(start) = self.dirty_from.take() else { return; };
-        let start = start.min(strides.len());
-        self.nonnegative.truncate(start + 1);
-        self.positive.truncate(start + 1);
-        let mut nonnegative = self.nonnegative.last().copied().unwrap_or_default();
-        let mut positive = self.positive.last().copied().unwrap_or_default();
-        for &stride in strides.iter().skip(start) {
-            #[cfg(test)]
-            stride_probe::add(1);
-            nonnegative += stride.max(0.0);
-            positive += stride.max(1.0);
-            self.nonnegative.push(nonnegative);
-            self.positive.push(positive);
-        }
+    fn replace(&mut self, row: usize, previous: f32, stride: f32) {
+        self.nonnegative.replace(row, previous.max(0.0), stride.max(0.0));
+        self.positive.replace(row, previous.max(1.0), stride.max(1.0));
     }
 }
 
@@ -198,13 +281,12 @@ pub(crate) struct RenderedRowPlan {
     strides: std::rc::Rc<std::cell::RefCell<Vec<f32>>>,
     /// 滚动条坐标使用固定的行权重；首次测量行高只改变布局，不改变文档进度。
     pub scrollbar_strides: std::cell::RefCell<Vec<f32>>,
-    pub(super) scrollbar_prefix: std::cell::RefCell<Vec<f32>>,
+    pub(super) scrollbar_prefix: std::cell::RefCell<RowHeightIndex>,
     stride_prefix: std::cell::RefCell<StridePrefix>,
 }
 
 impl RenderedRowPlan {
     fn append(&mut self, mut suffix: Self) {
-        let old_count = self.rows.len();
         if let (Some(previous), Some(next), Some(gap)) = (
             self.rows.last(),
             suffix.rows.first(),
@@ -221,14 +303,12 @@ impl RenderedRowPlan {
         self.visible_starts.append(&mut suffix.visible_starts);
         self.gaps.append(&mut suffix.gaps);
         self.first_ids.append(&mut suffix.first_ids);
-        self.strides
-            .borrow_mut()
-            .append(&mut suffix.strides.borrow_mut());
-        self.scrollbar_strides
-            .get_mut()
-            .append(suffix.scrollbar_strides.get_mut());
-        self.refresh_scrollbar_prefix_from(old_count);
-        self.stride_prefix.get_mut().invalidate_from(old_count);
+        let mut appended_strides = suffix.strides.borrow_mut();
+        self.stride_prefix.get_mut().append(&appended_strides);
+        self.strides.borrow_mut().append(&mut appended_strides);
+        let appended_weights = suffix.scrollbar_strides.get_mut();
+        self.scrollbar_prefix.get_mut().append(appended_weights.iter().map(|weight| weight.max(1.0)));
+        self.scrollbar_strides.get_mut().append(appended_weights);
         self.row_meta_version = suffix.row_meta_version;
         self.visible_len = suffix.visible_len;
     }
@@ -238,9 +318,6 @@ impl RenderedRowPlan {
     }
 
     pub(super) fn stride_prefix(&self) -> std::cell::Ref<'_, StridePrefix> {
-        if self.stride_prefix.borrow().dirty_from.is_some() {
-            self.stride_prefix.borrow_mut().refresh(&self.strides.borrow());
-        }
         self.stride_prefix.borrow()
     }
 
@@ -248,25 +325,23 @@ impl RenderedRowPlan {
         if let Some(previous) = self.strides.borrow_mut().get_mut(row)
             && *previous != stride
         {
-            *previous = stride;
-            self.stride_prefix.borrow_mut().invalidate_from(row);
+            let old_stride = std::mem::replace(previous, stride);
+            self.stride_prefix.borrow_mut().replace(row, old_stride, stride);
 
             // 源码分块按行数维持稳定权重；图片、表格等渲染行则必须把实测高度
             // 传给滚动条，否则首次排版后的真实高度永远不会进入拖动映射。
             if self.rows.get(row).is_some_and(RenderedRowPlanRow::has_dynamic_height)
+                && let Some(weight) = self.scrollbar_strides.borrow_mut().get_mut(row)
             {
-                if let Some(weight) = self.scrollbar_strides.borrow_mut().get_mut(row) {
-                    *weight = stride;
-                }
-                self.refresh_scrollbar_prefix_from(row);
+                let previous_weight = std::mem::replace(weight, stride);
+                self.scrollbar_prefix.borrow_mut().replace(row, previous_weight.max(1.0), stride.max(1.0));
             }
-
         }
     }
 
     pub(super) fn fill_strides(&self, stride: f32) {
         self.strides.borrow_mut().fill(stride);
-        self.stride_prefix.borrow_mut().invalidate_from(0);
+        *self.stride_prefix.borrow_mut() = StridePrefix::new(&self.strides.borrow());
     }
 
     pub(super) fn reset_scrollbar_strides(&self, estimate: f32) {
@@ -286,20 +361,8 @@ impl RenderedRowPlan {
                 })
                 .unwrap_or(estimate);
         }
-        drop(scrollbar_strides);
-        self.refresh_scrollbar_prefix_from(0);
-    }
-
-    fn refresh_scrollbar_prefix_from(&self, row: usize) {
-        let scrollbar_strides = self.scrollbar_strides.borrow();
-        let mut scrollbar_prefix = self.scrollbar_prefix.borrow_mut();
-        let row = row.min(scrollbar_strides.len());
-        scrollbar_prefix.truncate(row + 1);
-        let mut total = scrollbar_prefix.last().copied().unwrap_or(0.0);
-        for &weight in scrollbar_strides.iter().skip(row) {
-            total += weight.max(1.0);
-            scrollbar_prefix.push(total);
-        }
+        *self.scrollbar_prefix.borrow_mut() =
+            RowHeightIndex::new(scrollbar_strides.iter().map(|weight| weight.max(1.0)));
     }
 }
 
@@ -1091,12 +1154,8 @@ impl Editor {
                 }
             })
             .collect();
-        let mut scrollbar_prefix = vec![0.0];
-        let mut total_weight = 0.0;
-        for &weight in &scrollbar_strides {
-            total_weight += weight.max(1.0);
-            scrollbar_prefix.push(total_weight);
-        }
+        let stride_prefix = StridePrefix::new(&strides.borrow());
+        let scrollbar_prefix = RowHeightIndex::new(scrollbar_strides.iter().map(|weight| weight.max(1.0)));
         RenderedRowPlan {
             row_meta_version,
             fold_version,
@@ -1112,7 +1171,7 @@ impl Editor {
             strides,
             scrollbar_strides: std::cell::RefCell::new(scrollbar_strides),
             scrollbar_prefix: std::cell::RefCell::new(scrollbar_prefix),
-            stride_prefix: std::cell::RefCell::new(StridePrefix::new()),
+            stride_prefix: std::cell::RefCell::new(stride_prefix),
         }
     }
 }
@@ -1124,48 +1183,41 @@ mod sync;
 
 #[cfg(test)]
 mod prefix_tests {
-    use super::{StridePrefix, stride_probe};
+    use super::{RowHeightIndex, StridePrefix};
     use crate::editor::Editor;
 
+    fn offsets(index: &RowHeightIndex) -> Vec<f32> {
+        (0..=index.row_count()).map(|row| index.offset_at(row).unwrap()).collect()
+    }
+
     #[test]
-    fn stride_prefix_appends_and_truncates_at_the_first_changed_row() {
-        let mut prefix = StridePrefix::new();
-        prefix.refresh(&[1.5, 2.5]);
-        let before = stride_probe::rows();
-        prefix.refresh(&[1.5, 2.5, 3.0]);
-        assert_eq!(prefix.positive, [0.0, 1.5, 4.0, 7.0]);
-        assert_eq!(stride_probe::rows() - before, 1);
-        prefix.invalidate_from(1);
-        prefix.refresh(&[1.5, 5.5]);
-        assert_eq!(prefix.positive, [0.0, 1.5, 7.0]);
+    fn stride_prefix_appends_and_updates_across_index_boundaries() {
+        let mut prefix = StridePrefix::new(&[1.5, 2.5]);
+        prefix.append(&[3.0, 4.0, 5.0]);
+        assert_eq!(offsets(&prefix.positive), [0.0, 1.5, 4.0, 7.0, 11.0, 16.0]);
+        prefix.replace(1, 2.5, 5.5);
+        prefix.replace(3, 4.0, 2.0);
+        assert_eq!(offsets(&prefix.positive), [0.0, 1.5, 7.0, 10.0, 12.0, 17.0]);
+        assert_eq!(prefix.positive.last_matching_prefix(|offset| offset < 12.0), Some(3));
+        assert_eq!(prefix.positive.last_matching_prefix(|offset| offset <= 12.0), Some(4));
     }
 
     #[test]
     fn stride_prefix_preserves_zero_height_windows_and_positive_scroll_weights() {
-        let mut strides = vec![2.0, 0.0, -3.0, 5.0];
-        let mut prefix = StridePrefix::new();
-        prefix.refresh(&strides);
-        assert_eq!(prefix.nonnegative, vec![0.0, 2.0, 2.0, 2.0, 7.0]);
-        assert_eq!(prefix.positive, vec![0.0, 2.0, 3.0, 4.0, 9.0]);
-        let before = stride_probe::rows();
-        prefix.refresh(&strides);
-        assert_eq!(stride_probe::rows(), before);
-        strides[2] = 7.0;
-        prefix.invalidate_from(2);
-        prefix.refresh(&strides);
-        assert_eq!(stride_probe::rows() - before, 2);
-        let window = Editor::rendered_window_from_prefix(&prefix.nonnegative, 3.0, 0.0, 0.0, None);
+        let mut strides = [2.0, 0.0, -3.0, 5.0];
+        let mut prefix = StridePrefix::new(&strides);
+        assert_eq!(offsets(&prefix.nonnegative), [0.0, 2.0, 2.0, 2.0, 7.0]);
+        assert_eq!(offsets(&prefix.positive), [0.0, 2.0, 3.0, 4.0, 9.0]);
+        prefix.replace(2, std::mem::replace(&mut strides[2], 7.0), 7.0);
+        let window = Editor::rendered_window_with_row_floor(&prefix.nonnegative, 3.0, 0.0, 0.0, None, None);
         assert_eq!((window.run_start, window.run_end), (2, 3));
         assert_eq!(Editor::map_scroll_offset(3.0, &strides, &[10.0, 20.0, 30.0, 40.0]), 30.0);
     }
 
     #[test]
     fn stride_prefix_rebuilds_after_all_heights_are_invalidated() {
-        let mut prefix = StridePrefix::new();
-        prefix.refresh(&[10.0, 20.0, 30.0]);
-        prefix.invalidate_from(0);
-        prefix.refresh(&[6.0, 6.0, 6.0]);
-        let window = Editor::rendered_window_from_prefix(&prefix.nonnegative, 12.0, 6.0, 0.0, Some(0));
+        let prefix = StridePrefix::new(&[6.0, 6.0, 6.0]);
+        let window = Editor::rendered_window_with_row_floor(&prefix.nonnegative, 12.0, 6.0, 0.0, Some(0), None);
         assert_eq!((window.run_start, window.run_end), (1, 3));
         assert_eq!(window.focus_island.unwrap().row, 0);
         assert_eq!(window.top_h + window.bottom_h + 12.0 + 6.0, 18.0);
