@@ -37,7 +37,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Test release packages and checksums
+      - name: Test release packages
         run: |
           test_bash="$BASH"
           if [[ "$RUNNER_OS" == "Windows" ]]; then

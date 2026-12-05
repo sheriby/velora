@@ -174,19 +174,17 @@ jobs:
           fi
           version="${RELEASE_TAG#v}"
           packages=(
-            "velora-$version-macos-arm64.pkg"
-            "velora-$version-macos-arm64.dmg"
-            "velora-$version-macos-x64.pkg"
-            "velora-$version-macos-x64.dmg"
-            "velora-$version-windows-x64-setup.exe"
-            "velora-$version-windows-x64-portable.zip"
+            "dist/velora-$version-macos-arm64.pkg"
+            "dist/velora-$version-macos-arm64.dmg"
+            "dist/velora-$version-macos-x64.pkg"
+            "dist/velora-$version-macos-x64.dmg"
+            "dist/velora-$version-windows-x64-setup.exe"
+            "dist/velora-$version-windows-x64-portable.zip"
           )
-          assets=()
           for package in "${packages[@]}"; do
-            (cd dist && test -s "$package" && sha256sum --binary -- "$package" > "$package.sha256")
-            assets+=("dist/$package" "dist/$package.sha256")
+            test -s "$package"
           done
-          gh release create "$RELEASE_TAG" "${assets[@]}" "${flags[@]}"
+          gh release create "$RELEASE_TAG" "${packages[@]}" "${flags[@]}"
 
   update_notes:
     name: Update release notes

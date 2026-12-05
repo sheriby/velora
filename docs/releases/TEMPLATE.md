@@ -13,7 +13,7 @@
 | Windows (x64) | `velora-1.0.0-windows-x64-portable.zip` | 解压后运行 `velora.exe` |
 | Windows (x64) | `velora-1.0.0-windows-x64-setup.exe` | 双击安装 |
 
-每个包均附有 `<完整文件名>.sha256` 校验文件。
+各包的 SHA-256 摘要可在 GitHub Releases 的附件列表查看。
 
 ## ✨ 新特性
 

@@ -124,7 +124,7 @@ cargo test
 - **macOS** — open the DMG for your chip and drag Velora to Applications. A PKG installer is also available. To build locally, run `scripts/package-macos.sh` to produce `dist/velora.app`, `dist/velora-<version>.dmg`, and `dist/velora-<version>.pkg`. The packages are unsigned and unnotarized.
 - **Windows** — extract the portable ZIP and run `velora.exe` directly. To update the portable edition, extract the new ZIP. To build the ZIP and NSIS installer, run `./scripts/package-windows.ps1` in PowerShell 7 on Windows x64 with the Rust MSVC toolchain, Visual Studio C++ Build Tools, the Windows SDK, and NSIS installed.
 
-Each package on GitHub Releases has a companion `.sha256` file. On macOS, run `shasum -a 256 -c <filename>.sha256` in the download folder. On Windows, run `Get-FileHash <filename> -Algorithm SHA256` and compare the hash with the one in the companion file.
+GitHub Releases displays the SHA-256 digest next to each package. Compare it with the output of `shasum -a 256 "filename"` on macOS or `Get-FileHash -LiteralPath "filename" -Algorithm SHA256` on Windows.
 
 After installation, you can set Velora as the default app for `.md` and `.markdown` files.
 

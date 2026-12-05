@@ -126,7 +126,7 @@ cargo test
 - **macOS**——打开对应芯片的 DMG，把 Velora 拖到「应用程序」即可，也可使用 PKG 安装。执行 `scripts/package-macos.sh` 可生成 `dist/velora.app`、`dist/velora-<版本>.dmg` 和 `dist/velora-<版本>.pkg`。安装包未签名、未公证。
 - **Windows**——解压免安装 ZIP 后直接运行 `velora.exe`，更新免安装版时解压新版 ZIP。可在 Windows x64 上用 PowerShell 7 执行 `./scripts/package-windows.ps1` 生成 ZIP 和 NSIS 安装包，需要 Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 与 NSIS。
 
-GitHub Releases 上每个包都有一个同名的 `.sha256` 校验文件。macOS 可在下载目录执行 `shasum -a 256 -c <文件名>.sha256`。Windows 可执行 `Get-FileHash <文件名> -Algorithm SHA256`，再与校验文件里的值比对。
+GitHub Releases 在每个包旁显示其 SHA-256 摘要。macOS 可执行 `shasum -a 256 "文件名"`，Windows 可执行 `Get-FileHash -LiteralPath "文件名" -Algorithm SHA256`，再与发布页显示的摘要比对。
 
 安装后可把 Velora 设为 `.md` 和 `.markdown` 的默认打开应用。
 

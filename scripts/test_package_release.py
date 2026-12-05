@@ -1,6 +1,5 @@
-"""检查免安装包、拖拽安装镜像和公开发布的逐包校验文件。"""
+"""检查免安装包、拖拽安装镜像和公开发布的附件。"""
 
-import hashlib
 import os
 from pathlib import Path
 import plistlib
@@ -95,7 +94,7 @@ class PackageReleaseTest(unittest.TestCase):
             finally:
                 subprocess.run(["hdiutil", "detach", mount], check=True, capture_output=True)
 
-    def test_release_uploads_every_package_with_its_own_sha256_file(self):
+    def test_release_uploads_only_platform_packages(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         step = workflow.split("      - name: Create GitHub Release\n", 1)[1].split("\n  update_notes:", 1)[0]
         publish = textwrap.dedent(step.split("        run: |\n", 1)[1])
@@ -105,8 +104,10 @@ class PackageReleaseTest(unittest.TestCase):
             dist.mkdir()
             packages = [f"velora-1.2.3-{suffix}" for suffix in ASSET_SUFFIXES]
             for name in packages:
-                (dist / name).write_bytes(name.encode() + b"\r\n\x1a\xff")
+                (dist / name).write_bytes(name.encode())
             (dist / "old.exe.provenance.json").write_bytes(b"{}\n")
+            stale_checksum = dist / "old.exe.sha256"
+            stale_checksum.write_text("old checksum\n", encoding="utf-8")
             script = root / "publish.sh"
             script.write_text("gh() { printf '%s\\n' \"$@\"; }\n" + publish, encoding="utf-8", newline="\n")
             result = subprocess.run(
@@ -116,11 +117,8 @@ class PackageReleaseTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             uploaded = [line for line in result.stdout.splitlines() if line.startswith("dist/")]
-            checksums = [f"{name}.sha256" for name in packages]
-            self.assertCountEqual(uploaded, [f"dist/{name}" for name in packages + checksums])
-            for name, checksum in zip(packages, checksums):
-                sha256 = hashlib.sha256((dist / name).read_bytes()).hexdigest()
-                self.assertEqual((dist / checksum).read_text(encoding="utf-8"), f"{sha256} *{name}\n")
+            self.assertCountEqual(uploaded, [f"dist/{name}" for name in packages])
+            self.assertCountEqual(dist.glob("*.sha256"), [stale_checksum])
 
 
 if __name__ == "__main__":
