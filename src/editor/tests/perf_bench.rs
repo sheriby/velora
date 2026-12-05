@@ -333,14 +333,8 @@ fn cases() -> Vec<Case> {
                 }
                 let bytes = input.markdown.len() as u64;
                 let body: Box<Body> = Box::new(move |cx, count| {
-                    // 一次 ⌘Z = 重放这一笔改动 + `rebuild_document_from_buffer`
-                    // + `mark_dirty`（整篇兜底重投影）。两个单价都另有用例，这一条
-                    // 量的是用户真正按下去的那一下。
-                    //
-                    // 每轮**重新取**首块：撤销会把整棵树换成新实体，攥着旧句柄打字
-                    // 打的是一个已经不在文档里的块（写回必然失败，于是每键退回整篇
-                    // 兜底重投影——实测 10 MiB 档把这一条从 7 秒抬到 16 秒）。用户
-                    // 打字打的是当前焦点里那个块，这里照同一件事来。
+                    // 计时包含输入一个字符和撤销，不绘制窗口。每轮重取首块，
+                    // 因为结构变化或整篇兜底重投影时，旧实体可能已经离开文档。
                     for _ in 0..count {
                         let Some(block) = first_block(&editor, cx) else {
                             break;
@@ -964,7 +958,7 @@ async fn probe_undo_stage_counters(cx: &mut TestAppContext) {
         .unwrap_or(3);
     println!("\n== 撤销分轮（{size}，{cycles} 轮）");
     for cycle in 0..cycles {
-        // 同上：撤销会换掉整棵树，每轮都要拿当前那一棵里的首块。
+        // 每轮取当前首块，兼容重投影需要换实体的夹具。
         let Some(block) = first_block(&editor, cx) else {
             panic!("第 {cycle} 轮取不到首块");
         };

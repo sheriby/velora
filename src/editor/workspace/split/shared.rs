@@ -759,8 +759,7 @@ impl Editor {
             };
             selection.range = map(selection.range.start)..map(selection.range.end);
         }
-        // 分屏重投影要尽量保留原块实体（复用叶子），撤销/重做那条路则不要，
-        // 其余口径（受影响根的判定、区间平移、引用注册表刷新）只有一处实现。
+        // 分屏与撤销/重做共用叶子复用条件，保留未改变结构的块实体。
         let applied = self.reproject_buffer_changes_regionally(&changes, true, cx);
         if !applied {
             self.rebuild_document_from_buffer(cx);

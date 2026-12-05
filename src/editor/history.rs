@@ -715,7 +715,7 @@ impl Editor {
         if changes.is_empty() {
             return true;
         }
-        let applied = self.reproject_buffer_changes_regionally(changes, false, cx);
+        let applied = self.reproject_buffer_changes_regionally(changes, true, cx);
         if applied && self.vim_enabled {
             // 换上的块实体要按当前 vim 模式重套输入开关；非 vim 模式下新块的
             // 默认值就是这个状态，不必整篇扫一遍。

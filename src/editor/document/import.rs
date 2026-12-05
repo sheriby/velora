@@ -148,11 +148,18 @@ impl Editor {
             .set(self.roots_reprojected.get() + within as u64);
         if reuse_leaf && within == 1 && last == first {
             if let Some(next) = new_roots.first() {
-                let record = next.read(cx).record.clone();
-                let reusable = root.read(cx).kind() == next.read(cx).kind()
-                    && root.read(cx).children.is_empty() && next.read(cx).children.is_empty()
-                    && record.table.is_none();
+                let current = root.read(cx);
+                let next = next.read(cx);
+                // 空段落可分隔列表，起始编号可影响后续项。两者变化时由快照重算列表元数据。
+                let reusable = current.kind() == next.kind()
+                    && current.children.is_empty()
+                    && next.children.is_empty()
+                    && next.record.table.is_none()
+                    && current.record.list_start == next.record.list_start
+                    && current.render_cache.visible_text().is_empty()
+                        == next.render_cache.visible_text().is_empty();
                 if reusable {
+                    let record = next.record.clone();
                     root.update(cx, |block, cx| {
                         let id = block.record.id;
                         block.record = record;

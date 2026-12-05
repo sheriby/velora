@@ -1674,6 +1674,49 @@ async fn reattaching_root_spans_does_not_scan_candidates_per_block(cx: &mut Test
     );
 }
 
+#[gpui::test]
+async fn undo_and_redo_reuse_the_existing_leaf_projection(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let markdown = (0..300)
+        .map(|index| format!("## 第 {index} 节\n\n第 {index} 段正文。\n\n"))
+        .collect::<String>();
+    let editor = cx.update(|cx| cx.new(|cx| Editor::from_markdown(cx, markdown, None)));
+    cx.run_until_parked();
+    let first = editor.read_with(cx, |editor, _cx| {
+        editor.document.first_root().cloned().expect("缺少标题根块")
+    });
+    first.update(cx, |block, cx| {
+        block.replace_text_in_visible_range(0..0, "x", None, false, cx);
+    });
+    cx.run_until_parked();
+    let before = editor.read_with(cx, |editor, _cx| {
+        assert!(editor.buffer.text().starts_with("## x第 0 节\n"));
+        editor.document.snapshot_rebuilds.get()
+    });
+
+    for (redo, title) in [(false, "第 0 节"), (true, "x第 0 节")] {
+        editor.update(cx, |editor, cx| {
+            if redo {
+                editor.redo_document(cx);
+            } else {
+                editor.undo_document(cx);
+            }
+        });
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, cx| {
+            let current = editor.document.first_root().expect("缺少标题根块");
+            assert!(editor.buffer.text().starts_with(&format!("## {title}\n")));
+            assert_eq!(current.read(cx).display_text(), title);
+            assert_eq!(
+                editor.document.snapshot_rebuilds.get(),
+                before,
+                "标题文字变化不应重建整篇可见投影"
+            );
+            assert_eq!(current.entity_id(), first.entity_id());
+        });
+    }
+}
+
 /// 撤销只在改动真的碰了引用/定义行时才重建整篇引用注册表。
 ///
 /// 以前撤销整篇重解析，注册表总是跟着表格收尾重建一遍（10 MiB 档 766ms）；
