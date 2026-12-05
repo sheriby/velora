@@ -154,7 +154,7 @@ impl Editor {
             return;
         }
         let mut buffer = crate::editor::buffer::TextBuffer::from_text(&text);
-        if let Some(shape) = loaded.shape {
+        if let Some(shape) = loaded.shape.clone() {
             buffer.set_file_origin(loaded.raw, shape);
         }
         let snapshot = buffer.text_snapshot();
@@ -169,7 +169,7 @@ impl Editor {
                     .find(|tab| tab.path == path)
                 {
                     tab.markdown = snapshot.clone();
-                    tab.file_shape = loaded.shape;
+                    tab.file_shape = loaded.shape.clone();
                     tab.file_version = version;
                     if let Some(view) = &mut tab.view {
                         view.editing_state = None;

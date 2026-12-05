@@ -36,6 +36,7 @@ fn detect_reads_encoding_and_line_ending_from_the_bytes() {
             encoding: TextEncoding::Utf8,
             bom: false,
             line_ending: LineEnding::LF,
+            mixed_line_endings: None,
         }
     );
     assert_eq!(
@@ -44,6 +45,7 @@ fn detect_reads_encoding_and_line_ending_from_the_bytes() {
             encoding: TextEncoding::Utf8,
             bom: false,
             line_ending: LineEnding::CRLF,
+            mixed_line_endings: None,
         }
     );
 
@@ -75,6 +77,7 @@ fn detect_reads_a_utf8_bom_as_a_shape_not_as_text() {
             encoding: TextEncoding::Utf8,
             bom: true,
             line_ending: LineEnding::LF,
+            mixed_line_endings: None,
         }
     );
     assert_eq!(text, "# 标题\n");
@@ -144,17 +147,14 @@ fn an_unrepresentable_shape_never_claims_it_can_write_back() {
 }
 
 #[test]
-fn a_file_with_lone_carriage_returns_bytes_as_lf_instead_of_corrupting_them() {
-    // 混进单独的 \r 或两种行尾并存时无法由 LF 文本还原：按 LF 写出，
-    // 绝不把 LF 升格成 CRLF。
+fn mixed_line_endings_encode_back_to_the_original_bytes() {
     let mixed = utf8_bytes("混合\r\n换行\n结束\n");
     let shape = FileShape::detect(&mixed);
-    assert_eq!(shape.line_ending, LineEnding::LF);
-    assert_eq!(
-        shape.encode(&canonical(&mixed)),
-        utf8_bytes("混合\n换行\n结束\n")
-    );
+    assert_eq!(shape.encode(&canonical(&mixed)), mixed);
+}
 
+#[test]
+fn a_file_with_lone_carriage_returns_is_not_treated_as_crlf() {
     let lone_cr = utf8_bytes("旧式 Mac\r换行\r");
     assert_eq!(
         FileShape::detect(&lone_cr).line_ending,
@@ -172,6 +172,7 @@ fn encode_folds_stray_carriage_returns_before_upgrading_line_endings() {
         encoding: TextEncoding::Utf8,
         bom: false,
         line_ending: LineEnding::CRLF,
+        mixed_line_endings: None,
     };
     assert_eq!(shape.encode("a\r\nb"), utf8_bytes("a\r\nb"));
     assert_eq!(shape.encode("a\rb"), utf8_bytes("a\r\nb"));
@@ -180,6 +181,7 @@ fn encode_folds_stray_carriage_returns_before_upgrading_line_endings() {
         encoding: TextEncoding::Utf8,
         bom: false,
         line_ending: LineEnding::LF,
+        mixed_line_endings: None,
     };
     assert_eq!(lf_shape.encode("a\r\nb"), utf8_bytes("a\nb"));
 }
@@ -192,6 +194,7 @@ fn utf16_encode_is_the_mirror_of_utf16_decode() {
         for text in [
             "# 会议纪要\n\n中文正文 🎉\n",
             "# 标题\r\n\r\n正文\r\n第二行\r\n",
+            "第一行\r\n第二行 🎉\n无末行换行",
             "无末行换行",
             "\n\n",
             "",
@@ -229,6 +232,7 @@ fn committed_encoding_fixtures_decode_and_reencode_byte_for_byte() {
                 encoding,
                 bom,
                 line_ending: LineEnding::LF,
+                mixed_line_endings: None,
             },
             "{name} 的形状判错了"
         );

@@ -21,6 +21,7 @@ mod tests;
 thread_local! { pub(crate) static FILE_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineEnding {
@@ -43,13 +44,15 @@ pub(crate) enum TextEncoding {
     Lossy,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FileShape {
     pub(crate) encoding: TextEncoding,
     /// 文件开头那个 BOM 是不是存在过。BOM 属于形状不属于正文：读的时候剥掉，
     /// 写的时候按 `encoding` 对应的字节贴回去，一趟下来字节不变。
     pub(crate) bom: bool,
     pub(crate) line_ending: LineEnding,
+    // 只有混排文件才按换行序号记形状，普通文件保留常量大小的表示。
+    mixed_line_endings: Option<Arc<Vec<LineEnding>>>,
 }
 
 const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
@@ -124,9 +127,25 @@ impl FileShape {
         } else {
             Cow::Borrowed(text)
         };
-        let body = match self.line_ending {
-            LineEnding::LF => normalized,
-            LineEnding::CRLF => Cow::Owned(normalized.replace('\n', "\r\n")),
+        let body = match (&self.mixed_line_endings, self.line_ending) {
+            (Some(endings), _) => {
+                let mut result = String::with_capacity(normalized.len());
+                let mut endings = endings.iter().copied();
+                for line in normalized.split_inclusive('\n') {
+                    if let Some(text) = line.strip_suffix('\n') {
+                        result.push_str(text);
+                        if endings.next().unwrap_or(self.line_ending) == LineEnding::CRLF {
+                            result.push('\r');
+                        }
+                        result.push('\n');
+                    } else {
+                        result.push_str(line);
+                    }
+                }
+                Cow::Owned(result)
+            }
+            (None, LineEnding::LF) => normalized,
+            (None, LineEnding::CRLF) => Cow::Owned(normalized.replace('\n', "\r\n")),
         };
         let mut out: Vec<u8> = Vec::with_capacity(body.len() + 2);
         if self.bom {
@@ -154,6 +173,68 @@ impl FileShape {
             }
         }
         out
+    }
+
+    pub(crate) fn has_mixed_line_endings(&self) -> bool {
+        self.mixed_line_endings.is_some()
+    }
+
+    pub(super) fn edit_line_endings(
+        &mut self,
+        start: usize,
+        removed: usize,
+        inserted: usize,
+        restored: Option<&[LineEnding]>,
+    ) -> Vec<LineEnding> {
+        if removed == 0 && inserted == 0 {
+            return Vec::new();
+        }
+        let Some(endings) = self.mixed_line_endings.as_mut() else {
+            return Vec::new();
+        };
+        let end = start + removed;
+        let original = endings.get(start..end).unwrap_or_default().to_vec();
+        let start = start.min(endings.len());
+        let end = end.min(endings.len());
+        if let Some(restored) = restored {
+            Arc::make_mut(endings).splice(start..end, restored.iter().copied());
+        } else if inserted < removed {
+            Arc::make_mut(endings).drain((start + inserted).min(end)..end);
+        } else if inserted > removed {
+            Arc::make_mut(endings)
+                .splice(end..end, std::iter::repeat_n(self.line_ending, inserted - removed));
+        }
+        original
+    }
+
+    /// 整篇替换没有单次编辑的字节区间，先按行对齐，避免中间插删让后续行尾错位。
+    pub(crate) fn align_line_endings(&mut self, before: &str, after: &str) {
+        let Some(old_endings) = self.mixed_line_endings.as_ref() else {
+            return;
+        };
+        if before == after {
+            return;
+        }
+        let count = after.bytes().filter(|byte| *byte == b'\n').count();
+        let diff = similar::TextDiff::configure()
+            .algorithm(similar::Algorithm::Patience)
+            .timeout(std::time::Duration::from_millis(100))
+            .diff_lines(before, after);
+        let mut new_endings = Vec::with_capacity(count);
+        for operation in diff.ops() {
+            let old = operation.old_range();
+            let new = operation.new_range();
+            let retained = old.len().min(new.len());
+            for offset in 0..new.end.min(count).saturating_sub(new.start) {
+                let ending = if offset < retained {
+                    old_endings.get(old.start + offset).copied()
+                } else {
+                    None
+                };
+                new_endings.push(ending.unwrap_or(self.line_ending));
+            }
+        }
+        self.mixed_line_endings = Some(Arc::new(new_endings));
     }
 }
 
@@ -212,10 +293,12 @@ fn shape_for_text(text: String, encoding: TextEncoding, bom: bool) -> Option<(Fi
     if text.contains('\u{0}') {
         return None;
     }
+    let (line_ending, mixed_line_endings) = detect_line_endings(&text);
     let shape = FileShape {
         encoding,
         bom,
-        line_ending: detect_line_ending(&text),
+        line_ending,
+        mixed_line_endings,
     };
     Some((shape, text))
 }
@@ -225,6 +308,7 @@ fn lossy_shape() -> FileShape {
         encoding: TextEncoding::Lossy,
         bom: false,
         line_ending: LineEnding::LF,
+        mixed_line_endings: None,
     }
 }
 
@@ -236,19 +320,26 @@ fn bom_bytes(encoding: TextEncoding) -> &'static [u8] {
     }
 }
 
-/// 只有「所有换行都是 `\r\n`、且没有单独的 `\r`」才算 CRLF：混进别的形态时
-/// 无法由 LF 文本还原，按 LF 处理（宁可少还原一处，也不要把 LF 升格成 CRLF）。
-///
-/// 量的是**解码后的文本**，不是磁盘字节：UTF-16 里 `0x0D`/`0x0A` 只是某个汉字
-/// 的半个 code unit（「不」U+4E0D 的小端字节就是 `0D 4E`），按字节数会把 UTF-16
-/// 文件判成混排行尾。
-fn detect_line_ending(text: &str) -> LineEnding {
-    let cr = text.matches('\r').count();
-    let lf = text.matches('\n').count();
-    let crlf = text.match_indices("\r\n").count();
-    if crlf > 0 && cr == crlf && lf == crlf {
-        LineEnding::CRLF
+/// 在已解码的文本上识别，避免把 UTF-16 汉字中的半个 code unit 当成行尾。
+/// 单独的 CR 沿用读盘时折成 LF 的行为。
+fn detect_line_endings(text: &str) -> (LineEnding, Option<Arc<Vec<LineEnding>>>) {
+    if !text.contains("\r\n") {
+        return (LineEnding::LF, None);
+    }
+    let mut bytes = text.bytes().peekable();
+    let mut endings = Vec::new();
+    let mut saw_lf = false;
+    while let Some(byte) = bytes.next() {
+        if byte == b'\r' && bytes.next_if_eq(&b'\n').is_some() {
+            endings.push(LineEnding::CRLF);
+        } else if matches!(byte, b'\r' | b'\n') {
+            saw_lf = true;
+            endings.push(LineEnding::LF);
+        }
+    }
+    if saw_lf {
+        (LineEnding::LF, Some(Arc::new(endings)))
     } else {
-        LineEnding::LF
+        (LineEnding::CRLF, None)
     }
 }

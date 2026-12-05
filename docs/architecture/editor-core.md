@@ -24,8 +24,8 @@ Editor 实体（每个窗口一个，src/editor/mod.rs）
 ## 2. 缓冲区（src/editor/buffer.rs）
 
 - 结构：`Vec<Chunk>`，每块一段文本 + **该段内每个换行的偏移表**。行号换算只二分这张表，**一次都不读正文**（批量换算必须走 `lines_and_line_starts`；逐根块调单点 `line_of` 是平方项）。`byte_len` 必须 O(1)。
-- 内容是 **LF 规范化**文本；磁盘上的 CRLF/编码/BOM 记在 `FileShape`（`buffer/file_shape.rs`），保存时还原。
-- `edit(range, &str) -> AppliedEdit` 是**唯一写入口**；返回值 `{removed, new_range}` 就是这次改动的逆操作，撤销栈直接存它。
+- 内容是 **LF 规范化**文本；磁盘上的换行、编码与 BOM 记在 `FileShape`（`buffer/file_shape.rs`）。混用 CRLF 与 LF 时逐个记录换行，编辑只维护受影响的区间，保存时按记录还原。混排文件新增换行使用 LF。
+- `edit(range, &str) -> AppliedEdit` 记录被替换的文本、换行形状和新文本的区间。撤销通过 `TextBuffer::revert_edit` 重放，正文和换行形状走同一个写入口。
 - `pristine`：打开时那份原始字节。**未编辑过的文档 `file_bytes()` 直接返回它**——这是"打开即保存，字节不变"的实现。无法无损写回的形状（`TextEncoding::Lossy`）另有一道闸：`file_bytes()` 永远交回原字节。
 - `revision`（每次 edit +1）与 `identity`（进程内唯一）：跨帧缓存键要两个一起用。
 - `dirty: Option<Range<usize>>`：自上次取走的改动范围，`take_dirty_region` 供大纲一类增量视图用。

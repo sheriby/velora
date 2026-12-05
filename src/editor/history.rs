@@ -160,9 +160,9 @@ impl Editor {
             {
                 return false;
             }
-            probe.edit(edit.new_range.clone(), &edit.removed);
+            probe.revert_edit(edit);
         }
-        probe.same_content(buffer)
+        probe.same_content(buffer) && probe.file_shape() == buffer.file_shape()
     }
 
     pub(super) fn prepare_undo_capture(&mut self, kind: UndoCaptureKind, cx: &mut Context<Self>) {
@@ -684,7 +684,7 @@ impl Editor {
         // 反序重放：后发生的改动先退回。返回的那组也按同样的反序记录，
         // 下一次 `replay_history_group` 再反一次就正好是正向时序。
         for edit in entry.edits.iter().rev() {
-            let applied = self.buffer.edit(edit.new_range.clone(), &edit.removed);
+            let applied = self.buffer.revert_edit(edit);
             changes.push(buffer::BufferChange {
                 old_range: edit.new_range.clone(),
                 new_len: edit.removed.len(),

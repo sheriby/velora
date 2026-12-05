@@ -129,8 +129,12 @@ impl Editor {
         if self.file_path.as_deref() != Some(path) || self.document_dirty {
             return false;
         }
-        let shape = self.buffer.file_shape();
-        let view = Some(self.capture_document_view(&self.buffer.text(), cx));
+        let mut shape = self.buffer.file_shape();
+        let before = self.buffer.text();
+        let view = Some(self.capture_document_view(&before, cx));
+        if let Some(shape) = shape.as_mut().filter(|shape| shape.has_mixed_line_endings()) {
+            shape.align_line_endings(&before, &crate::editor::encoding::normalize_document_text(markdown));
+        }
         if self.code_document {
             self.restore_document_from_code_source(markdown.to_owned(), path.to_owned(), view, cx);
         } else {

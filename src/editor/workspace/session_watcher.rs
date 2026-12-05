@@ -475,7 +475,12 @@ impl Editor {
             if !tab.dirty {
                 continue;
             }
-            match crate::editor::persistence::write_versioned_tab(&tab.path, &tab.markdown, tab.file_version) {
+            match crate::editor::persistence::write_versioned_tab(
+                &tab.path,
+                &tab.markdown,
+                tab.file_version,
+                tab.file_shape.as_ref(),
+            ) {
                 Err(error) if crate::editor::persistence::is_external_change(&error) => {
                     self.report_external_change_conflict(tab.path.clone(), error.to_string(), cx);
                     return false;

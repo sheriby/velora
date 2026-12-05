@@ -326,7 +326,7 @@ impl Editor {
                     self.ai_store_prepared_tab(
                         path.clone(),
                         source.clone(),
-                        shape,
+                        shape.clone(),
                         version,
                         recovery,
                         view.clone(),
@@ -341,7 +341,7 @@ impl Editor {
                                 editor.ai_store_prepared_tab(
                                     path.clone(),
                                     source.clone(),
-                                    shape,
+                                    shape.clone(),
                                     version,
                                     recovery,
                                     view.clone(),

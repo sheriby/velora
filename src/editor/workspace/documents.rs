@@ -72,7 +72,7 @@ impl Editor {
 
     pub(in crate::editor) fn ai_prepare_cached_document(&self, path: &Path) -> Option<(String, Option<DocumentView>, Option<super::super::buffer::FileShape>, DiskVersion, uuid::Uuid)> {
         self.workspace.open_documents.iter().find(|tab| tab.path == path)
-            .map(|tab| (tab.markdown.to_string(), tab.view.clone(), tab.file_shape, tab.file_version, tab.recovery_id))
+            .map(|tab| (tab.markdown.to_string(), tab.view.clone(), tab.file_shape.clone(), tab.file_version, tab.recovery_id))
     }
 
     pub(in crate::editor) fn ai_store_prepared_tab(&mut self, path: PathBuf, markdown: String, shape: Option<super::super::buffer::FileShape>, version: DiskVersion, recovery_id: uuid::Uuid, view: DocumentView) {
@@ -204,7 +204,7 @@ impl Editor {
         shape: crate::editor::buffer::FileShape,
     ) {
         let version = DiskVersion::of(&raw);
-        self.buffer.set_file_origin(raw, shape);
+        self.buffer.set_file_origin(raw, shape.clone());
         self.file_version = Some(version);
         self.pending_file_version_text = None;
         // 源码开窗和拖入会先建标签；恢复与自动保存读取的是该标签的磁盘版本。
@@ -417,7 +417,7 @@ impl Editor {
         self.collect_split_tabs(cx);
         self.refresh_shared_tab_snapshots(cx);
         self.sync_current_document_content();
-        // 活动文档的落盘字节直接取自缓冲区；后台标签退写文本（见 struct 注释）。
+        // 后台标签的正文与文件形状取自同一份标签快照。
         let active_bytes = self.document_bytes_for_save();
         let active_path = self.file_path.clone();
         self.workspace
@@ -429,6 +429,7 @@ impl Editor {
                 file_version: tab.file_version,
                 path: tab.path.clone(),
                 markdown: tab.markdown.to_string(),
+                file_shape: tab.file_shape.clone(),
                 bytes: self.split_document_bytes_for_save(&tab.path)
                     .or_else(|| (active_path.as_ref() == Some(&tab.path)).then(|| active_bytes.clone())),
             })

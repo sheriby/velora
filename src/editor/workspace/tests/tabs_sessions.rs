@@ -1597,6 +1597,39 @@ async fn autosaving_a_background_dirty_tab_keeps_its_encoding_shape(cx: &mut Tes
     );
 }
 
+#[gpui::test]
+fn autosaving_a_background_tab_preserves_mixed_line_endings_after_joining_lines(
+    cx: &mut TestAppContext,
+) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "mixed-line-endings");
+    let root = crate::file_url::canonical_path(&root);
+    let first = root.join("first.md");
+    let second = root.join("second.md");
+    fs::write(&first, "甲\r\n乙\n丙\r\n").expect("混排行尾夹具");
+    fs::write(&second, "其他文档\n").expect("后台切换夹具");
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.set_workspace_root(root, cx);
+        editor.open_workspace_file(first.clone(), window, cx);
+        editor.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
+        let newline = "甲".len();
+        let edit = editor.buffer.edit(newline..newline + 1, "");
+        editor.record_buffer_edit(edit);
+        editor.rebuild_document_from_buffer(cx);
+        editor.mark_dirty_written_back(cx);
+        editor.finalize_pending_undo_capture(cx);
+        editor.open_workspace_file(second, window, cx);
+    });
+
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(
+        fs::read(&first).expect("读取后台自动保存的文件"),
+        "甲乙\n丙\r\n".as_bytes()
+    );
+}
+
 /// 同一处洞的行尾那一半：后台标签存的是 LF 文本，直接写出去就把 CRLF 拍平。
 #[gpui::test]
 async fn autosaving_a_background_dirty_tab_keeps_crlf_line_endings(cx: &mut TestAppContext) {

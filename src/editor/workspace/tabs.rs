@@ -849,7 +849,7 @@ impl Editor {
         // 文档的口径走（渲染态、文档顶部）。
         let fresh_tab = cached.is_none() && shared.is_none();
         let cached_view = cached.as_ref().and_then(|tab| tab.view.clone());
-        let cached_file_shape = cached.as_ref().filter(|tab| tab.dirty).and_then(|tab| tab.file_shape);
+        let cached_file_shape = cached.as_ref().filter(|tab| tab.dirty).and_then(|tab| tab.file_shape.clone());
         // `raw` 是本次读盘拿到的原始字节；脏标签的内容来自内存而不是磁盘，
         // 那种情况没有「原样写回」的依据，留空。
         let (markdown, origin, dirty, recovery_id, file_version) = if image_file {
@@ -905,7 +905,7 @@ impl Editor {
                 recovery_id,
                 file_version,
                 markdown: markdown.clone().into(),
-                file_shape: cached_file_shape,
+                file_shape: cached_file_shape.clone(),
                 dirty,
                 preview,
                 view: None,
@@ -1234,6 +1234,7 @@ impl Editor {
                             let bytes = crate::editor::persistence::encoded_with_disk_shape(
                                 &tab.markdown,
                                 &raw,
+                                tab.file_shape.as_ref(),
                             );
                             let write = crate::editor::persistence::StagedDocumentWrite::prepare_with_baseline(
                                 &tab.path,

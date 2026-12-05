@@ -392,9 +392,9 @@ pub(crate) struct WorkspaceAutosaveDocument {
     pub(super) file_version: DiskVersion,
     pub(super) path: PathBuf,
     pub(super) markdown: String,
+    pub(super) file_shape: Option<super::buffer::FileShape>,
     /// 活动文档的落盘字节（未编辑=原始字节，编辑过=按 FileShape 重编码）。
-    /// 后台标签没有缓冲区：`bytes` 为 `None` 时由 `autosave_payload` 按盘上
-    /// 的形状重新编码；标签快照里的 `FileShape` 用于重新激活，不参与这次落盘。
+    /// 后台标签优先使用编辑后保留下来的形状，缺失时才从磁盘还原。
     pub(super) bytes: Option<Vec<u8>>,
 }
 

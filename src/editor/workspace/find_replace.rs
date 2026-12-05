@@ -814,7 +814,14 @@ impl Editor {
             if updated == source {
                 continue;
             }
-            match crate::editor::persistence::write_versioned_tab(&path, &updated, expected_version) {
+            let mut file_shape = open_tab_index
+                .and_then(|index| self.workspace.open_documents.get(index))
+                .filter(|tab| tab.dirty)
+                .and_then(|tab| tab.file_shape.clone());
+            if let Some(shape) = file_shape.as_mut().filter(|shape| shape.has_mixed_line_endings()) {
+                shape.align_line_endings(&source, &crate::editor::encoding::normalize_document_text(&updated));
+            }
+            match crate::editor::persistence::write_versioned_tab(&path, &updated, expected_version, file_shape.as_ref()) {
                 Err(error) if crate::editor::persistence::is_external_change(&error) => {
                     self.report_external_change_conflict(path.clone(), error.to_string(), cx);
                 }
@@ -888,7 +895,7 @@ impl Editor {
         if updated == source {
             return WorkspaceReplaceOutcome::Skipped;
         }
-        match crate::editor::persistence::write_versioned_tab(path, &updated, expected_version) {
+        match crate::editor::persistence::write_versioned_tab(path, &updated, expected_version, None) {
             Err(error) if crate::editor::persistence::is_external_change(&error) => WorkspaceReplaceOutcome::Conflict {
                 path: path.to_path_buf(),
                 detail: error.to_string(),

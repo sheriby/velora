@@ -275,23 +275,40 @@ fn check_disk_version(
     Ok(())
 }
 
-/// 后台标签没有未编辑的原始字节，写入前用同一次版本校验读取的文件形状编码。
-pub(super) fn write_versioned_tab(path: &Path, text: &str, expected_version: DiskVersion) -> anyhow::Result<Vec<u8>> {
+pub(super) fn write_versioned_tab(
+    path: &Path,
+    text: &str,
+    expected_version: DiskVersion,
+    file_shape: Option<&super::buffer::FileShape>,
+) -> anyhow::Result<Vec<u8>> {
     let raw = verify_file_version(path, expected_version)?;
-    let bytes = encoded_with_disk_shape(text, &raw);
+    let bytes = encoded_with_disk_shape(text, &raw, file_shape);
     let staged = StagedDocumentWrite::prepare_with_baseline(path, &bytes, Some(&raw))?;
     staged.commit_checked(path, expected_version)?;
     Ok(bytes)
 }
 
-/// 按磁盘上那份文件的形状把文本重新编码；认不出形状就照原文本字节走。
-pub(super) fn encoded_with_disk_shape(text: &str, disk_raw: &[u8]) -> Vec<u8> {
+/// 有编辑现场时随正文使用它的换行记录，避免回到尚未编辑的磁盘行序。
+pub(super) fn encoded_with_disk_shape(
+    text: &str,
+    disk_raw: &[u8],
+    file_shape: Option<&super::buffer::FileShape>,
+) -> Vec<u8> {
+    if let Some(shape) = file_shape.filter(|shape| shape.has_mixed_line_endings()) {
+        return shape.encode(text);
+    }
     if disk_raw.is_empty() {
         return text.as_bytes().to_vec();
     }
-    let shape = super::buffer::FileShape::detect(disk_raw);
+    let (mut shape, before) = super::buffer::FileShape::detect_and_decode(disk_raw);
     if !shape.is_lossless() {
         return text.as_bytes().to_vec();
+    }
+    if shape.has_mixed_line_endings() {
+        let before = super::encoding::normalize_document_text(&before);
+        let after = super::encoding::normalize_document_text(text);
+        shape.align_line_endings(&before, &after);
+        return shape.encode(&after);
     }
     shape.encode(text)
 }
@@ -299,12 +316,11 @@ pub(super) fn encoded_with_disk_shape(text: &str, disk_raw: &[u8]) -> Vec<u8> {
 /// 这一篇要写出去的字节。
 ///
 /// 活动文档用缓冲区的（`bytes` 有值：未编辑就是打开时那份原字节，编辑过就按形状
-/// 重编码）。后台标签只能用切换时存下的文本，按盘上的形状重新编码（见
-/// [`write_versioned_tab`]）。
+/// 重编码）。后台标签用切走时存下的正文和文件形状。
 fn autosave_payload(document: &PendingAutosaveDocument, disk_raw: &[u8]) -> Vec<u8> {
     match document.bytes.as_deref() {
         Some(bytes) => bytes.to_vec(),
-        None => encoded_with_disk_shape(&document.recovery.markdown, disk_raw),
+        None => encoded_with_disk_shape(&document.recovery.markdown, disk_raw, document.file_shape.as_ref()),
     }
 }
 
@@ -341,9 +357,9 @@ struct PendingAutosaveDocument {
     path: Option<PathBuf>,
     write_file: bool,
     file_version: Option<DiskVersion>,
-    /// 活动文档的落盘字节（缓冲区原始字节/按形状重编码）。`None` = 后台标签，
-    /// 退写恢复快照里的文本（形状丢失是已知限制）。
+    /// 活动文档的落盘字节（缓冲区原始字节/按形状重编码）。
     bytes: Option<Vec<u8>>,
+    file_shape: Option<super::buffer::FileShape>,
 }
 
 impl Editor {
@@ -437,6 +453,7 @@ impl Editor {
                                 file_version: Some(document.file_version),
                                 path: Some(document.path),
                                 bytes: document.bytes,
+                                file_shape: document.file_shape,
                             })
                             .collect::<Vec<_>>();
                         if editor.document_dirty && editor.file_path.is_none() && editor.active_document_path().is_none() {
@@ -451,10 +468,11 @@ impl Editor {
                                 write_file: false,
                                 file_version: None,
                                 bytes: None,
+                                file_shape: None,
                             });
                         }
                         documents.extend(editor.untitled_recovery_snapshots(cx).into_iter().map(|recovery| PendingAutosaveDocument {
-                            recovery, path: None, write_file: false, file_version: None, bytes: None,
+                            recovery, path: None, write_file: false, file_version: None, bytes: None, file_shape: None,
                         }));
                         if documents.is_empty() {
                             return AutosaveTick::Idle;
@@ -642,6 +660,7 @@ impl Editor {
                                 path: path.clone(),
                                 markdown: document.recovery.markdown.clone(),
                                 bytes: Some(saved_bytes),
+                                file_shape: document.file_shape.clone(),
                             });
                         }
                         let mut write_failures = write_failures.into_iter();
@@ -729,11 +748,9 @@ impl Editor {
                             markdown: document.markdown.clone(),
                         })?;
                         let disk_raw = verify_file_version(&document.path, document.file_version)?;
-                        // 同 autosave：活动文档优先写缓冲区字节，后台那一页按磁盘上的
-                        // 形状重新编码（形状只在盘上那份文件里，标签快照没有它）。
                         let payload = match document.bytes.as_deref() {
                             Some(bytes) => bytes.to_vec(),
-                            None => encoded_with_disk_shape(&document.markdown, &disk_raw),
+                            None => encoded_with_disk_shape(&document.markdown, &disk_raw, document.file_shape.as_ref()),
                         };
                         let staged = StagedDocumentWrite::prepare_with_baseline(&document.path, &payload, Some(&disk_raw)).with_context(|| {
                             format!("failed to stage '{}'", document.path.display())

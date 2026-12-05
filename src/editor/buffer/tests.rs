@@ -212,6 +212,24 @@ fn an_unedited_buffer_saves_back_the_exact_bytes_it_was_opened_with() {
 }
 
 #[test]
+fn mixed_line_endings_stay_with_their_lines_through_edit_undo_and_redo() {
+    let raw = "首行\r\n第二行\n末行\r\n";
+    let mut buffer = TextBuffer::from_text(&raw.replace("\r\n", "\n"));
+    buffer.set_file_origin(raw.as_bytes().to_vec(), FileShape::detect(raw.as_bytes()));
+    let newline = "首行".len();
+    let edit = buffer.edit(newline..newline + 1, "");
+    assert_eq!(buffer.file_bytes(), "首行第二行\n末行\r\n".as_bytes());
+
+    let undo = buffer.revert_edit(&edit);
+    assert_eq!(buffer.file_bytes(), raw.as_bytes());
+    buffer.revert_edit(&undo);
+    assert_eq!(buffer.file_bytes(), "首行第二行\n末行\r\n".as_bytes());
+
+    buffer.edit(0..0, "新行\n");
+    assert_eq!(buffer.file_bytes(), "新行\n首行第二行\n末行\r\n".as_bytes());
+}
+
+#[test]
 fn an_unrepresentable_shape_refuses_to_write_new_bytes_over_the_file() {
     // 最后一道闸：形状不能无损写回时，编辑之后 `file_bytes` 还是那份原字节——
     // 保存这种文档就是一次什么都不写。正常入口在 `encoding::load_document` 就把

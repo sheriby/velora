@@ -1640,14 +1640,8 @@ async fn editing_then_saving_keeps_the_encoding_and_every_other_byte(
     );
 }
 
-/// 一个文件里同时混着 CRLF 和 LF 时的行为，钉在两段上：
-///
-/// - 没编辑过：保存走原字节回写（`TextBuffer::pristine`），混排一个字节都不动。
-/// - 编辑过：必须重新编码，而 `FileShape` 记的是**整个文件**的行尾形状，混排没有
-///   形状可记，于是按 LF 落地（见 `detect_line_ending`：宁可少还原一处，也不把
-///   LF 行升格成 CRLF）。这不是待修的保真缺陷；混排文件要统一行尾，走显式的格式化命令。
 #[gpui::test]
-async fn mixed_line_endings_survive_a_save_and_normalize_to_lf_only_after_an_edit(
+async fn mixed_line_endings_survive_a_save_before_and_after_an_edit(
     cx: &mut TestAppContext,
 ) {
     init_editor_test_app(cx);
@@ -1694,8 +1688,8 @@ async fn mixed_line_endings_survive_a_save_and_normalize_to_lf_only_after_an_edi
 
     assert_eq!(
         fs::read_to_string(&path).expect("read saved file"),
-        "X第一行\n第二行\n第三行\n",
-        "编辑后的混排文件应整体按 LF 写回，且除插入处外文本不变"
+        "X第一行\r\n第二行\n第三行\r\n",
+        "编辑只应修改光标处，原有混排行尾必须逐字节保留"
     );
 }
 

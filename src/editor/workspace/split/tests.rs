@@ -1398,7 +1398,7 @@ fn split_autosave_uses_the_shared_buffers_selected_file_encoding(cx: &mut TestAp
             .expect("活动组");
         let shape = crate::editor::buffer::FileShape::detect(&[0xff, 0xfe, b'a', 0]);
         active.update(cx, |editor, cx| {
-            editor.buffer.restore_file_shape(shape);
+            editor.buffer.restore_file_shape(shape.clone());
             editor.document_dirty = true;
             editor.schedule_autosave(cx);
             cx.notify();

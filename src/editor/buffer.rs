@@ -12,6 +12,7 @@ mod tests;
 pub(super) mod file_shape;
 
 pub(crate) use file_shape::{is_text_prefix, FileShape};
+use file_shape::LineEnding;
 #[cfg(test)]
 pub(crate) use file_shape::starts_with_utf16_bom;
 
@@ -126,6 +127,7 @@ pub(crate) struct AppliedEdit {
     pub(crate) removed: String,
     /// 新文本落地后的字节区间；重做时把这段换回 `removed`。
     pub(crate) new_range: Range<usize>,
+    removed_line_endings: Vec<LineEnding>,
 }
 
 /// 块的**前缀索引**：`byte_starts[i]` 是第 i 块的首字节偏移，`line_prefix[k]` 是前 k 块
@@ -307,7 +309,7 @@ impl Clone for TextBuffer {
             chunks: self.chunks.clone(),
             starts: self.starts.clone(),
             total_bytes: self.total_bytes,
-            shape: self.shape,
+            shape: self.shape.clone(),
             pristine: self.pristine.clone(),
             unrepresentable: self.unrepresentable.clone(),
             dirty: self.dirty.clone(),
@@ -390,6 +392,7 @@ impl TextBuffer {
     /// 记下这个缓冲区的文件来源：打开时读到的原始字节 + 由它判定的形状。
     pub(crate) fn set_file_origin(&mut self, raw: Vec<u8>, shape: FileShape) {
         shared_write!(self.set_file_origin(raw, shape));
+        let is_lossless = shape.is_lossless();
         self.shape = Some(shape);
         let shared: Arc<[u8]> = raw.into();
         self.pristine = Some(shared.clone());
@@ -398,7 +401,7 @@ impl TextBuffer {
         // 是一次什么都不写的操作——宁可这次编辑不落盘，也不把 lossy 文本重编码
         // 出来的垃圾盖上用户的文件（报修第 1 条的破坏形状）。
         // 正常入口走不到这里：`encoding::load_document` 在这种编码上直接拒绝打开。
-        if !shape.is_lossless() {
+        if !is_lossless {
             self.unrepresentable = Some(shared);
         }
     }
@@ -410,14 +413,20 @@ impl TextBuffer {
         }
         shared_write!(self.inherit_file_shape_from(previous));
         // 全文替换仍按当前文件形状写回，旧原始字节已不代表替换后的文本。
-        self.shape = previous.shape;
+        self.shape = previous.shape.clone();
+        if self.shape.as_ref().is_some_and(FileShape::has_mixed_line_endings) {
+            let after = self.text();
+            if let Some(shape) = self.shape.as_mut() {
+                shape.align_line_endings(&previous.text(), &after);
+            }
+        }
         self.pristine = None;
         self.unrepresentable = previous.unrepresentable.clone();
     }
 
     pub(crate) fn file_shape(&self) -> Option<FileShape> {
         shared_read!(self.file_shape());
-        self.shape
+        self.shape.clone()
     }
 
     pub(crate) fn restore_file_shape(&mut self, shape: FileShape) {
@@ -445,7 +454,7 @@ impl TextBuffer {
         if let Some(raw) = self.unrepresentable.as_ref() {
             return raw.to_vec();
         }
-        match self.shape {
+        match &self.shape {
             Some(shape) => shape.encode(&self.text()),
             None => self.text().into_bytes(),
         }
@@ -688,9 +697,26 @@ impl TextBuffer {
     }
 
     pub(crate) fn edit(&mut self, range: Range<usize>, text: &str) -> AppliedEdit {
+        self.edit_with_line_endings(range, text, None)
+    }
+
+    pub(crate) fn revert_edit(&mut self, edit: &AppliedEdit) -> AppliedEdit {
+        self.edit_with_line_endings(
+            edit.new_range.clone(),
+            &edit.removed,
+            Some(&edit.removed_line_endings),
+        )
+    }
+
+    fn edit_with_line_endings(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        restored_endings: Option<&[LineEnding]>,
+    ) -> AppliedEdit {
         if let Some(shared) = &self.shared {
             let mut content = shared.borrow_mut();
-            let edit = content.edit(range, text);
+            let edit = content.edit_with_line_endings(range, text, restored_endings);
             if let Some(change) = content.shared_changes.last_mut() { change.origin = self.identity; }
             return edit;
         }
@@ -706,6 +732,17 @@ impl TextBuffer {
         let range = clamped;
 
         let removed = self.slice(range.clone());
+        let removed_line_endings = if self.shape.as_ref().is_some_and(FileShape::has_mixed_line_endings) {
+            let start = self.line_of(range.start);
+            let removed_count = self.line_of(range.end) - start;
+            let inserted_count = text.bytes().filter(|byte| *byte == b'\n').count();
+            let restored_endings = restored_endings.filter(|endings| endings.len() == inserted_count);
+            self.shape.as_mut().map_or_else(Vec::new, |shape| {
+                shape.edit_line_endings(start, removed_count, inserted_count, restored_endings)
+            })
+        } else {
+            Vec::new()
+        };
         self.revision = self.revision.wrapping_add(1);
         self.pristine = None;
         let new_range = range.start..range.start + text.len();
@@ -772,6 +809,7 @@ impl TextBuffer {
         AppliedEdit {
             removed,
             new_range,
+            removed_line_endings,
         }
     }
 
