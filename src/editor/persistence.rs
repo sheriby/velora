@@ -1211,8 +1211,7 @@ impl Editor {
     ) {
         let detail = error.to_string();
         if is_external_change(error) {
-            self.report_workspace_file_error(detail.clone(), cx);
-            self.show_external_change_conflict_modal(path.to_path_buf(), cx);
+            self.report_external_change_conflict(path.to_path_buf(), detail, cx);
         } else {
             let title = cx.global::<I18nManager>().strings().save_failed_title.clone();
             self.show_message_modal(title, detail, cx);

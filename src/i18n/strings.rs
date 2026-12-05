@@ -183,6 +183,7 @@ pub struct I18nStrings {
     pub external_change_title: String,
     /// Message shown when a file changes outside the app.
     pub external_change_message: String,
+    pub external_change_backup_failed: String,
     /// 外部改动冲突框：放弃本地编辑、读回磁盘那一版。
     pub external_change_reload: String,
     /// 外部改动冲突框：把当前编辑内容另存到新路径。

@@ -434,7 +434,13 @@ impl Editor {
     /// 冲突框里按「重载」：放弃本地编辑、读回磁盘那一版。放弃之前先把当前内容
     /// 写成恢复快照——按下这个按钮不该丢字。
     pub(crate) fn reload_conflicted_document(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.stash_local_content_for_recovery(path);
+        if let Err(error) = self.stash_local_content_for_recovery(path) {
+            let strings = cx.global::<crate::i18n::I18nManager>().strings();
+            let title = strings.save_failed_title.clone();
+            let detail = format!("{}\n\n{error:#}", strings.external_change_backup_failed);
+            self.show_message_modal(title, detail, cx);
+            return;
+        }
         let document = match crate::editor::encoding::load_document(path) {
             Ok(document) => document,
             Err(err) => {
@@ -521,7 +527,7 @@ impl Editor {
     }
 
     /// 这一篇当前的内容（活动文档或后台标签）先落一份恢复快照。
-    fn stash_local_content_for_recovery(&self, path: &Path) {
+    fn stash_local_content_for_recovery(&self, path: &Path) -> anyhow::Result<()> {
         let (markdown, id) = if self.file_path.as_deref() == Some(path) {
             (self.document_text_for_save(), self.recovery_id)
         } else {
@@ -531,7 +537,7 @@ impl Editor {
                 .iter()
                 .find(|tab| tab.path == path)
             else {
-                return;
+                anyhow::bail!("找不到待备份的文档「{}」", path.display());
             };
             (tab.markdown.to_string(), tab.recovery_id)
         };
@@ -541,9 +547,7 @@ impl Editor {
             source_path: Some(path.to_path_buf()),
             markdown,
         };
-        if let Err(error) = crate::config::save_recovery_snapshot(&snapshot) {
-            eprintln!("failed to stash the discarded edits: {error}");
-        }
+        crate::config::save_recovery_snapshot(&snapshot)
     }
 
     #[cfg(test)]

@@ -130,6 +130,8 @@ impl I18nStrings {
             external_change_title: "文件已在其他程序中修改".into(),
             external_change_message:
                 "为避免覆盖外部内容，自动保存已暂停。重载会读回磁盘那一版（你写的字先存进恢复快照，不会丢）；另存为把当前编辑内容写到别的文件。".into(),
+            external_change_backup_failed:
+                "无法备份未保存的修改。当前编辑仍保留，可以另存为其他文件。".into(),
             external_change_reload: "重载磁盘版本".into(),
             external_change_save_as: "另存为…".into(),
             export_failed_title: "导出失败".into(),
@@ -746,6 +748,8 @@ impl I18nStrings {
             save_failed_title: "Save Failed".into(),
             external_change_title: "File Changed Outside Velora".into(),
             external_change_message: "Autosave was paused to avoid overwriting external changes. Reload reads the file back from disk (your edits are stashed into a recovery snapshot first); Save As writes your current content to another file.".into(),
+            external_change_backup_failed:
+                "Couldn’t back up your unsaved edits. Your edits are still open and can be saved to another file.".into(),
             external_change_reload: "Reload From Disk".into(),
             external_change_save_as: "Save As…".into(),
             export_failed_title: "Export Failed".into(),

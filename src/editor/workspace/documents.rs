@@ -533,7 +533,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let strings = cx.global::<crate::i18n::I18nManager>().strings().clone();
-        self.show_modal(
+        self.show_modal_with_destructive_button(
             ModalSpec {
                 title: strings.external_change_title.clone().into(),
                 detail: Some(
@@ -544,9 +544,10 @@ impl Editor {
                     strings.external_change_save_as.clone().into(),
                     strings.unsaved_changes_cancel.clone().into(),
                 ],
-                default_index: 0,
+                default_index: 2,
                 cancel_index: 2,
             },
+            0,
             move |choice, editor, window, cx| match choice {
                 0 => {
                     if !editor.resolve_split_conflict(&path, false, window, cx) { editor.reload_conflicted_document(&path, cx); }

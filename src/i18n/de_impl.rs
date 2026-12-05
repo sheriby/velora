@@ -246,6 +246,9 @@ impl I18nStringsDe {
             external_change_message: self
                 .external_change_message
                 .unwrap_or(defaults.external_change_message),
+            external_change_backup_failed: self
+                .external_change_backup_failed
+                .unwrap_or(defaults.external_change_backup_failed),
             external_change_reload: self
                 .external_change_reload
                 .unwrap_or(defaults.external_change_reload),

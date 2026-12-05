@@ -2,6 +2,7 @@ use super::super::{
     Editor, WorkspaceSelection,
 };
 use crate::components::UndoCaptureKind;
+use crate::editor::tests::common::{init_editor_test_app, redraw};
 use gpui::{
     TestAppContext, point, px,
 };
@@ -307,13 +308,17 @@ async fn the_conflict_modal_reload_reads_the_disk_version_back(cx: &mut TestAppC
         );
     });
 
-    // 「继续编辑」（cancel 位）：冲突、脏标记、盘上内容都保持原样。
-    editor.update_in(cx, |editor, window, cx| editor.dismiss_modal(2, window, cx));
+    // 冲突弹出时按回车应继续编辑，不能放弃手头的改动。
+    cx.update(|window, _| window.activate_window());
+    redraw(cx);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
     editor.read_with(cx, |editor, _cx| {
         assert!(!editor.modal_is_open());
         assert!(
             editor.workspace.external_change_conflict.is_some(),
-            "选「继续编辑」不该把冲突当成已解决"
+            "回车应继续编辑，冲突仍待处理"
         );
         assert!(editor.document_dirty);
     });
@@ -364,6 +369,60 @@ async fn the_conflict_modal_reload_reads_the_disk_version_back(cx: &mut TestAppC
         stashed.contains("our edit"),
         "放弃掉的那笔编辑要留在恢复快照里，实测 {stashed:?}"
     );
+}
+
+#[gpui::test]
+fn conflict_reload_keeps_unsaved_edits_when_recovery_snapshot_cannot_be_written(
+    cx: &mut TestAppContext,
+) {
+    init_editor_test_app(cx);
+    let root = std::env::temp_dir().join(format!(
+        "velora-conflict-backup-failure-{}",
+        uuid::Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).expect("创建测试目录");
+    let root = crate::file_url::canonical_path(&root);
+    let cleanup = root.clone();
+    cx.on_quit(move || {
+        if let Err(error) = fs::remove_dir_all(cleanup) {
+            eprintln!("清理测试目录失败：{error}");
+        }
+    });
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let path = root.join("note.md");
+    fs::write(&path, "原文\n").expect("创建测试文档");
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.set_workspace_root(root.clone(), cx);
+        editor.open_workspace_file(path.clone(), window, cx);
+        let block = editor.document.first_root().expect("正文块").clone();
+        block.update(cx, |block, cx| {
+            block.prepare_undo_capture(UndoCaptureKind::CoalescibleText, cx);
+            block.replace_text_in_visible_range(0..0, "本地", None, false, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    let recovery_dir = crate::config::VeloraConfigDirs::from_system()
+        .expect("配置目录")
+        .recovery_dir();
+    fs::create_dir_all(root.join("config")).expect("创建配置目录");
+    fs::write(recovery_dir, "目录被普通文件占据").expect("阻止写入恢复目录");
+    fs::write(&path, "外部修改\n").expect("模拟外部保存");
+    assert!(editor.update_in(cx, |editor, window, cx| {
+        editor.save_to_existing_path(&path, window, cx)
+    }));
+    cx.run_until_parked();
+    assert!(editor.read_with(cx, |editor, _| editor.modal_is_open()));
+    editor.update_in(cx, |editor, window, cx| editor.dismiss_modal(0, window, cx));
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.buffer.text(), "本地原文\n", "备份失败时必须保住未保存的内容");
+        assert!(editor.document_dirty);
+        assert!(editor.workspace.external_change_conflict.is_some());
+        assert!(editor.modal_is_open(), "备份失败必须给出应用内提示");
+    });
+    assert_eq!(fs::read_to_string(&path).expect("读取磁盘版本"), "外部修改\n");
 }
 
 /// 「另存为」这一位：当前编辑内容留着并去要一个新路径，不碰冲突那篇文件。
