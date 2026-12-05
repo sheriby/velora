@@ -407,8 +407,7 @@ pub(crate) type OutlineFence = Option<(char, usize)>;
 /// 两种都当不出标题。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OutlineSegment {
-    /// 进这段时的围栏状态。它是这段摘要的一部分：同一段字节，围栏外扫出来全是标题，
-    /// 围栏里扫出来一个都没有，缓存不能混用（缓存键就是 `(块, fence_in)`）。
+    /// 围栏状态变了必须重新扫描。围栏内的 `#` 不参与大纲。
     pub(crate) fence_in: OutlineFence,
     /// 这段第一行在整篇里的行号。存绝对行号，但块整体上移/下移时可以用
     /// [`Self::shifted_to`] 平移，不必回头重扫字节。

@@ -2225,6 +2225,7 @@ async fn typing_inside_a_heading_updates_the_outline_in_place(cx: &mut TestAppCo
     });
 
     let before = editor.read_with(cx, |editor, _| editor.outline_rebuilds.get());
+    let roots_before = editor.read_with(cx, |editor, _| editor.outline_root_blocks_cloned.get());
     cx.simulate_input("新");
     redraw(cx);
     let after = editor.read_with(cx, |editor, _| editor.outline_rebuilds.get());
@@ -2234,6 +2235,7 @@ async fn typing_inside_a_heading_updates_the_outline_in_place(cx: &mut TestAppCo
         "在标题里打一个字重拼了整棵大纲树（层级与行号都没动）"
     );
     editor.read_with(cx, |editor, _cx| {
+        assert_eq!(editor.outline_root_blocks_cloned.get(), roots_before, "只改标题文字不应走查全篇根块");
         assert_eq!(
             editor.workspace.outline_tree[0].label, "新甲",
             "树上那个节点的标签没跟着换，面板会显示旧标题"
@@ -2242,6 +2244,32 @@ async fn typing_inside_a_heading_updates_the_outline_in_place(cx: &mut TestAppCo
             editor.workspace.toc_entries[0].title, "新甲",
             "`[TOC]` 读的条目没跟着换"
         );
+    });
+}
+
+#[gpui::test]
+async fn typing_inside_a_paragraph_updates_only_its_outline_segment(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source: String = (0..300).map(|index| format!("# 第 {index} 节\n\n正文 {index}。\n\n")).collect();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
+    editor.update(cx, |editor, _| {
+        editor.workspace.is_open = true;
+        editor.workspace.active_tab = crate::editor::workspace::WorkspaceTab::Outline;
+    });
+    redraw(cx);
+    editor.update(cx, |editor, cx| {
+        let paragraph = editor.document.root_blocks().get(1).expect("正文段落").clone();
+        editor.focus_block(paragraph.entity_id());
+        paragraph.update(cx, |block, cx| block.move_to("正文".len(), cx));
+    });
+    redraw(cx);
+    let before = editor.read_with(cx, |editor, _| editor.outline_root_blocks_cloned.get());
+    cx.simulate_input("字");
+    redraw(cx);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.buffer.text().starts_with("# 第 0 节\n\n正文字 0。"));
+        assert_eq!(editor.workspace.toc_entries.len(), 300);
+        assert_eq!(editor.outline_root_blocks_cloned.get(), before, "正文键入不应走查全篇根块");
     });
 }
 

@@ -994,32 +994,39 @@ impl Editor {
         if self.document.pending_tail().is_some() || self.document.pending_source().is_some() {
             return;
         }
-        let dirty = match (
-            self.buffer.take_dirty_region(),
-            self.workspace.outline_dirty.take(),
-        ) {
+        let repartitioned = self.workspace.outline_dirty.take();
+        let boundaries_changed = repartitioned.is_some();
+        let dirty = match (self.buffer.take_dirty_region(), repartitioned) {
             (Some(edits), Some(repartitioned)) => Some(
                 edits.start.min(repartitioned.start)..edits.end.max(repartitioned.end),
             ),
             (edits, repartitioned) => edits.or(repartitioned),
         };
-        // 短路判断只要根块数，**不能**为此克隆整根列表：克隆一根要付一次 Entity
-        // 引用计数与 LeakDetector 登记，而侧栏打开时这里每帧跑一次——10 MiB 档
-        // 106,456 根，实测每帧 3.7–4.7ms，稳态帧白付。
-        if dirty.is_none()
-            && !self.workspace.outline_stale
-            && self.document.root_count() == self.workspace.outline_root_count
-        {
+        let source = OutlineSourceState {
+            buffer_id: self.buffer.identity(),
+            revision: self.buffer.revision(),
+            bytes: self.buffer.byte_len(),
+            lines: self.buffer.line_count(),
+            root_count: self.document.root_count(),
+            row_meta_version: self.document.row_meta_version(),
+        };
+        let previous = self.workspace.outline_source.replace(source);
+        let fresh_document = std::mem::replace(&mut self.workspace.outline_stale, false);
+        if dirty.is_none() && !fresh_document && previous == Some(source) {
             return;
         }
-        let fresh_document = self.workspace.outline_stale;
+
+        let started = std::time::Instant::now();
+        if !fresh_document && !boundaries_changed
+            && let (Some(previous), Some(dirty)) = (previous, &dirty)
+            && let Some(lines) = self.update_outline_for_local_edit(previous, source, dirty)
+        {
+            self.record_outline_scan(lines, started);
+            return;
+        }
         let roots = self.document.root_blocks().to_vec();
         self.outline_root_blocks_cloned
             .set(self.outline_root_blocks_cloned.get() + roots.len() as u64);
-        self.workspace.outline_root_count = roots.len();
-        self.workspace.outline_stale = false;
-
-        let started = std::time::Instant::now();
         // 每根块的第一行在整篇的第几行：一次批量问缓冲区。逐根块问是
         // O(根块数 × 文本块数)——10 MiB 那份实测把一次按键拖到 6.3 秒。
         let spans: Vec<Option<Range<usize>>> = roots
@@ -1046,7 +1053,7 @@ impl Editor {
             }
         }
 
-        let mut segments: HashMap<(EntityId, OutlineFence), OutlineSegment> =
+        let mut segments: HashMap<EntityId, OutlineSegment> =
             HashMap::with_capacity(roots.len());
         let mut rescanned_lines = 0usize;
         let mut changed = false;
@@ -1058,8 +1065,6 @@ impl Editor {
         // 增量路作废了（实测每帧一次大纲同步 142ms、重扫 585499 行 = 全文；见闸门
         // `one_mib_code_document_with_a_fence_on_the_seam_scans_one_chunk` 的成对数字）。
         let mut fence: OutlineFence = None;
-        // 按文档顺序记下每块用的是哪份摘要（键含围栏状态），拼树时照这个顺序取。
-        let mut walk: Vec<(EntityId, OutlineFence)> = Vec::with_capacity(roots.len());
         for (index, root) in roots.iter().enumerate() {
             let id = root.entity_id();
             let (Some(span), Some(first_line)) = (spans[index].clone(), first_lines[index]) else {
@@ -1076,11 +1081,8 @@ impl Editor {
             let touched = dirty
                 .as_ref()
                 .is_some_and(|dirty| Self::region_touches(dirty, &span));
-            // 缓存键是「这块 + 走进这块时的围栏状态」：同样的字节，围栏外扫出来一片
-            // 标题，围栏里一个都没有，两份摘要不能混用。
-            let key = (id, fence);
-            walk.push(key);
-            let cached = self.workspace.outline_segments.remove(&key);
+            let cached = self.workspace.outline_segments.remove(&id)
+                .filter(|segment| segment.fence_in == fence);
             match cached {
                 // 这块的字节一个都没动、段的字节数也没变：摘要照用，至多把行号平移
                 // 到现在的位置。字节数变了说明接缝被重新分过（拆块、合块），那段
@@ -1088,12 +1090,12 @@ impl Editor {
                 Some(cached) if !touched && cached.byte_len == span.end - span.start => {
                     if cached.first_line == first_line {
                         fence = cached.fence_out;
-                        segments.insert(key, cached);
+                        segments.insert(id, cached);
                     } else {
                         let cached = cached.shifted_to(first_line);
                         fence = cached.fence_out;
                         changed = true;
-                        segments.insert(key, cached);
+                        segments.insert(id, cached);
                     }
                 }
                 // 改动落在这一块里（或者它是刚换上去的新块、又或者上面的编辑把围栏
@@ -1104,7 +1106,7 @@ impl Editor {
                     rescanned_lines += segment.lines;
                     changed |= cached.is_none_or(|cached| !cached.same_content_as(&segment));
                     fence = segment.fence_out;
-                    segments.insert(key, segment);
+                    segments.insert(id, segment);
                 }
             }
         }
@@ -1126,8 +1128,8 @@ impl Editor {
             self.outline_rebuilds.set(self.outline_rebuilds.get() + 1);
         } else if changed {
             let mut headings: Vec<OutlineHeading> = Vec::new();
-            for key in &walk {
-                if let Some(segment) = self.workspace.outline_segments.get(key) {
+            for root in &roots {
+                if let Some(segment) = self.workspace.outline_segments.get(&root.entity_id()) {
                     headings.extend(segment.headings.iter().cloned());
                 }
             }
@@ -1139,12 +1141,86 @@ impl Editor {
                 self.outline_rebuilds.set(self.outline_rebuilds.get() + 1);
             }
         }
+        self.record_outline_scan(rescanned_lines, started);
+    }
+
+    fn record_outline_scan(&self, lines: usize, started: std::time::Instant) {
         self.outline_lines_scanned
-            .set(self.outline_lines_scanned.get() + rescanned_lines as u64);
+            .set(self.outline_lines_scanned.get() + lines as u64);
         self.outline_nanos.set(
             self.outline_nanos.get()
                 + started.elapsed().as_nanos().min(u64::MAX as u128) as u64,
         );
+    }
+
+    fn update_outline_for_local_edit(
+        &mut self,
+        previous: OutlineSourceState,
+        current: OutlineSourceState,
+        dirty: &Range<usize>,
+    ) -> Option<usize> {
+        // 只有一次落笔且其余块的行号和结构仍有效，才可复用已有摘要。
+        if previous.buffer_id != current.buffer_id
+            || previous.revision.wrapping_add(1) != current.revision
+            || previous.lines != current.lines
+            || previous.root_count != current.root_count
+            || previous.row_meta_version != current.row_meta_version
+            || self.workspace.outline_segments.len() != current.root_count
+        {
+            return None;
+        }
+        let active = self.active_entity_id?;
+        let host = self.table_cell_binding(active).map_or(active, |cell| cell.table_block.entity_id());
+        let root = self.document.root_ancestor_of(host)?.entity_id();
+        let span = self.document.source_span_of(root)?;
+        let cached = self.workspace.outline_segments.get(&root)?;
+        if dirty.start < span.start || dirty.end > span.end
+            || !self.buffer.span_is_trustworthy(&span)
+            || (span.start > 0 && self.buffer.byte_at(span.start - 1) != Some(b'\n'))
+            || self.buffer.line_of(span.start) != cached.first_line
+            || previous.bytes.checked_sub(cached.byte_len)? != current.bytes.checked_sub(span.len())?
+        {
+            return None;
+        }
+        let segment = outline_segment(cached.first_line, &self.buffer.slice(span), cached.fence_in);
+        if cached.fence_out != segment.fence_out || cached.lines != segment.lines
+            || cached.headings.len() != segment.headings.len()
+            || cached.headings.iter().zip(&segment.headings)
+                .any(|(before, after)| before.line != after.line || before.level != after.level)
+        {
+            return None;
+        }
+        let renamed: Vec<_> = cached.headings.iter().zip(&segment.headings)
+            .filter_map(|(before, after)| (before.label != after.label).then_some(after))
+            .collect();
+        for heading in &renamed {
+            self.relabel_outline_heading(heading)?;
+        }
+        if !renamed.is_empty() {
+            self.refresh_outline_readers();
+        }
+        let lines = segment.lines;
+        self.workspace.outline_segments.insert(root, segment);
+        Some(lines)
+    }
+
+    fn relabel_outline_heading(&mut self, heading: &OutlineHeading) -> Option<()> {
+        let entry_index = self.workspace.toc_entries
+            .binary_search_by_key(&heading.line, |entry| entry.line).ok()?;
+        let entry = self.workspace.toc_entries.get_mut(entry_index)?;
+        let mut siblings = self.workspace.outline_tree.as_mut_slice();
+        loop {
+            let index = siblings.partition_point(|node| {
+                matches!(node.kind, WorkspaceTreeKind::Heading { line, .. } if line <= heading.line)
+            }).checked_sub(1)?;
+            let node = siblings.get_mut(index)?;
+            if matches!(node.kind, WorkspaceTreeKind::Heading { line, .. } if line == heading.line) {
+                node.label.clone_from(&heading.label);
+                entry.title.clone_from(&heading.label);
+                return Some(());
+            }
+            siblings = &mut node.children;
+        }
     }
 
     /// 标题集合「同层级、同行号，只有文字变了」时原地改标签，返回是否改成功。
@@ -1192,6 +1268,11 @@ impl Editor {
             entry.line = heading.line;
             entry.level = heading.level;
         }
+        self.refresh_outline_readers();
+        true
+    }
+
+    fn refresh_outline_readers(&mut self) {
         // `toc_state_version` 是给行计划的折叠过滤下的命令：下一帧把新条目推给
         // 正文里的 `[TOC]` 块。没有 `[TOC]` 块时推进它只是白白下架整张行计划
         // （10 MiB 一次重排 ~42ms，而在标题里打字是每键都来的），所以只在真的有
@@ -1199,7 +1280,6 @@ impl Editor {
         if self.document.has_toc_reader() {
             self.toc_state_version = self.toc_state_version.wrapping_add(1);
         }
-        true
     }
 
     /// `fresh_document` 是「这份大纲属于刚切过来的文档」。只有那时才铺默认

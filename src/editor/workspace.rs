@@ -406,6 +406,16 @@ pub(crate) enum WorkspaceSelection {
     Outline(String),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct OutlineSourceState {
+    buffer_id: u64,
+    revision: u64,
+    bytes: usize,
+    lines: usize,
+    root_count: usize,
+    row_meta_version: u64,
+}
+
 pub(super) struct WorkspaceState {
     pub(super) is_open: bool,
     pub(super) active_tab: WorkspaceTab,
@@ -421,15 +431,10 @@ pub(super) struct WorkspaceState {
     pub(super) outline_tree: Vec<WorkspaceTreeNode>,
     // 只消费一次正文跟随请求，避免重绘把手动浏览大纲的位置拉回。
     outline_reveal_pending: bool,
-    /// 大纲的增量缓存：每根块「自己那几行里有哪些标题」的摘要，按「块的 EntityId +
-    /// 走进这块时的围栏状态」存。键用 EntityId 而不是下标：重投影只换掉改动那几根的实体，
-    /// 新 id 自然没缓存（于是重算），没动的块 id 不变（于是照用），删掉的块在下次重建时
-    /// 整张换掉。围栏状态也进键，因为同样的字节在围栏里/外扫出来的东西完全不同
-    /// （源码视图的一片可能正从一条 ``` 中间开始）。
-    outline_segments: HashMap<(EntityId, OutlineFence), OutlineSegment>,
-    /// 上次同步时的根块数。懒导入把尾部的块补进来时一个字节都没改，只靠
-    /// [`TextBuffer::take_dirty_region`](crate::editor::buffer::TextBuffer) 发现不了。
-    outline_root_count: usize,
+    /// 摘要按块实体存，重投影替换过的块要重新扫描。复用时还要核对摘要的入围栏状态，
+    /// 因为源码视图的一片可能从围栏中间开始。
+    outline_segments: HashMap<EntityId, OutlineSegment>,
+    outline_source: Option<OutlineSourceState>,
     /// 整份缓存作废（换文档、整篇重投影）：下一次同步无条件重扫。
     outline_stale: bool,
     /// 待重扫的字节范围。除了缓冲区自己记的「哪些字节被改过」，还要并上「区间接缝
@@ -535,7 +540,7 @@ impl Default for WorkspaceState {
             outline_tree: Vec::new(),
             outline_reveal_pending: false,
             outline_segments: HashMap::new(),
-            outline_root_count: 0,
+            outline_source: None,
             outline_stale: true,
             outline_dirty: None,
             toc_entries: Vec::new(),
