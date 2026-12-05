@@ -5,6 +5,86 @@ use std::ops::Range;
 use super::*;
 
 impl Editor {
+    pub(super) fn paste_table_cells(
+        &mut self,
+        table: &Entity<Block>,
+        start: TableCellPosition,
+        rows: Vec<Vec<String>>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let table_id = table.entity_id();
+        let Some(span) = self.document.source_span_of(table_id)
+            .filter(|span| self.buffer.span_is_trustworthy(span))
+        else {
+            return false;
+        };
+        let Some(runtime) = table.read(cx).table_runtime.as_ref() else {
+            return false;
+        };
+        let Some(end_row) = start.row.checked_add(rows.len()) else { return false; };
+        if end_row > runtime.rows.len() + 1 {
+            return false;
+        }
+        let columns = runtime.header.len();
+        let first_line = self.buffer.line_of(span.start);
+        let mut replacements = Vec::new();
+        for (visual_row, row) in (start.row..end_row).zip(rows) {
+            let Some(end_column) = start.column.checked_add(row.len()) else { return false; };
+            if end_column > columns {
+                return false;
+            }
+            let line_number = first_line + visual_row + usize::from(visual_row > 0);
+            let line = self.buffer.line_range(line_number);
+            let line_span = line.start.max(span.start)..line.end.min(span.end);
+            if !self.buffer.span_is_trustworthy(&line_span) {
+                return false;
+            }
+            let source = self.buffer.slice(line_span.clone());
+            let slots = table_row_slots(&source);
+            let Some(slots) = slots.get(start.column..end_column) else { return false; };
+            for (slot, value) in slots.iter().cloned().zip(row) {
+                let Some(range) = cell_content_range_in_slot(&source, line_span.start, slot) else {
+                    return false;
+                };
+                let plain = crate::components::flatten_table_cell_input(&value);
+                let serialized = serialize_table_cell_markdown(&InlineTextTree::plain(plain));
+                replacements.push((range, serialized));
+            }
+        }
+        let Some(caret) = replacements.first().map(|(range, text)| range.start + text.len()) else {
+            return false;
+        };
+        replacements.retain(|(range, text)| self.buffer.slice(range.clone()) != *text);
+        if replacements.is_empty() {
+            return true;
+        }
+        let table_index = self.document.root_blocks().iter().position(|root| root.entity_id() == table_id);
+        self.prepare_undo_capture(UndoCaptureKind::NonCoalescible, cx);
+        self.clear_table_text_selection(cx);
+        let mut delta = 0i64;
+        for (range, text) in replacements.into_iter().rev() {
+            delta += text.len() as i64 - range.len() as i64;
+            let edit = self.buffer.edit(range, &text);
+            self.record_buffer_edit(edit);
+        }
+        // 已验证所有格子才落笔。表外区间只平移一次，表内按一次撤销结算。
+        self.grow_root_span_after_edit(table, delta, span.end);
+        if table_index.is_some_and(|index| self.reproject_root_range(index, index, false, cx).is_some()) {
+            self.rebuild_table_runtimes(cx);
+            self.sync_vim_block_carets(cx);
+        } else {
+            self.rebuild_document_from_buffer(cx);
+        }
+        self.apply_selection_snapshot_in_current_mode(&UndoSelectionSnapshot {
+            range: caret..caret, reversed: false,
+        }, cx);
+        self.mark_dirty_written_back(cx);
+        self.finalize_pending_undo_capture(cx);
+        self.request_active_block_scroll_into_view(cx);
+        cx.notify();
+        true
+    }
+
     /// 这一格在缓冲区原文里占的字节区间：按「第几行第几列」从管道符之间量出来。
     ///
     /// 不能拿格子的文本去原文里找——用户刚打的字还没进文件，按新文本搜必然搜不到。
@@ -1793,22 +1873,20 @@ pub(crate) fn cell_content_range_in_line(
     line_start: usize,
     column: usize,
 ) -> Option<Range<usize>> {
-    let bytes = line.as_bytes();
     let slot = table_row_slots(line).into_iter().nth(column)?;
+    cell_content_range_in_slot(line, line_start, slot)
+}
 
-    let mut left = slot.start;
-    while left < slot.end && matches!(bytes[left], b' ' | b'\t') {
-        left += 1;
-    }
-    let mut right = slot.end;
-    while right > left && matches!(bytes[right - 1], b' ' | b'\t') {
-        right -= 1;
-    }
-    if left == right {
-        let at = slot.start + usize::from(slot.end - slot.start > 1);
+fn cell_content_range_in_slot(line: &str, line_start: usize, slot: Range<usize>) -> Option<Range<usize>> {
+    let raw = line.get(slot.clone())?;
+    let without_leading = raw.trim_start_matches([' ', '\t']);
+    let content = without_leading.trim_end_matches([' ', '\t']);
+    if content.is_empty() {
+        let at = slot.start + usize::from(slot.len() > 1);
         return Some(line_start + at..line_start + at);
     }
-    Some(line_start + left..line_start + right)
+    let start = line_start + slot.start + raw.len() - without_leading.len();
+    Some(start..start + content.len())
 }
 
 /// 形状探针：表格轴高亮同步的实体写入次数（表块 + 格子）。thread-local，

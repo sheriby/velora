@@ -460,6 +460,7 @@ impl I18nStrings {
             table_cell_insert_column_left: "在左侧插入列".into(),
             table_cell_insert_column_right: "在右侧插入列".into(),
             table_insert_title: "插入表格".into(),
+            table_paste_invalid_range: "无法粘贴这些单元格。请检查剪贴板内容和目标表格的可用行列。".into(),
             table_insert_description: "创建 1 个表头行，并配置正文行数与列数。".into(),
             table_insert_body_rows: "正文行数".into(),
             table_insert_columns: "列数".into(),
@@ -1092,6 +1093,7 @@ impl I18nStrings {
             table_cell_insert_column_left: "Insert Column Left".into(),
             table_cell_insert_column_right: "Insert Column Right".into(),
             table_insert_title: "Insert Table".into(),
+            table_paste_invalid_range: "Could not paste these cells. Check the clipboard contents and available rows and columns.".into(),
             table_insert_description:
                 "Create one header row and configure body rows and columns.".into(),
             table_insert_body_rows: "Body Rows".into(),

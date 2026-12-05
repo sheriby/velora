@@ -80,7 +80,13 @@ impl Render for Block {
                 .unwrap_or(false);
             let style_as_header =
                 is_header && crate::config::EditorSettings::show_table_headers(cx);
-            let highlight = self.table_axis_highlight;
+            let highlight = if self.editor_selection_clean_range.as_ref()
+                .is_some_and(|range| range.start == 0 && range.end == self.clean_visible_len())
+            {
+                TableAxisHighlight::Selected
+            } else {
+                self.table_axis_highlight
+            };
             let base_bg = if style_as_header {
                 c.table_header_bg
             } else {

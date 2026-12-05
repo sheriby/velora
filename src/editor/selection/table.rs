@@ -31,6 +31,7 @@ pub(crate) struct TableTextSelection {
     pub(crate) table_block_id: EntityId,
     pub(crate) anchor: TableTextPosition,
     pub(crate) focus: TableTextPosition,
+    pub(crate) rectangular: bool,
 }
 
 impl TableTextPosition {
@@ -41,6 +42,13 @@ impl TableTextPosition {
 }
 
 impl TableTextSelection {
+    pub(in crate::editor) fn rectangle_start(self) -> Option<TableCellPosition> {
+        self.rectangular.then_some(TableCellPosition {
+            row: self.anchor.cell.row.min(self.focus.cell.row),
+            column: self.anchor.cell.column.min(self.focus.cell.column),
+        })
+    }
+
     /// 端点按行优先序归位：从下往上、从右往左拖都是同一段文字。
     pub(crate) fn normalized(self) -> (TableTextPosition, TableTextPosition) {
         if self.focus.order_key() < self.anchor.order_key() {
@@ -172,11 +180,25 @@ impl Editor {
             anchor.whole_cell = true;
             focus.whole_cell = true;
         }
-        let next = TableTextSelection {
-            table_block_id,
-            anchor,
-            focus,
-        };
+        self.set_table_selection(TableTextSelection { table_block_id, anchor, focus, rectangular: false }, cx);
+    }
+
+    pub(super) fn select_table_rectangle(
+        &mut self,
+        table_block_id: EntityId,
+        mut anchor: TableTextPosition,
+        mut focus: TableTextPosition,
+        cx: &mut Context<Self>,
+    ) {
+        // 拖过同一格内的不同文字不应重画整个矩形。
+        anchor.offset = 0;
+        anchor.whole_cell = true;
+        focus.offset = 0;
+        focus.whole_cell = true;
+        self.set_table_selection(TableTextSelection { table_block_id, anchor, focus, rectangular: true }, cx);
+    }
+
+    fn set_table_selection(&mut self, next: TableTextSelection, cx: &mut Context<Self>) {
         if self.table_text_selection.as_ref() == Some(&next) {
             return;
         }
@@ -209,7 +231,7 @@ impl Editor {
         let selection = self.table_text_selection?;
         let table = self.document.block_entity_by_id(selection.table_block_id)?;
         let (start, end) = selection.normalized();
-        let cells = self.table_cells_in_text_range(&table, start, end, cx);
+        let cells = self.table_cells_in_text_range(&table, start, end, selection.rectangular, cx);
         Some((table, cells))
     }
 
@@ -247,6 +269,7 @@ impl Editor {
         table: &Entity<Block>,
         start: TableTextPosition,
         end: TableTextPosition,
+        rectangular: bool,
         cx: &App,
     ) -> Vec<(TableCellPosition, Entity<Block>, Range<usize>)> {
         let table_block = table.read(cx);
@@ -272,11 +295,13 @@ impl Editor {
                 };
                 row_cells
             };
-            let first_column = if row == low.0 { low.1 } else { 0 };
-            let last_column = if row == high.0 {
-                high.1
+            let (first_column, last_column) = if rectangular {
+                (low.1.min(high.1), low.1.max(high.1))
             } else {
-                row_cells.len().saturating_sub(1)
+                (
+                    if row == low.0 { low.1 } else { 0 },
+                    if row == high.0 { high.1 } else { row_cells.len().saturating_sub(1) },
+                )
             };
             for column in first_column..=last_column.min(row_cells.len().saturating_sub(1)) {
                 #[cfg(test)]
@@ -287,8 +312,12 @@ impl Editor {
                 let position = TableCellPosition { row, column };
                 let block = cell.read(cx);
                 let len = block.clean_visible_len();
-                let range = Self::table_cell_range_in_text_selection(start, end, position, len);
-                if range.is_empty() {
+                let range = if rectangular {
+                    0..len
+                } else {
+                    Self::table_cell_range_in_text_selection(start, end, position, len)
+                };
+                if range.is_empty() && !rectangular {
                     continue;
                 }
                 cells.push((position, cell.clone(), range));
@@ -328,9 +357,10 @@ impl Editor {
             Some((_, cells)) => cells,
             None => self.cross_block_covered_table_cells(cx),
         };
+        let rectangular = self.table_text_selection.is_some_and(|selection| selection.rectangular);
         let mut painted = Vec::with_capacity(cells.len());
         for (position, cell, range) in cells {
-            if range.is_empty() {
+            if range.is_empty() && !rectangular {
                 continue;
             }
             let table_block_id = self.table_cell_host_table(cell.entity_id());
@@ -400,7 +430,7 @@ impl Editor {
                 offset: last_cell.read(cx).clean_visible_len(),
                 whole_cell: false,
             };
-            cells.extend(self.table_cells_in_text_range(&table, start, end, cx));
+            cells.extend(self.table_cells_in_text_range(&table, start, end, false, cx));
         }
         cells
     }
@@ -440,6 +470,26 @@ impl Editor {
     /// 列位也要留出来，不然 `a | (空) | b` 复制出来成了 `a\tb`，粘回表里会串列。
     pub(crate) fn table_text_selection_text(&self, cx: &App) -> Option<String> {
         let selection = self.table_text_selection?;
+        if selection.rectangular {
+            let (_, cells) = self.table_text_selection_cells(cx)?;
+            let mut text = String::new();
+            let mut previous_row = None;
+            for (position, cell, _) in cells {
+                if let Some(row) = previous_row {
+                    text.push(if row == position.row { '\t' } else { '\n' });
+                }
+                let value = cell.read(cx).record.title.visible_text();
+                if value.contains(['\t', '\r', '\n', '"']) {
+                    text.push('"');
+                    text.push_str(&value.replace('"', "\"\""));
+                    text.push('"');
+                } else {
+                    text.push_str(&value);
+                }
+                previous_row = Some(position.row);
+            }
+            return previous_row.map(|_| text);
+        }
         let table = self.document.block_entity_by_id(selection.table_block_id)?;
         let runtime = table.read(cx).table_runtime.clone()?;
         let (start, end) = selection.normalized();
@@ -509,6 +559,9 @@ impl Editor {
         let (_, cells) = self.table_text_selection_cells(cx)?;
         let mut ranges = Vec::new();
         for (_, cell, range) in cells {
+            if range.is_empty() {
+                continue;
+            }
             let Some(mapping) = self.source_mapping_for_entity(cell.entity_id(), cx) else {
                 eprintln!("无法修改表格选区：单元格 {:?} 缺少源码映射", cell.entity_id());
                 return None;

@@ -1059,6 +1059,8 @@ impl I18nStringsDe {
             table_insert_confirm: self
                 .table_insert_confirm
                 .unwrap_or(defaults.table_insert_confirm),
+            table_paste_invalid_range: self.table_paste_invalid_range
+                .unwrap_or(defaults.table_paste_invalid_range),
             image_placeholder: self.image_placeholder.unwrap_or(defaults.image_placeholder),
             image_loading_without_alt: self
                 .image_loading_without_alt

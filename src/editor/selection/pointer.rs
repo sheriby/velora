@@ -22,6 +22,7 @@ impl Editor {
             .map(|anchor| CrossBlockDrag {
                 anchor,
                 anchor_table_cell: self.table_text_anchor_at_point(position, cx),
+                table_rectangle: false,
                 anchor_is_whole_block: self.block_at_endpoint_selects_whole(anchor, cx),
             });
         if changed {
@@ -223,6 +224,7 @@ impl Editor {
         self.cross_block_drag = Some(CrossBlockDrag {
             anchor,
             anchor_table_cell: None,
+            table_rectangle: false,
             anchor_is_whole_block,
         });
         self.cross_block_selection = Some(selection);
@@ -353,6 +355,18 @@ impl Editor {
                 self.place_caret_in_row_gap(event.position, cx);
             }
             self.begin_cross_block_drag_at_point(event.position, cx);
+            if event.modifiers.alt
+                && let Some(drag) = self.cross_block_drag.as_mut()
+                && let Some((table_id, anchor)) = drag.anchor_table_cell
+                && let Some(table) = self.document.block_entity_by_id(table_id)
+            {
+                drag.table_rectangle = true;
+                self.clear_table_axis_selection(cx);
+                self.focus_table_cell_position(&table, anchor.cell, cx);
+                self.select_table_rectangle(table_id, anchor, anchor, cx);
+                cx.stop_propagation();
+                return;
+            }
         }
         cx.propagate();
     }
@@ -369,6 +383,15 @@ impl Editor {
         let Some(drag) = self.cross_block_drag else {
             return;
         };
+        if drag.table_rectangle {
+            if let Some((table, anchor)) = drag.anchor_table_cell
+                && let Some((target_table, focus)) = self.table_text_position_at_point(event.position, cx)
+                && target_table == table
+            {
+                self.select_table_rectangle(table, anchor, focus, cx);
+            }
+            return;
+        }
         let Some(focus) =
             self.cross_block_endpoint_for_point(event.position, Some(drag.anchor), cx)
         else {

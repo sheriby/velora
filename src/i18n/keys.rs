@@ -438,6 +438,7 @@ pub(crate) const I18N_STRING_KEYS: &[&str] = &[
     "table_insert_columns",
     "table_insert_cancel",
     "table_insert_confirm",
+    "table_paste_invalid_range",
     "image_placeholder",
     "image_loading_without_alt",
     "image_loading_with_alt_template",

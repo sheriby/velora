@@ -1156,6 +1156,7 @@ async fn stale_row_plan_during_drag_requests_a_redraw(cx: &mut TestAppContext) {
     });
     editor.update(cx, |editor, _cx| {
         editor.cross_block_drag = Some(crate::editor::CrossBlockDrag {
+            table_rectangle: false,
             anchor: crate::editor::CrossBlockSelectionEndpoint {
                 entity_id: anchor_id,
                 offset: 0,

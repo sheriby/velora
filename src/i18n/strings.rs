@@ -674,6 +674,8 @@ pub struct I18nStrings {
     pub table_insert_cancel: String,
     /// Confirm button in the table-insert dialog.
     pub table_insert_confirm: String,
+    /// 表格批量粘贴无法容纳全部单元格时的提示。
+    pub table_paste_invalid_range: String,
     /// Placeholder label for rendered images without alt text.
     pub image_placeholder: String,
     /// Loading label for rendered images without alt text.

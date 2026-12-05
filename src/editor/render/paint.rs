@@ -1077,6 +1077,7 @@ impl Render for Editor {
             .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<SelectHome>))
             .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<SelectEnd>))
             .capture_action(Self::document_listener(cx, Self::on_cut_capture))
+            .capture_action(Self::document_listener(cx, Self::on_table_paste_capture))
             .capture_action(Self::document_listener(cx, Self::on_paste_as_plain_text_capture))
             .capture_action(Self::document_listener(cx, Self::on_delete_capture))
             .capture_action(Self::document_listener(cx, Self::on_delete_back_capture))

@@ -3,6 +3,58 @@ use crate::editor::{TableTextPosition, TableTextSelection};
 use crate::components::TableCellPosition;
 use gpui::{Bounds, Entity};
 
+const SPREADSHEET_SOURCE: &str = concat!(
+    "| 甲 | 乙 | 丙 | 丁 |\n",
+    "| --- | --- | --- | --- |\n",
+    "|  a  | b | c | d |\n",
+    "| e |  | g | h |\n",
+    "| i | j | k | l |\n\n",
+    "__表外原文__",
+);
+
+#[gpui::test]
+fn option_drag_copies_a_rectangular_table_range(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, SPREADSHEET_SOURCE.into(), None));
+    redraw(view);
+    redraw(view);
+    let anchor = cell_bounds(&editor, view, (3, 2)).center();
+    let focus = cell_bounds(&editor, view, (1, 1)).center();
+    let modifiers = Modifiers { alt: true, ..Modifiers::none() };
+    view.simulate_mouse_down(anchor, gpui::MouseButton::Left, modifiers);
+    redraw(view);
+    view.simulate_mouse_move(focus, Some(gpui::MouseButton::Left), modifiers);
+    view.simulate_mouse_up(focus, gpui::MouseButton::Left, modifiers);
+    redraw(view);
+    view.dispatch_action(crate::components::Copy);
+    let copied = view.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("b\tc\n\tg\nj\tk"), "斜向反拖只复制选中的两列，空格也占一列");
+}
+
+#[gpui::test]
+fn table_clipboard_pastes_multiple_cells_and_undoes_once(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, SPREADSHEET_SOURCE.into(), None));
+    redraw(view);
+    redraw(view);
+    let start = cell_bounds(&editor, view, (1, 1)).center();
+    view.simulate_click(start, Modifiers::none());
+    redraw(view);
+    view.update(|_, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("一\t\"A|B\"\r\n\t\"两\r\n行\"\r\n".into()));
+    });
+    view.dispatch_action(crate::components::Paste);
+    redraw(view);
+    let expected = SPREADSHEET_SOURCE
+        .replace("|  a  | b | c | d |", "|  a  | 一 | A\\|B | d |")
+        .replace("| e |  | g | h |", "| e |  | 两 行 | h |");
+    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), expected);
+    view.dispatch_action(crate::components::Undo);
+    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), SPREADSHEET_SOURCE);
+    view.dispatch_action(crate::components::Redo);
+    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), expected);
+}
+
 #[gpui::test]
 async fn core_repair_formula_cell_return_drag_keeps_the_atomic_selection(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
@@ -293,6 +345,7 @@ async fn review_arrow_clears_cross_cell_selection_before_delete(cx: &mut TestApp
         cell.update(cx, |cell, cx| { cell.move_to(2, cx); cell.focus_handle.focus(window, cx); });
         editor.active_entity_id = Some(cell.entity_id());
         editor.table_text_selection = Some(TableTextSelection {
+            rectangular: false,
             table_block_id: table.entity_id(),
             anchor: TableTextPosition { cell: TableCellPosition { row: 0, column: 0 }, offset: 0, whole_cell: false },
             focus: TableTextPosition { cell: TableCellPosition { row: 0, column: 1 }, offset: 2, whole_cell: false },
@@ -317,6 +370,7 @@ async fn review_cut_keeps_clipboard_when_table_deletion_has_no_mapping(cx: &mut 
     cx.update(|window, cx| editor.update(cx, |editor, cx| {
         let table = editor.document.first_root().unwrap().clone();
         editor.table_text_selection = Some(TableTextSelection {
+            rectangular: false,
             table_block_id: table.entity_id(),
             anchor: TableTextPosition { cell: TableCellPosition { row: 0, column: 0 }, offset: 0, whole_cell: false },
             focus: TableTextPosition { cell: TableCellPosition { row: 0, column: 1 }, offset: 2, whole_cell: false },
@@ -859,6 +913,7 @@ async fn cross_cell_selection_keeps_text_granularity(cx: &mut TestAppContext) {
     editor.update(cx, |editor, cx| {
         let table = editor.document.visible_blocks()[0].entity.clone();
         editor.table_text_selection = Some(TableTextSelection {
+            rectangular: false,
             table_block_id: table.entity_id(),
             // 从第一格的第二个字（b）选到最后一格的第一个字（g）。
             anchor: TableTextPosition {
@@ -2135,6 +2190,7 @@ async fn table_selection_replace_reprojects_only_the_table(cx: &mut TestAppConte
         let table = before[1].clone();
         let reprojected_before = editor.roots_reprojected.get();
         editor.table_text_selection = Some(TableTextSelection {
+            rectangular: false,
             table_block_id: table.entity_id(),
             anchor: TableTextPosition {
                 cell: TableCellPosition { row: 0, column: 0 },

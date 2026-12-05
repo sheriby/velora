@@ -441,6 +441,7 @@ pub(crate) struct I18nStringsDe {
     pub(crate) table_insert_columns: Option<String>,
     pub(crate) table_insert_cancel: Option<String>,
     pub(crate) table_insert_confirm: Option<String>,
+    pub(crate) table_paste_invalid_range: Option<String>,
     pub(crate) image_placeholder: Option<String>,
     pub(crate) image_loading_without_alt: Option<String>,
     pub(crate) image_loading_with_alt_template: Option<String>,
