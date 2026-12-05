@@ -2,6 +2,24 @@
 
 本文件记录 Velora 每个版本的面向用户的变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.4.3] - 2026-12-05
+
+Windows 新增免安装 ZIP，macOS 新增拖拽安装 DMG。两平台均可创建桌面快捷方式，并可在系统内将 Velora 设为 Markdown 的默认打开应用。
+
+### ✨ 新特性
+
+- Windows x64 的 ZIP 解压后即可运行 `velora.exe`。macOS 为 Apple Silicon 和 Intel 分别提供 DMG。
+- Windows 安装时可选建桌面快捷方式。macOS 可从 Velora 菜单创建桌面快捷方式。
+- Windows 和 macOS 均支持在系统中选择 Velora 来打开 `.md` 和 `.markdown`。
+
+### 🐛 修复
+
+- Windows 发布包静态链接 VC++ 运行库，免安装版可在没有单独安装该运行库的环境启动。
+
+### 📝 其他
+
+- 每个下载包均附一份同名 `.sha256` 文件。完整下载列表和使用说明见[发布说明](docs/releases/v0.4.3.md)。
+
 ## [0.4.2] - 2026-12-03
 
 大篇 Markdown 可在首屏出现后立即编辑，长纯文本的连续输入和大表滚动更快。
