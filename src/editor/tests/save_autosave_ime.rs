@@ -1209,6 +1209,50 @@ fn edit_first_block(editor: &gpui::Entity<Editor>, cx: &mut VisualTestContext, t
 }
 
 #[gpui::test]
+async fn recovery_checkpoints_keep_up_before_file_autosave_is_due(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root = isolated_doc_dir(cx, "early-recovery");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    cx.update(|cx| {
+        crate::config::EditorSettings::init(cx, true);
+        crate::config::EditorSettings::set_autosave_debounce_ms(cx, 2000);
+    });
+
+    for autosave in [false, true] {
+        cx.update(|cx| crate::config::EditorSettings::set_autosave_in_memory(autosave, cx));
+        let path = root.join(format!("note-{autosave}.md"));
+        fs::write(&path, "原稿").unwrap();
+        let (editor, view) = cx.add_window_view(|_, cx| {
+            Editor::from_markdown(cx, "原稿".into(), Some(path.clone()))
+        });
+        let recovery_id = editor.read_with(view, |editor, _| editor.recovery_id);
+        for draft in ["第一笔未保存修改", "连续编辑后的内容"] {
+            edit_first_block(&editor, view, draft);
+            view.run_until_parked();
+            view.executor().advance_clock(Duration::from_millis(300));
+            view.run_until_parked();
+            let recovered = crate::config::read_recovery_snapshots()
+                .unwrap()
+                .into_iter()
+                .find(|snapshot| snapshot.id == recovery_id);
+            assert_eq!(
+                recovered.as_ref().map(|snapshot| snapshot.markdown.as_str()),
+                Some(draft),
+                "如果现在异常退出，重启应能从恢复副本读出最新正文"
+            );
+            assert_eq!(fs::read_to_string(&path).unwrap(), "原稿");
+        }
+        view.executor().advance_clock(Duration::from_secs(2));
+        view.run_until_parked();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            if autosave { "连续编辑后的内容" } else { "原稿" }
+        );
+        view.update(|window, _| window.remove_window());
+    }
+}
+
+#[gpui::test]
 async fn autosave_off_leaves_the_file_alone_but_still_notices_external_edits(
     cx: &mut TestAppContext,
 ) {

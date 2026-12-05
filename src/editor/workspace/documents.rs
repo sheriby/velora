@@ -413,12 +413,16 @@ impl Editor {
         self.workspace.active_document = Some(path);
     }
 
-    pub(crate) fn dirty_workspace_documents(&mut self, cx: &mut Context<Self>) -> Vec<WorkspaceAutosaveDocument> {
+    pub(crate) fn dirty_workspace_documents(
+        &mut self,
+        include_encoded_bytes: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<WorkspaceAutosaveDocument> {
         self.collect_split_tabs(cx);
         self.refresh_shared_tab_snapshots(cx);
         self.sync_current_document_content();
         // 后台标签的正文与文件形状取自同一份标签快照。
-        let active_bytes = self.document_bytes_for_save();
+        let active_bytes = include_encoded_bytes.then(|| self.document_bytes_for_save());
         let active_path = self.file_path.clone();
         self.workspace
             .open_documents
@@ -430,8 +434,13 @@ impl Editor {
                 path: tab.path.clone(),
                 markdown: tab.markdown.to_string(),
                 file_shape: tab.file_shape.clone(),
-                bytes: self.split_document_bytes_for_save(&tab.path)
-                    .or_else(|| (active_path.as_ref() == Some(&tab.path)).then(|| active_bytes.clone())),
+                bytes: if include_encoded_bytes {
+                    self.split_document_bytes_for_save(&tab.path).or_else(|| {
+                        active_bytes.as_ref().filter(|_| active_path.as_ref() == Some(&tab.path)).cloned()
+                    })
+                } else {
+                    None
+                },
             })
             .collect()
     }

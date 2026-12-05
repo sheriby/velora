@@ -7,6 +7,7 @@
 use crate::config::DiskVersion;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use gpui::*;
@@ -362,6 +363,14 @@ struct PendingAutosaveDocument {
     file_shape: Option<super::buffer::FileShape>,
 }
 
+const RECOVERY_CHECKPOINT_INTERVAL: Duration = Duration::from_millis(250);
+
+#[derive(PartialEq, Eq)]
+struct RecoveryRevision {
+    window: u64,
+    groups: Vec<(EntityId, u64)>,
+}
+
 impl Editor {
     pub(super) fn has_marked_document_text(&self, cx: &App) -> bool {
         if self.split_workspace.is_some() {
@@ -407,18 +416,29 @@ impl Editor {
     /// 走这里；组合态重试也直接走这里——那一次恰恰要绕开组合守卫（见
     /// `AutosaveTick::RetryAfterComposition`）。
     fn spawn_autosave_round(&mut self, cx: &mut Context<Self>) {
+        let debounce = Duration::from_millis(crate::config::EditorSettings::autosave_debounce_ms(cx));
+        let save_deadline = cx.background_executor().now() + debounce;
+        self.spawn_autosave_tick(save_deadline, None, cx);
+    }
+
+    fn spawn_autosave_tick(
+        &mut self,
+        save_deadline: Instant,
+        last_checkpoint: Option<RecoveryRevision>,
+        cx: &mut Context<Self>,
+    ) {
         let editor = cx.entity().downgrade();
         let verify_reads = self.autosave_verify_reads.clone();
         self.autosave_task = Some(cx.spawn(
             async move |_this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let debounce = cx
-                    .update(|cx| crate::config::EditorSettings::autosave_debounce_ms(cx));
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(debounce))
-                    .await;
+                let executor = cx.background_executor();
+                let remaining = save_deadline.saturating_duration_since(executor.now());
+                executor.timer(remaining.min(RECOVERY_CHECKPOINT_INTERVAL)).await;
+                let file_save_due = executor.now() >= save_deadline;
 
                 enum AutosaveTick {
-                    Save(std::sync::Arc<Vec<PendingAutosaveDocument>>, u64),
+                    Save(std::sync::Arc<Vec<PendingAutosaveDocument>>, u64, Option<RecoveryRevision>),
+                    WaitForFileSave,
                     /// 到点发现输入法组合还挂着：本轮取消，但要重排下一轮。
                     /// 组合可能一直挂着（用户停手离开），不重排的话恢复快照与
                     /// 文件写全部停更，直到下一次编辑事件为止。
@@ -428,6 +448,9 @@ impl Editor {
                 let tick = editor
                     .update(cx, |editor, cx| {
                         if editor.has_marked_document_text(cx) {
+                            if !file_save_due {
+                                return AutosaveTick::WaitForFileSave;
+                            }
                             let has_unsaved = editor.document_dirty
                                 || editor.has_dirty_workspace_documents()
                                 || editor.has_dirty_split_documents(cx)
@@ -438,9 +461,18 @@ impl Editor {
                                 AutosaveTick::Idle
                             };
                         }
-                        let autosave_writes = crate::config::EditorSettings::autosave(cx);
+                        let checkpoint = (!file_save_due).then(|| RecoveryRevision {
+                            window: editor.document_revision,
+                            groups: editor.split_groups().into_iter().map(|group| {
+                                (group.entity_id(), group.read(cx).document_revision)
+                            }).collect(),
+                        });
+                        if checkpoint.is_some() && checkpoint == last_checkpoint {
+                            return AutosaveTick::WaitForFileSave;
+                        }
+                        let autosave_writes = file_save_due && crate::config::EditorSettings::autosave(cx);
                         let mut documents = editor
-                            .dirty_workspace_documents(cx)
+                            .dirty_workspace_documents(autosave_writes, cx)
                             .into_iter()
                             .map(|document| PendingAutosaveDocument {
                                 recovery: crate::config::RecoverySnapshot {
@@ -477,11 +509,22 @@ impl Editor {
                         if documents.is_empty() {
                             return AutosaveTick::Idle;
                         }
-                        AutosaveTick::Save(std::sync::Arc::new(documents), editor.document_revision)
+                        AutosaveTick::Save(std::sync::Arc::new(documents), editor.document_revision, checkpoint)
                     })
                     .ok();
-                let (documents, revision) = match tick {
-                    Some(AutosaveTick::Save(documents, revision)) => (documents, revision),
+                let (documents, revision, checkpoint) = match tick {
+                    Some(AutosaveTick::Save(documents, revision, checkpoint)) => (documents, revision, checkpoint),
+                    Some(AutosaveTick::WaitForFileSave) => {
+                        if let Err(error) = editor.update(cx, |editor, cx| {
+                            editor.autosave_task = None;
+                            if !editor.pending_close_after_save {
+                                editor.spawn_autosave_tick(save_deadline, last_checkpoint, cx);
+                            }
+                        }) {
+                            eprintln!("安排下一轮恢复快照失败：{error}");
+                        }
+                        return;
+                    }
                     Some(AutosaveTick::RetryAfterComposition) => {
                         let _ = editor.update(cx, |editor, cx| {
                             editor.autosave_task = None;
@@ -511,6 +554,11 @@ impl Editor {
                             // 跳过磁盘提交，其余文档的快照与写盘照常走。
                             if let Err(error) = crate::config::save_recovery_snapshot(&document.recovery) {
                                 conflicts.push((failing_path, error));
+                                prepared.push(None);
+                                continue;
+                            }
+                            // 恢复副本无需等原文件的 I/O。外部版本校验留给原来的写盘时点。
+                            if !file_save_due {
                                 prepared.push(None);
                                 continue;
                             }
@@ -562,6 +610,9 @@ impl Editor {
                     .update(cx, move |editor, cx| {
                         editor.autosave_task = None;
                         let (prepared, conflicts) = write_result;
+                        if !file_save_due && !editor.pending_close_after_save {
+                            editor.spawn_autosave_tick(save_deadline, checkpoint, cx);
+                        }
                         if editor.document_revision != revision {
                             for document in documents.iter() {
                                 let is_open = if document.path.is_none() {
@@ -576,7 +627,9 @@ impl Editor {
                                 }
                             }
                             drop(prepared);
-                            editor.schedule_autosave(cx);
+                            if file_save_due {
+                                editor.schedule_autosave(cx);
+                            }
                             return;
                         }
 
@@ -715,7 +768,7 @@ impl Editor {
             return;
         }
         self.snapshot_current_document(cx);
-        let documents = self.dirty_workspace_documents(cx);
+        let documents = self.dirty_workspace_documents(true, cx);
         if self.document_dirty && self.file_path.is_none() {
             self.pending_close_after_save = true;
             self.pending_save = true;

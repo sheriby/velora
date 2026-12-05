@@ -1042,7 +1042,7 @@ impl EditorSettings {
             .unwrap_or(258)
     }
 
-    /// Debounce before autosave/recovery snapshots fire (roadmap G3).
+    /// 原文件自动保存的等待时间。恢复快照可以提前写入。
     pub(crate) fn autosave_debounce_ms(cx: &App) -> u64 {
         cx.try_global::<Self>()
             .map(|settings| settings.autosave_debounce_ms)
