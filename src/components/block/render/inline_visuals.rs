@@ -842,37 +842,12 @@ impl Block {
             element = element.line_through();
         }
 
-        // 悬停预览（roadmap C8/C9）：脚注显示脚注标签；链接显示目标与
-        // 存在性。tooltip 闭包仅在悬停时执行，存在性检查零常驻开销。
-        if let Some(footnote) = span.footnote.as_ref() {
-            let footnote_id = footnote.id.clone();
-            let strings = cx.global::<I18nManager>().strings().clone();
-            let seg_id = ("hover-footnote", segment_hash(text, span.range.start));
-            let tooltip_text =
-                hover_preview_label(Some(&footnote_id), "", None, &strings);
+        if let Some(target) = InlineHoverTarget::for_span(span) {
+            let block = cx.entity();
+            let seg_id = ("inline-reference-hover", segment_hash(text, span.range.start));
             return element
                 .id(seg_id)
-                .tooltip(move |_, cx| {
-                    cx.new(|_| HoverPreviewTooltip {
-                        label: tooltip_text.clone().into(),
-                    })
-                    .into()
-                })
-                .into_any_element();
-        } else if let Some(link) = span.link.as_ref() {
-            let open_target = link.open_target.clone();
-            let base_dir = self.image_base_dir().map(std::path::Path::to_path_buf);
-            let seg_id = ("hover-link", segment_hash(text, span.range.start));
-            return element
-                .id(seg_id)
-                .tooltip(move |_, cx| {
-                    // 标签（含存在性 stat）只在悬停那一拍算，渲染期零开销
-                    // ——与上方注释的承诺一致。
-                    let strings = cx.global::<I18nManager>().strings().clone();
-                    let label =
-                        hover_preview_label(None, &open_target, base_dir.as_deref(), &strings);
-                    cx.new(|_| HoverPreviewTooltip { label: label.into() }).into()
-                })
+                .tooltip(move |_, cx| inline_reference_tooltip(&block, &target, cx))
                 .into_any_element();
         }
 

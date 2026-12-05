@@ -63,6 +63,7 @@ mod update;
 pub(crate) use update::{install_pending_update, cancel_pending_install};
 mod vim;
 mod window_state;
+pub(crate) use window_state::{LinkTarget, classify_link_target};
 mod command_palette;
 mod quick_open;
 mod watcher;

@@ -53,7 +53,7 @@ fn table_cell_colors(base: Hsla, highlight: TableAxisHighlight, focused: bool, c
     (base.blend(tint), border)
 }
 
-/// 悬停预览 tooltip（roadmap C8/C9）：脚注与链接目标预览。
+/// 使用编辑器主题的短标签提示。
 pub(crate) struct HoverPreviewTooltip {
     pub(crate) label: SharedString,
 }
@@ -138,47 +138,186 @@ fn segment_hash(text: &str, range_start: usize) -> u64 {
     hash
 }
 
-/// 悬停标签：脚注给脚注标签；链接给目标与存在性。存在性按「点开它时那条
-/// 解析」判（`file_url::resolve_local_link_path`，与点击同源）——旧实现拿
-/// 未解析的原文直接 `Path::exists`：相对目标按进程 CWD 判、带 `#锚点` 必判
-/// 不存在、`mailto:` 被当文件路径，与点击行为结论相反（评审报告未验证 24）。
-/// 远程、非 http 外部协议与纯 `#锚点` 不谈存在性。
-fn hover_preview_label(
-    footnote_id: Option<&str>,
-    open_target: &str,
-    base_dir: Option<&std::path::Path>,
-    strings: &I18nStrings,
-) -> String {
-    if let Some(id) = footnote_id {
-        return format!("{} [^{}]", strings.hover_footnote_prefix, id);
-    }
-    use crate::file_url::{local_path_from_file_url, resolve_local_link_path, split_link_anchor, strip_file_scheme_prefix, url_scheme};
+#[derive(Clone)]
+pub(super) enum InlineHoverTarget {
+    Footnote(String),
+    Link(String),
+}
 
-    if crate::net::is_remote_image_source(open_target) {
-        return open_target.to_string();
-    }
-    let (path_part, _) = split_link_anchor(open_target);
-    if path_part.is_empty() {
-        // 纯 `#锚点`：当前文档内跳。
-        return open_target.to_string();
-    }
-    let resolved = if let Some(rest) = strip_file_scheme_prefix(path_part) {
-        let _ = rest;
-        local_path_from_file_url(path_part)
-    } else if url_scheme(path_part).is_some() {
-        // mailto:/tel: 等外部协议交系统处理器，不是本地路径。
-        return open_target.to_string();
-    } else {
-        let decoded = crate::file_url::percent_decode_or_raw(path_part);
-        Some(resolve_local_link_path(base_dir, decoded.as_ref()))
-    };
-    let exists = resolved.is_some_and(|path| path.exists());
-    if exists {
-        format!("\u{2713} {open_target} \u{2014} {}", strings.hover_target_exists)
-    } else {
-        format!("\u{2717} {open_target} \u{2014} {}", strings.hover_target_missing)
+impl InlineHoverTarget {
+    pub(super) fn for_span(span: &crate::components::markdown::inline::InlineSpan) -> Option<Self> {
+        if let Some(footnote) = &span.footnote {
+            Some(Self::Footnote(footnote.id.clone()))
+        } else {
+            span.link.as_ref().map(|link| Self::Link(link.open_target.clone()))
+        }
     }
 }
+
+const INLINE_PREVIEW_BYTES: usize = 64 * 1024;
+
+struct InlineReferenceTooltip {
+    label: SharedString,
+    excerpt: Option<SharedString>,
+    _lookup: Option<Task<()>>,
+}
+
+impl Render for InlineReferenceTooltip {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.global::<ThemeManager>().current_arc();
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .max_w(rems(24.0))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(theme.colors.dialog_surface)
+            .border_1()
+            .border_color(theme.colors.dialog_border)
+            .shadow_md()
+            .text_xs()
+            .text_color(theme.colors.dialog_title)
+            .child(self.label.clone())
+            .when_some(self.excerpt.clone(), |panel, excerpt| {
+                panel.child(div().id("inline-reference-preview-excerpt")
+                    .debug_selector(|| "inline-reference-preview-excerpt".into())
+                    .child(excerpt))
+            })
+    }
+}
+
+pub(super) fn inline_reference_tooltip(
+    block: &Entity<Block>,
+    target: &InlineHoverTarget,
+    cx: &mut App,
+) -> AnyView {
+    let block = block.read(cx);
+    let strings = cx.global::<I18nManager>().strings_arc();
+    let owner = block.inline_preview_owner.clone();
+    match target {
+        InlineHoverTarget::Footnote(id) => {
+            let label = format!("{} [^{id}]", strings.hover_footnote_prefix);
+            let excerpt = owner.and_then(|owner| {
+                owner.read_with(cx, |editor, cx| editor.inline_preview_footnote(id, cx))
+                    .unwrap_or_default()
+            }).and_then(|text| clip_inline_excerpt(&text));
+            cx.new(|_| InlineReferenceTooltip {
+                label: label.into(), excerpt: excerpt.map(Into::into), _lookup: None,
+            }).into()
+        }
+        InlineHoverTarget::Link(target) => {
+            let target = target.clone();
+            let base_dir = block.image_base_dir().map(std::path::Path::to_path_buf);
+            let link = crate::editor::classify_link_target(&target);
+            let label = SharedString::from(target.clone());
+            if matches!(link, crate::editor::LinkTarget::External(_)) {
+                return cx.new(|_| InlineReferenceTooltip { label, excerpt: None, _lookup: None }).into();
+            }
+            let source = if matches!(link, crate::editor::LinkTarget::Anchor(_)) {
+                owner.and_then(|owner| owner.read_with(cx, |editor, _| {
+                    editor.inline_preview_source(INLINE_PREVIEW_BYTES)
+                }).ok())
+            } else {
+                None
+            };
+            cx.new(|cx: &mut Context<InlineReferenceTooltip>| {
+                let lookup = cx.background_spawn(async move {
+                    link_hover_content(&target, link, base_dir.as_deref(), source.as_deref(), &strings)
+                });
+                let task = cx.spawn(async move |this, cx| {
+                    let (label, excerpt) = lookup.await;
+                    if let Err(error) = this.update(cx, |preview, cx| {
+                        preview.label = label.into();
+                        preview.excerpt = excerpt.map(Into::into);
+                        cx.notify();
+                    }) {
+                        eprintln!("悬浮预览已关闭：{error}");
+                    }
+                });
+                InlineReferenceTooltip { label, excerpt: None, _lookup: Some(task) }
+            }).into()
+        }
+    }
+}
+
+fn link_hover_content(
+    open_target: &str,
+    link: crate::editor::LinkTarget,
+    base_dir: Option<&std::path::Path>,
+    current_source: Option<&str>,
+    strings: &I18nStrings,
+) -> (String, Option<String>) {
+    use crate::editor::LinkTarget;
+    use std::io::Read as _;
+
+    match link {
+        LinkTarget::Anchor(anchor) => {
+            (open_target.to_string(), current_source.and_then(|text| markdown_excerpt(text, Some(&anchor))))
+        }
+        LinkTarget::External(_) => (open_target.to_string(), None),
+        LinkTarget::Local { path, anchor } => {
+            // 与点击共用分类和基目录。探测磁盘及读取摘录都在后台，外部 URL 无需访问。
+            let path = crate::file_url::resolve_local_link_path(base_dir, &path);
+            let (mark, status) = if path.exists() {
+                ('\u{2713}', &strings.hover_target_exists)
+            } else {
+                ('\u{2717}', &strings.hover_target_missing)
+            };
+            let excerpt = if mark == '\u{2713}' && crate::file_url::is_markdown_document(&path) {
+                let mut bytes = Vec::new();
+                match std::fs::File::open(&path)
+                    .and_then(|file| file.take(INLINE_PREVIEW_BYTES as u64).read_to_end(&mut bytes))
+                {
+                    Ok(_) => markdown_excerpt(
+                        &crate::editor::encoding::decode_document_bytes(bytes), anchor.as_deref(),
+                    ),
+                    Err(error) => {
+                        eprintln!("无法读取链接预览 {}：{error}", path.display());
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            (format!("{mark} {open_target} \u{2014} {status}"), excerpt)
+        }
+    }
+}
+
+fn markdown_excerpt(source: &str, anchor: Option<&str>) -> Option<String> {
+    use pulldown_cmark::{Event, Parser, TagEnd};
+
+    let start = match anchor {
+        Some(anchor) => crate::export::html::heading_line_for_anchor(source, anchor)?,
+        None => 0,
+    };
+    let snippet = source.lines().skip(start).skip_while(|line| line.trim().is_empty())
+        .take(8).collect::<Vec<_>>().join("\n");
+    let mut plain = String::new();
+    for event in Parser::new(&snippet) {
+        match event {
+            Event::Text(text) | Event::Code(text) => plain.push_str(&text),
+            Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Heading(_) | TagEnd::Paragraph) => {
+                plain.push('\n');
+            }
+            _ => {}
+        }
+    }
+    clip_inline_excerpt(&plain)
+}
+
+fn clip_inline_excerpt(text: &str) -> Option<String> {
+    let text = text.trim();
+    let mut chars = text.chars();
+    let mut excerpt: String = chars.by_ref().take(240).collect();
+    if chars.next().is_some() {
+        excerpt.push('…');
+    }
+    (!excerpt.is_empty()).then_some(excerpt)
+}
+
 /// Detects a `[[target]]` wikilink inside a rendered word/segment and returns
 /// the trimmed target name (roadmap C3).
 fn wikilink_target(word: &str) -> Option<String> {
@@ -361,7 +500,7 @@ mod tests;
 #[cfg(test)]
 mod hover_label_tests {
     // 精准导入：外层有 gpui 的同名 `test` 属性宏（AGENTS.md §1）。
-    use super::hover_preview_label;
+    use super::{link_hover_content, markdown_excerpt};
     use crate::i18n::I18nStrings;
 
     /// 悬停存在性按「点开它时那条解析」判（评审报告未验证 24）。旧实现拿
@@ -370,22 +509,25 @@ mod hover_label_tests {
     #[test]
     fn hover_existence_matches_the_click_time_resolution() {
         let strings = I18nStrings::zh_cn();
+        let label = |target: &str, base_dir: Option<&std::path::Path>| {
+            link_hover_content(target, crate::editor::classify_link_target(target), base_dir, None, &strings).0
+        };
 
         // 带 `#锚点` 的目标：文件存在与否只看路径部分，锚点不参与。
         assert!(
-            !hover_preview_label(None, "不存在的文件.md#某节", None, &strings)
+            !label("不存在的文件.md#某节", None)
                 .contains('\u{2713}'),
             "文件不存在的带锚目标不得判存在"
         );
         // `mailto:`/`tel:` 这类非 http 外部协议不是本地路径：不谈存在性。
         assert!(
-            !hover_preview_label(None, "mailto:a@example.com", None, &strings)
+            !label("mailto:a@example.com", None)
                 .contains('\u{2717}'),
             "mailto 目标不得按文件路径判不存在"
         );
         // 纯 `#锚点` 在当前文档内跳：不谈存在性。
         assert!(
-            !hover_preview_label(None, "#某节", None, &strings).contains('\u{2717}'),
+            !label("#某节", None).contains('\u{2717}'),
             "纯锚点不得按文件路径判不存在"
         );
 
@@ -395,15 +537,22 @@ mod hover_label_tests {
         std::fs::create_dir_all(root.join("notes")).expect("create root");
         std::fs::write(root.join("notes").join("a.md"), "# a\n").expect("write target");
         assert!(
-            hover_preview_label(None, "notes/a.md", Some(&root), &strings).contains('\u{2713}'),
+            label("notes/a.md", Some(&root)).contains('\u{2713}'),
             "基准目录内的相对目标应判存在"
         );
         assert!(
-            hover_preview_label(None, "notes/missing.md", Some(&root), &strings)
+            label("notes/missing.md", Some(&root))
                 .contains('\u{2717}'),
             "基准目录内缺失的目标应判不存在"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn inline_excerpt_starts_at_the_requested_heading_and_uses_visible_text() {
+        let source = "# 第一节\n\n省略这段\n\n## 目标\n\n**内容** 和 `代码`";
+        assert_eq!(markdown_excerpt(source, Some("目标")).as_deref(), Some("目标\n内容 和 代码"));
+        assert!(markdown_excerpt(source, Some("不存在")).is_none());
     }
 }
 

@@ -184,6 +184,7 @@ fn markdown_insertion_offset(text: &str, visible_offset: usize) -> usize {
 /// the parent editor via `BlockEvent` emissions.
 pub struct Block {
     pub record: BlockRecord,
+    pub(crate) inline_preview_owner: Option<WeakEntity<crate::editor::Editor>>,
     pub(crate) render_cache: InlineRenderCache,
     code_highlight: Option<CodeHighlightResult>,
     pub children: Vec<Entity<Block>>,
@@ -432,6 +433,7 @@ impl Block {
             code_language_marked_range: None,
             code_language_last_layout: None,
             code_language_last_bounds: None,
+            inline_preview_owner: None,
             code_language_is_selecting: false,
             selected_range: 0..0,
             vim_block_caret: false,

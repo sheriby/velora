@@ -202,9 +202,40 @@ impl Editor {
     /// Creates a new block entity and subscribes this editor to its
     /// [`BlockEvent`](crate::components::BlockEvent) stream.
     pub(super) fn new_block(cx: &mut Context<Self>, record: BlockRecord) -> Entity<Block> {
-        let block = cx.new(|cx| Block::with_record(cx, record));
+        let owner = cx.entity().downgrade();
+        let block = cx.new(|cx| {
+            let mut block = Block::with_record(cx, record);
+            block.inline_preview_owner = Some(owner);
+            block
+        });
         cx.subscribe(&block, Self::on_block_event).detach();
         block
+    }
+
+    pub(crate) fn inline_preview_footnote(&self, id: &str, cx: &App) -> Option<String> {
+        let binding = self.footnote_registry.binding(id)?;
+        let definition = self.focusable_entity_by_id(binding.definition_entity_id)?;
+        let mut excerpt = String::new();
+        for child in definition.read(cx).children.iter().take(4) {
+            let title = child.read(cx).record.title.visible_text();
+            let title = title.trim();
+            if title.is_empty() {
+                continue;
+            }
+            if !excerpt.is_empty() {
+                excerpt.push('\n');
+            }
+            excerpt.extend(title.chars().take(241));
+            if excerpt.chars().count() > 240 {
+                break;
+            }
+        }
+        (!excerpt.is_empty()).then_some(excerpt)
+    }
+
+    pub(crate) fn inline_preview_source(&self, budget: usize) -> String {
+        let end = self.buffer.floor_char_boundary(budget.min(self.buffer.byte_len()));
+        self.buffer.slice(0..end)
     }
 
     pub(super) fn new_table_cell_block(

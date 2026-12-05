@@ -53,10 +53,6 @@ pub(crate) fn install_http_client(cx: &mut App) {
 
 pub(crate) mod proxy;
 
-pub(crate) fn is_remote_image_source(source: &str) -> bool {
-    remote_image_uri(source).is_some()
-}
-
 /// 远程图片源归一：协议相对写法 `//host/x` 按 https 补全；http(s) 原样返回。
 /// `data:` 由调用方自己判断能否承载图片（见 `resolve_image_source`）。
 pub(crate) fn remote_image_uri(source: &str) -> Option<String> {
@@ -238,7 +234,7 @@ impl HttpClient for ReqwestTransportHttpClient {
 mod tests {
     use super::{
         DEFAULT_ACCEPT_LANGUAGE, DEFAULT_CACHE_CONTROL, DEFAULT_IMAGE_ACCEPT,
-        apply_missing_default_headers, default_image_request_headers, is_remote_image_source,
+        apply_missing_default_headers, default_image_request_headers, remote_image_uri,
     };
     use reqwest::header::{
         ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE, CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, HOST,
@@ -380,10 +376,10 @@ mod tests {
 
     #[test]
     fn detects_remote_http_sources() {
-        assert!(is_remote_image_source("https://example.com/image.png"));
-        assert!(is_remote_image_source("http://example.com/image.gif"));
-        assert!(!is_remote_image_source("./image.png"));
-        assert!(!is_remote_image_source("images/photo.jpg"));
+        assert!(remote_image_uri("https://example.com/image.png").is_some());
+        assert!(remote_image_uri("http://example.com/image.gif").is_some());
+        assert!(remote_image_uri("./image.png").is_none());
+        assert!(remote_image_uri("images/photo.jpg").is_none());
     }
 }
 

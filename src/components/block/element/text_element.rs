@@ -912,6 +912,43 @@ impl Element for BlockTextElement {
             }
         }
 
+        let vim_block_cursor = input.vim_block_caret;
+        if !self.is_placeholder && !input.is_source_raw_mode() {
+            // 和点击使用同一份排版几何。透明命中区挂 GPUI 的延时提示，
+            // 不替换正文元素，也不接管选择或链接点击。
+            use crate::components::block::render::{InlineHoverTarget, inline_reference_tooltip};
+            let mask = window.content_mask();
+            let mut references = input.inline_spans().iter().filter_map(|span| {
+                InlineHoverTarget::for_span(span).map(|target| (span.range.clone(), target))
+            }).peekable();
+            let hard_ranges = references.peek().map(|_| input.shared_hard_line_ranges());
+            let references: Vec<_> = references.collect();
+            for (range, target) in references {
+                let Some(hard_ranges) = &hard_ranges else { break; };
+                for (line, segment) in range_segment_bounds(
+                    &lines, text_bounds, line_height, hard_ranges, range.clone(), text_align,
+                ).into_iter().enumerate() {
+                    let segment = segment.intersect(&mask.bounds);
+                    if segment.is_empty() {
+                        continue;
+                    }
+                    let block = self.input.clone();
+                    let target = target.clone();
+                    let id = SharedString::from(format!("inline-reference-{}-{line}", range.start));
+                    let mut trigger = div().id(id)
+                        .w(segment.size.width)
+                        .h(segment.size.height)
+                        .tooltip(move |_, cx| inline_reference_tooltip(&block, &target, cx))
+                        .into_any_element();
+                    trigger.layout_as_root(
+                        size(AvailableSpace::Definite(segment.size.width), AvailableSpace::Definite(segment.size.height)),
+                        window, cx,
+                    );
+                    window.defer_draw(trigger, segment.origin, 0, Some(mask));
+                }
+            }
+        }
+
         PrepaintState {
             accessible,
             lines,
@@ -919,7 +956,7 @@ impl Element for BlockTextElement {
             source_line_number_gutter_width,
             long_line_markers,
             cursor: cursor_quad,
-            vim_block_cursor: input.vim_block_caret,
+            vim_block_cursor,
             current_line: current_line_quads,
             bracket_highlights: bracket_quads,
             selection: selection_quads,

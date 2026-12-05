@@ -345,9 +345,9 @@ mod tests {
             .expect("混合路径的分段渲染函数");
         let body = &source[start..];
         let underline = body.find(".underline()").expect("混合路径没有下划线样式");
-        let footnote_branch = body.find("\"hover-footnote\"").expect("脚注悬停分支");
+        let hover_branch = body.find("InlineHoverTarget::for_span").expect("引用悬停分支");
         assert!(
-            underline < footnote_branch,
+            underline < hover_branch,
             "下划线应在脚注/链接的提前 return 之前应用"
         );
     }
