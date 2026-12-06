@@ -8,6 +8,25 @@ use std::{path::PathBuf, rc::Rc};
 
 type Blocks = Vec<Entity<Block>>;
 
+fn markdown_preview(markdown: String, path: PathBuf, cx: &mut Context<Editor>) -> Editor {
+    let editor = Editor::from_markdown_with_chunk_budget(cx, markdown, Some(path), 128);
+    editor.reading_mode.set(true);
+    editor
+}
+
+async fn load_preview(markdown: String, path: PathBuf, cx: &mut AsyncApp) -> Entity<Editor> {
+    let (preview, remaining) = cx.update(|cx| {
+        let preview = cx.new(|cx| markdown_preview(markdown, path, cx));
+        // 审阅快照不挂载整窗，比较任务持有续建任务直到快照完整。
+        let remaining = preview.update(cx, |editor, _| editor.pending_materialization_task.take());
+        (preview, remaining)
+    });
+    if let Some(remaining) = remaining {
+        remaining.await;
+    }
+    preview
+}
+
 #[derive(Clone)]
 struct Row {
     before: Blocks,
@@ -27,24 +46,25 @@ pub(super) struct MarkdownComparison {
 }
 
 impl MarkdownComparison {
-    pub(super) fn new(
+    pub(super) async fn prepare(
         before: String,
         after: String,
         paths: (PathBuf, PathBuf),
-        cx: &mut App,
+        cx: &mut AsyncApp,
     ) -> Self {
-        let make_editor = |markdown, path, cx: &mut Context<Editor>| {
-            let editor =
-                Editor::from_markdown_with_chunk_budget(cx, markdown, Some(path), usize::MAX);
-            editor.reading_mode.set(true);
-            editor
-        };
-        let left = cx.new(|cx| make_editor(before, paths.0, cx));
-        let right = cx.new(|cx| make_editor(after, paths.1, cx));
-        let (before_sources, before_blocks) = source_groups(left.read(cx), cx);
-        let (after_sources, after_blocks) = source_groups(right.read(cx), cx);
-        let operations =
-            similar::capture_diff_slices(Algorithm::Patience, &before_sources, &after_sources);
+        let left = load_preview(before, paths.0, cx).await;
+        let right = load_preview(after, paths.1, cx).await;
+        let ((before_sources, before_blocks), (after_sources, after_blocks)) = cx.update(|cx| {
+            (
+                source_groups(left.read(cx), cx),
+                source_groups(right.read(cx), cx),
+            )
+        });
+        let operations = cx
+            .background_spawn(async move {
+                similar::capture_diff_slices(Algorithm::Patience, &before_sources, &after_sources)
+            })
+            .await;
         let mut rows = Vec::new();
         for operation in operations {
             let before = operation.old_range();
@@ -149,6 +169,43 @@ impl MarkdownComparison {
                 })
                 .size_full(),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::markdown_preview;
+    use crate::editor::tests::common::init_editor_test_app;
+    use gpui::AppContext as _;
+    use std::path::PathBuf;
+
+    #[gpui::test]
+    fn git_review_markdown_preview_defers_large_import(cx: &mut gpui::TestAppContext) {
+        init_editor_test_app(cx);
+        let mut markdown = "被审阅的段落。\n\n".repeat(999);
+        markdown.push_str("最后一段。");
+        let preview = cx.new(|cx| markdown_preview(markdown, PathBuf::from("notes.md"), cx));
+        preview.read_with(cx, |editor, _| {
+            assert!(
+                editor.document.pending_tail().is_some(),
+                "首次构建不应在主线程一次性导入全文"
+            );
+        });
+        cx.run_until_parked();
+        preview.read_with(cx, |editor, cx| {
+            assert!(editor.document.pending_tail().is_none());
+            assert_eq!(
+                editor
+                    .document
+                    .root_blocks()
+                    .last()
+                    .unwrap()
+                    .read(cx)
+                    .display_text(),
+                "最后一段。",
+                "后续批次须导入全文"
+            );
+        });
     }
 }
 

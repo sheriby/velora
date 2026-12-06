@@ -19,7 +19,10 @@ use gpui_kit::{
         v_flex,
     },
 };
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 const GIT_TOOLBAR_HEIGHT: Rems = rems(2.75);
 const COMMIT_ROW_HEIGHT: Rems = rems(1.625);
@@ -38,6 +41,17 @@ struct ReviewFile {
     file: DiffFile,
 }
 
+enum FileListRow {
+    Group(Comparison, usize),
+    File(usize),
+}
+
+struct ReviewFiles {
+    files: Rc<[ReviewFile]>,
+    rows: Rc<[FileListRow]>,
+    scroll: UniformListScrollHandle,
+}
+
 #[derive(Default)]
 pub(in crate::editor) struct GitReview {
     directory: Option<PathBuf>,
@@ -51,7 +65,7 @@ pub(in crate::editor) struct GitReview {
     commit: Option<String>,
     pending_commit: Option<String>,
     files_are_history: bool,
-    files: Option<anyhow::Result<Vec<ReviewFile>>>,
+    files: Option<anyhow::Result<ReviewFiles>>,
     status: GitStatus,
     status_task: Option<Task<()>>,
     status_dirty: bool,
@@ -279,15 +293,22 @@ impl Editor {
             vec![Comparison::Staged, Comparison::Unstaged]
         };
         let read = cx.background_spawn(async move {
+            let mut files = Vec::new();
             let mut rows = Vec::new();
             for origin in origins {
                 let patch = RepositoryHistory::patch(&root, &origin)?;
-                rows.extend(DiffFile::parse(&patch)?.into_iter().map(|file| ReviewFile {
+                let start = files.len();
+                files.extend(DiffFile::parse(&patch)?.into_iter().map(|file| ReviewFile {
                     origin: origin.clone(),
                     file,
                 }));
+                let end = files.len();
+                if start < end {
+                    rows.push(FileListRow::Group(origin, end - start));
+                    rows.extend((start..end).map(FileListRow::File));
+                }
             }
-            Ok::<_, anyhow::Error>(rows)
+            Ok::<_, anyhow::Error>((files, rows))
         });
         self.git_review.files_task = Some(cx.spawn(async move |owner, cx| {
             let outcome = read.await;
@@ -302,7 +323,7 @@ impl Editor {
                     cx.notify();
                     return;
                 }
-                let index = outcome.as_ref().ok().and_then(|rows| {
+                let index = outcome.as_ref().ok().and_then(|(rows, _)| {
                     selected
                         .and_then(|(origin, path)| {
                             rows.iter()
@@ -310,11 +331,22 @@ impl Editor {
                         })
                         .or_else(|| (!rows.is_empty()).then_some(0))
                 });
+                let scroll = editor
+                    .git_review
+                    .shown_files()
+                    .and_then(|files| files.as_ref().ok())
+                    .filter(|_| !history || editor.git_review.commit == commit)
+                    .map(|files| files.scroll.clone())
+                    .unwrap_or_default();
                 if history {
                     editor.git_review.commit = commit;
                 }
                 editor.git_review.files_are_history = history;
-                editor.git_review.files = Some(outcome);
+                editor.git_review.files = Some(outcome.map(|(files, rows)| ReviewFiles {
+                    files: files.into(),
+                    rows: rows.into(),
+                    scroll,
+                }));
                 editor.git_review.selection = None;
                 if let Some(index) = index {
                     editor.select_git_file(index, cx);
@@ -333,7 +365,7 @@ impl Editor {
             .files
             .as_ref()
             .and_then(|files| files.as_ref().ok())
-            .and_then(|files| files.get(index))
+            .and_then(|files| files.files.get(index))
         else {
             return;
         };
@@ -388,12 +420,15 @@ impl Editor {
         let read = cx
             .background_spawn(async move { read_markdown_versions(&root, &row.origin, &row.file) });
         self.git_review.markdown_task = Some(cx.spawn(async move |owner, cx| {
-            let versions = read.await;
+            let comparison = match read.await {
+                Ok((before, after, paths)) => {
+                    Ok(MarkdownComparison::prepare(before, after, paths, cx).await)
+                }
+                Err(error) => Err(error),
+            };
             if let Err(error) = owner.update(cx, |editor, cx| {
                 editor.git_review.markdown_task = None;
-                editor.git_review.markdown = Some(versions.map(|(before, after, paths)| {
-                    MarkdownComparison::new(before, after, paths, cx)
-                }));
+                editor.git_review.markdown = Some(comparison);
                 cx.notify();
             }) {
                 eprintln!("Git Markdown 快照无法回写：{error}");
@@ -459,7 +494,6 @@ impl Editor {
         let strings = cx.global::<I18nManager>().strings_arc();
         let state = &self.git_review;
         let border = cx.theme().sidebar_border;
-        let muted = cx.theme().muted_foreground;
         let section = |id: &'static str, label: &str, history, cx: &mut Context<Self>| {
             Tab::new()
                 .debug_selector(move || id.to_owned())
@@ -471,23 +505,12 @@ impl Editor {
         let body = if state.history_mode {
             self.render_git_history(window, &strings, cx)
         } else {
-            let staged = self.render_git_file_rows(Some(&Comparison::Staged), cx);
-            let working = self.render_git_file_rows(Some(&Comparison::Unstaged), cx);
             v_flex()
                 .id("git-review-files")
                 .flex_1()
                 .min_h_0()
                 .p_2()
-                .gap_3()
-                .children(
-                    (!staged.is_empty())
-                        .then(|| file_group(&strings.git_review_staged, staged, muted)),
-                )
-                .children(
-                    (!working.is_empty())
-                        .then(|| file_group(&strings.git_review_unstaged, working, muted)),
-                )
-                .overflow_y_scrollbar()
+                .children(self.render_git_file_list(cx))
                 .into_any_element()
         };
         Some(
@@ -622,7 +645,6 @@ impl Editor {
                     .into_any_element(),
             );
         }
-        let files = self.render_git_file_rows(None, cx);
         let has_more = commits.len() > state.history_limit;
         let padding = rems(1.0);
         let rows_height = COMMIT_ROW_HEIGHT * commit_count as f32
@@ -671,112 +693,87 @@ impl Editor {
                     .border_t_1()
                     .border_color(border)
                     .p_2()
-                    .when(!files.is_empty(), |list| {
-                        list.child(file_group(&strings.workspace_tab_files, files, muted))
-                    })
-                    .overflow_y_scrollbar(),
+                    .children(self.render_git_file_list(cx)),
             )
             .into_any_element()
     }
 
-    fn render_git_file_rows(
-        &self,
-        origin: Option<&Comparison>,
-        cx: &mut Context<Self>,
-    ) -> Vec<Button> {
-        let Some(Ok(files)) = self.git_review.shown_files() else {
-            return Vec::new();
-        };
+    fn render_git_file_list(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let files = self.git_review.shown_files()?.as_ref().ok()?;
+        let rows = files.rows.clone();
+        let entries = files.files.clone();
+        let selection = self.git_review.selection;
+        let scroll = files.scroll.clone();
+        let owner = cx.entity();
+        let strings = cx.global::<I18nManager>().strings_arc();
         let muted = cx.theme().muted_foreground;
         let decoration = cx
             .global::<crate::theme::ThemeManager>()
             .current_arc()
             .git_decoration_colors();
-        files
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| origin.is_none_or(|origin| &row.origin == origin))
-            .map(|(index, row)| {
-                let path = row.file.path().as_ref();
-                let (directory, name) = split_file_path(path);
-                let mark = match row.file.status() {
-                    DiffFileStatus::Added => GitFileMark::Added,
-                    DiffFileStatus::Deleted => GitFileMark::Deleted,
-                    DiffFileStatus::Renamed => GitFileMark::Renamed,
-                    DiffFileStatus::Copied => GitFileMark::Copied,
-                    DiffFileStatus::Conflicted => GitFileMark::Conflict,
-                    _ => GitFileMark::Modified,
-                };
-                let status = mark.glyph();
-                let color = mark.color(&decoration);
-                let glyph = if crate::file_url::is_markdown_document(std::path::Path::new(path)) {
-                    IconName::FileText
-                } else {
-                    IconName::File
-                };
-                let id = format!("git-file-{:?}-{path}", row.origin);
-                Button::new(id.clone())
-                    .debug_selector(move || id.clone())
-                    .ghost()
-                    .small()
-                    .w_full()
-                    .justify_start()
-                    .selected(self.git_review.selection == Some(index))
-                    .accessibility_label(format!("{path}, {status}"))
-                    .tooltip(path.to_owned())
-                    .child(
-                        h_flex()
-                            .size_full()
-                            .gap_2()
-                            .child(Icon::new(glyph).xsmall().text_color(muted))
-                            .child(
-                                h_flex()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .items_baseline()
-                                    .gap_1p5()
-                                    .text_left()
-                                    .child(
-                                        div()
-                                            .debug_selector(|| {
-                                                format!("git-review-file-name-{path}")
-                                            })
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .when(directory.is_some(), |label| {
-                                                label.flex_shrink_0().max_w(relative(0.8))
-                                            })
-                                            .child(name.to_owned()),
-                                    )
-                                    .when_some(directory, |labels, directory| {
-                                        labels.child(
-                                            div()
-                                                .debug_selector(|| {
-                                                    "git-review-file-directory".into()
-                                                })
-                                                .truncate()
-                                                .min_w_0()
-                                                .text_size(rems(0.6875))
-                                                .text_color(muted.opacity(0.82))
-                                                .child(directory.to_owned()),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_color(color)
-                                    .flex_shrink_0()
-                                    .child(status),
-                            ),
+
+        Some(
+            div()
+                .id("git-review-file-list")
+                .size_full()
+                .min_h_0()
+                .child(
+                    uniform_list(
+                        "git-review-file-rows",
+                        rows.len(),
+                        move |range, window, cx| {
+                            range
+                                .filter_map(|row_index| {
+                                    let row = rows.get(row_index)?;
+                                    let row = match row {
+                                        FileListRow::Group(origin, count) => {
+                                            let title = match origin {
+                                                Comparison::Staged => &strings.git_review_staged,
+                                                Comparison::Unstaged => {
+                                                    &strings.git_review_unstaged
+                                                }
+                                                Comparison::Commit(_) => {
+                                                    &strings.workspace_tab_files
+                                                }
+                                            };
+                                            file_group(title, *count, muted).into_any_element()
+                                        }
+                                        FileListRow::File(index) => {
+                                            let index = *index;
+                                            let item = entries.get(index)?;
+                                            let files = Rc::downgrade(&entries);
+                                            git_file_button(
+                                                item,
+                                                selection == Some(index),
+                                                &decoration,
+                                                cx,
+                                            )
+                                            .on_click(window.listener_for(
+                                                &owner,
+                                                move |editor, _, _, cx| {
+                                                    if let Some(Ok(current)) =
+                                                        editor.git_review.shown_files()
+                                                        && files
+                                                            .ptr_eq(&Rc::downgrade(&current.files))
+                                                    {
+                                                        editor.select_git_file(index, cx);
+                                                    }
+                                                },
+                                            ))
+                                            .into_any_element()
+                                        }
+                                    };
+                                    Some(div().h(rems(1.75)).w_full().child(row))
+                                })
+                                .collect::<Vec<_>>()
+                        },
                     )
-                    .on_click(
-                        cx.listener(move |editor, _, _, cx| editor.select_git_file(index, cx)),
-                    )
-            })
-            .collect()
+                    .track_scroll(&scroll)
+                    .size_full()
+                    .min_h_0(),
+                )
+                .vertical_scrollbar(&scroll),
+        )
     }
 
     pub(in crate::editor) fn git_review_scope(&self, strings: &I18nStrings) -> Option<String> {
@@ -1056,14 +1053,18 @@ impl Editor {
 }
 
 impl GitReview {
-    fn shown_files(&self) -> Option<&anyhow::Result<Vec<ReviewFile>>> {
+    fn shown_files(&self) -> Option<&anyhow::Result<ReviewFiles>> {
         (self.files_are_history == self.history_mode)
             .then_some(self.files.as_ref())
             .flatten()
     }
 
     fn selected_file(&self) -> Option<&ReviewFile> {
-        self.shown_files()?.as_ref().ok()?.get(self.selection?)
+        self.shown_files()?
+            .as_ref()
+            .ok()?
+            .files
+            .get(self.selection?)
     }
 
     fn active_content_view(&self) -> ContentView {
@@ -1117,23 +1118,99 @@ fn icon_button(id: &'static str, icon: IconName, label: &str) -> Button {
         .tooltip(label.to_owned())
 }
 
-fn file_group(title: &str, rows: Vec<Button>, muted: Hsla) -> impl IntoElement {
-    v_flex()
-        .gap_1()
+fn git_file_button(
+    row: &ReviewFile,
+    selected: bool,
+    decoration: &crate::theme::GitDecorationColors,
+    cx: &App,
+) -> Button {
+    let muted = cx.theme().muted_foreground;
+    let path = row.file.path().as_ref();
+    let (directory, name) = split_file_path(path);
+    let mark = match row.file.status() {
+        DiffFileStatus::Added => GitFileMark::Added,
+        DiffFileStatus::Deleted => GitFileMark::Deleted,
+        DiffFileStatus::Renamed => GitFileMark::Renamed,
+        DiffFileStatus::Copied => GitFileMark::Copied,
+        DiffFileStatus::Conflicted => GitFileMark::Conflict,
+        _ => GitFileMark::Modified,
+    };
+    let status = mark.glyph();
+    let color = mark.color(decoration);
+    let glyph = if crate::file_url::is_markdown_document(std::path::Path::new(path)) {
+        IconName::FileText
+    } else {
+        IconName::File
+    };
+    let id = format!("git-file-{:?}-{path}", row.origin);
+    Button::new(id.clone())
+        .debug_selector(move || id.clone())
+        .ghost()
+        .small()
+        .w_full()
+        .justify_start()
+        .selected(selected)
+        .accessibility_label(format!("{path}, {status}"))
+        .tooltip(path.to_owned())
         .child(
             h_flex()
-                .px_2()
-                .text_xs()
-                .text_color(muted)
+                .size_full()
+                .gap_2()
+                .child(Icon::new(glyph).xsmall().text_color(muted))
+                .child(
+                    h_flex()
+                        .min_w_0()
+                        .flex_1()
+                        .items_baseline()
+                        .gap_1p5()
+                        .text_left()
+                        .child(
+                            div()
+                                .debug_selector(|| format!("git-review-file-name-{path}"))
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .when(directory.is_some(), |label| {
+                                    label.flex_shrink_0().max_w(relative(0.8))
+                                })
+                                .child(name.to_owned()),
+                        )
+                        .when_some(directory, |labels, directory| {
+                            labels.child(
+                                div()
+                                    .debug_selector(|| "git-review-file-directory".into())
+                                    .truncate()
+                                    .min_w_0()
+                                    .text_size(rems(0.6875))
+                                    .text_color(muted.opacity(0.82))
+                                    .child(directory.to_owned()),
+                            )
+                        }),
+                )
                 .child(
                     div()
-                        .flex_1()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(title.to_owned()),
-                )
-                .child(rows.len().to_string()),
+                        .text_xs()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(color)
+                        .flex_shrink_0()
+                        .child(status),
+                ),
         )
-        .children(rows)
+}
+
+fn file_group(title: &str, count: usize, muted: Hsla) -> impl IntoElement {
+    h_flex()
+        .size_full()
+        .px_2()
+        .text_xs()
+        .text_color(muted)
+        .child(
+            div()
+                .flex_1()
+                .font_weight(FontWeight::MEDIUM)
+                .child(title.to_owned()),
+        )
+        .child(count.to_string())
 }
 
 fn message(text: &str, color: Hsla) -> AnyElement {

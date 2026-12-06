@@ -220,6 +220,77 @@ fn git_review_lists_no_commits_before_the_first_commit() {
 }
 
 #[gpui::test]
+fn git_review_builds_file_rows_only_near_the_viewport(cx: &mut gpui::TestAppContext) {
+    use crate::editor::{
+        Editor,
+        tests::common::{init_editor_test_app, redraw},
+    };
+    use gpui::{
+        Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, VisualTestContext, point, px, size,
+    };
+
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    for index in 0..400 {
+        repository.write(&format!("entry-{index:03}.txt"), "before\n");
+    }
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "初稿"]);
+    for index in 0..400 {
+        repository.write(&format!("entry-{index:03}.txt"), "after\n");
+    }
+    init_editor_test_app(cx);
+    let window = cx.open_window(size(px(1040.0), px(700.0)), |_, cx| {
+        Editor::from_markdown(cx, String::new(), None)
+    });
+    window
+        .update(cx, |editor, window, cx| {
+            editor.set_workspace_root(repository.root().to_path_buf(), cx);
+            window.activate_window();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut view = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut view);
+    let activity = view.debug_bounds("activity-git").expect("Git 入口");
+    view.simulate_click(activity.center(), Modifiers::none());
+    view.run_until_parked();
+    redraw(&mut view);
+
+    assert!(
+        view.debug_bounds("git-file-Unstaged-entry-000.txt")
+            .is_some()
+    );
+    assert!(
+        view.debug_bounds("git-file-Unstaged-entry-399.txt")
+            .is_none(),
+        "视口之外的文件不应构建行"
+    );
+    let sidebar = view.debug_bounds("git-review-sidebar").expect("Git 侧栏");
+    view.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position: sidebar.center(),
+                delta: ScrollDelta::Pixels(point(px(0.0), px(-20_000.0))),
+                ..Default::default()
+            }),
+            cx,
+        );
+    });
+    view.run_until_parked();
+    redraw(&mut view);
+    assert!(
+        view.debug_bounds("git-file-Unstaged-entry-399.txt")
+            .is_some()
+    );
+    assert!(
+        view.debug_bounds("git-file-Unstaged-entry-000.txt")
+            .is_none()
+    );
+}
+
+#[gpui::test]
 fn git_review_marks_collapsed_folders_with_changed_descendants(cx: &mut gpui::TestAppContext) {
     use crate::editor::{
         Editor,
