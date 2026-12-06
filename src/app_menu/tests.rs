@@ -832,6 +832,17 @@ fn kit_ui_icons_are_available_without_loading_the_full_catalog() {
         "icons/regex.svg",
         "icons/replace.svg",
         "icons/replace-all.svg",
+        "icons/file-plus.svg",
+        "icons/folder-plus.svg",
+        "icons/folder-tree.svg",
+        "icons/corner-down-right.svg",
+        "icons/file-type.svg",
+        "icons/clipboard-paste.svg",
+        "icons/pencil-line.svg",
+        "icons/copy-plus.svg",
+        "icons/layers-minus.svg",
+        "icons/list-x.svg",
+        "icons/panel-top.svg",
     ];
     for path in extra_icons {
         assert!(matches!(crate::VeloraAssets.load(path), Ok(Some(_))), "界面图标应可加载：{path}");

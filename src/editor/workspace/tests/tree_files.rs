@@ -1275,7 +1275,7 @@ async fn reloading_an_externally_changed_file_keeps_its_shape(cx: &mut TestAppCo
 #[gpui::test]
 async fn every_context_menu_row_uses_the_same_geometry(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        crate::i18n::I18nManager::init(cx);
+        crate::i18n::I18nManager::init_with_language_id(cx, "zh-CN");
         crate::theme::ThemeManager::init(cx);
         crate::components::init(cx);
     });
@@ -1309,6 +1309,7 @@ async fn every_context_menu_row_uses_the_same_geometry(cx: &mut TestAppContext) 
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let tree_row = workspace_menu_action_bounds(cx, WorkspaceMenuAction::Reveal)
         .expect("文件树菜单的第一行");
+    let tree_panel = cx.debug_bounds("workspace-context-panel").expect("文件树菜单");
 
     editor.update(cx, |editor, cx| {
         editor.open_tab_context_menu(point(px(80.0), px(40.0)), 0, cx)
@@ -1316,11 +1317,142 @@ async fn every_context_menu_row_uses_the_same_geometry(cx: &mut TestAppContext) 
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let close_label = cx.cx.read(|cx| cx.global::<crate::i18n::I18nManager>().strings().tab_close.clone());
     let tab_row = menu_label_bounds(cx, &close_label).expect("标签菜单的第一行");
+    let tab_panel = cx.debug_bounds("tab-context-panel").expect("标签菜单");
 
     assert!(tree_row.size.height > px(0.0), "标准菜单行必须有实际布局");
     assert_eq!(
         tab_row.size.height, tree_row.size.height,
         "两个右键菜单的行高必须一致（同一份行渲染）"
+    );
+    let old_minimum = cx.update(|window, _| window.rem_size() * 13.75);
+    assert!(
+        tree_panel.size.width < old_minimum && tab_panel.size.width < old_minimum,
+        "中文短菜单应按内容收窄，文件树 {:?}，标签 {:?}",
+        tree_panel.size.width,
+        tab_panel.size.width,
+    );
+}
+
+#[test]
+fn workspace_and_tab_context_menus_paint_their_action_icons() {
+    use gpui::{AssetSource, HeadlessAppContext, NoopTextSystem, SharedString, size};
+    use gpui_kit::assets::IconName;
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct MenuAssets(Mutex<BTreeSet<String>>);
+
+    impl AssetSource for MenuAssets {
+        fn load(&self, path: &str) -> gpui::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+            let data = crate::VeloraAssets.load(path)?;
+            if data.is_some() {
+                self.0.lock().unwrap().insert(path.to_owned());
+            }
+            Ok(data)
+        }
+
+        fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+            crate::VeloraAssets.list(path)
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!("velora-menu-icons-{}", uuid::Uuid::new_v4()));
+    let workspace = root.join("files");
+    let directory = workspace.join("folder");
+    fs::create_dir_all(&directory).unwrap();
+    let paths = ["left.md", "middle.md", "right.md"].map(|name| workspace.join(name));
+    for path in &paths {
+        fs::write(path, "# 文档\n").unwrap();
+    }
+    let _config = crate::config::override_test_config_root(root.join("prefs"));
+    let assets = Arc::new(MenuAssets::default());
+    let mut app = HeadlessAppContext::with_asset_source(Arc::new(NoopTextSystem), assets.clone());
+    app.update(|cx| {
+        crate::i18n::I18nManager::init(cx);
+        crate::theme::ThemeManager::init(cx);
+        crate::components::init(cx);
+    });
+    let window = app
+        .open_window(size(px(1000.0), px(800.0)), |_, cx| {
+            cx.new(|cx| Editor::from_markdown(cx, String::new(), None))
+        })
+        .unwrap();
+    window
+        .update(&mut app, |editor, window, cx| {
+            editor.set_workspace_root(workspace, cx);
+            for path in &paths {
+                editor.open_workspace_file(path.clone(), window, cx);
+            }
+            editor.workspace.selected = Some(WorkspaceSelection::File(paths[1].clone()));
+            editor.copy_selected_workspace_file(cx);
+        })
+        .unwrap();
+    app.run_until_parked();
+    for selection in [
+        WorkspaceSelection::File(paths[1].clone()),
+        WorkspaceSelection::Directory(directory),
+    ] {
+        window
+            .update(&mut app, |editor, _, cx| {
+                editor.open_workspace_context_menu(point(px(80.0), px(100.0)), Some(selection), cx);
+            })
+            .unwrap();
+        app.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    }
+    let tree_icons = std::mem::take(&mut *assets.0.lock().unwrap());
+
+    window
+        .update(&mut app, |editor, _, cx| {
+            editor.open_tab_context_menu(point(px(100.0), px(40.0)), 1, cx);
+        })
+        .unwrap();
+    app.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    let tab_icons = std::mem::take(&mut *assets.0.lock().unwrap());
+    drop(app);
+    fs::remove_dir_all(root).unwrap();
+
+    let missing = |icons: &[IconName], loaded: &BTreeSet<String>| {
+        icons.iter().copied()
+            .filter(|icon| !loaded.contains(icon.path().as_ref()))
+            .collect::<Vec<_>>()
+    };
+    let missing_tree = missing(
+        &[
+            IconName::FilePlus,
+            IconName::FileText,
+            IconName::FolderPlus,
+            IconName::FolderOpen,
+            IconName::FolderTree,
+            IconName::CornerDownRight,
+            IconName::FileType,
+            IconName::Copy,
+            IconName::ClipboardPaste,
+            IconName::PencilLine,
+            IconName::CopyPlus,
+            IconName::Trash,
+        ],
+        &tree_icons,
+    );
+    let missing_tabs = missing(
+        &[
+            IconName::Close,
+            IconName::LayersMinus,
+            IconName::PanelLeftClose,
+            IconName::PanelRightClose,
+            IconName::ListX,
+            IconName::PanelLeft,
+            IconName::PanelRight,
+            IconName::PanelTop,
+            IconName::PanelBottom,
+        ],
+        &tab_icons,
+    );
+    assert!(
+        missing_tree.is_empty() && missing_tabs.is_empty(),
+        "右键菜单缺少图标，文件树 {missing_tree:?}，标签页 {missing_tabs:?}"
     );
 }
 

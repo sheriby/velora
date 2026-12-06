@@ -2,7 +2,7 @@ use super::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Dialog, ElementExt as _, FocusTrapElement as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon,
+    ActiveTheme as _, Icon, ThemeStyled as _,
     menu::{PopupMenu, PopupMenuItem},
 };
 
@@ -68,11 +68,10 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !matches!(self.context_menu, Some(ContextMenuState::Document { .. })) {
-            return self.render_object_context_menu(window, cx);
+            return self.render_object_context_menu(theme, window, cx);
         }
         let menu = self.context_menu.as_ref()?;
         let viewport = window.viewport_size();
-        let c = &theme.colors;
         let d = &theme.dimensions;
         let s = cx.global::<I18nManager>().strings_arc();
         // 先把菜单状态快照下来，后面写几何缓存要用 &mut self。
@@ -236,11 +235,11 @@ impl Editor {
                     .flex_col()
                     .gap(px(d.menu_panel_gap))
                     .occlude()
-                    .bg(c.dialog_surface)
+                    .popover_style(cx)
+                    // Kit 已绘制细边缘，透明边框只保留与子菜单测量一致的内框。
                     .border(px(d.dialog_border_width))
-                    .border_color(c.dialog_border)
+                    .border_color(gpui::transparent_black())
                     .rounded(px(d.menu_panel_radius))
-                    .shadow_lg()
                     .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
                         cx.stop_propagation()
                     })
@@ -286,6 +285,7 @@ impl Editor {
 
     fn render_object_context_menu(
         &mut self,
+        theme: &Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -559,6 +559,7 @@ impl Editor {
             });
         }
         Some(crate::components::menu::popup_menu_layer(
+            theme,
             panel_id,
             position,
             &self.context_menu_popup.as_ref()?.view,
@@ -1034,11 +1035,10 @@ impl Editor {
             .flex_col()
             .gap(px(d.menu_panel_gap))
             .occlude()
-            .bg(theme.colors.dialog_surface)
+            .popover_style(cx)
             .border(px(d.dialog_border_width))
-            .border_color(theme.colors.dialog_border)
+            .border_color(gpui::transparent_black())
             .rounded(px(d.menu_panel_radius))
-            .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
                 cx.stop_propagation()
             })

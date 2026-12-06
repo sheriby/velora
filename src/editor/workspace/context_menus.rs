@@ -22,6 +22,41 @@ impl WorkspaceMenuAction {
             Self::CopyFileName => &strings.workspace_copy_file_name,
         }
     }
+
+    fn icon(self) -> IconName {
+        match self {
+            Self::NewFile => IconName::FilePlus,
+            Self::NewMarkdown => IconName::FileText,
+            Self::NewFolder => IconName::FolderPlus,
+            Self::Duplicate => IconName::CopyPlus,
+            Self::Copy => IconName::Copy,
+            Self::Paste => IconName::ClipboardPaste,
+            Self::Rename => IconName::PencilLine,
+            Self::Delete => IconName::Trash,
+            Self::Reveal => IconName::FolderOpen,
+            Self::CopyAbsolutePath => IconName::FolderTree,
+            Self::CopyRelativePath => IconName::CornerDownRight,
+            Self::CopyFileName => IconName::FileType,
+        }
+    }
+}
+
+impl TabMenuAction {
+    fn icon(self) -> IconName {
+        use split::SplitDirection;
+
+        match self {
+            Self::Close => IconName::Close,
+            Self::CloseOthers => IconName::LayersMinus,
+            Self::CloseLeft => IconName::PanelLeftClose,
+            Self::CloseRight => IconName::PanelRightClose,
+            Self::CloseAll => IconName::ListX,
+            Self::Split(SplitDirection::Left) => IconName::PanelLeft,
+            Self::Split(SplitDirection::Right) => IconName::PanelRight,
+            Self::Split(SplitDirection::Up) => IconName::PanelTop,
+            Self::Split(SplitDirection::Down) => IconName::PanelBottom,
+        }
+    }
 }
 
 impl Editor {
@@ -129,7 +164,7 @@ impl Editor {
 
     pub(crate) fn render_workspace_context_menu_overlay(
         &mut self,
-        _theme: &Theme,
+        theme: &Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -176,11 +211,8 @@ impl Editor {
                 .clone();
             let strings = cx.global::<crate::i18n::I18nManager>().strings_arc();
             let owner = cx.entity().downgrade();
-            let popup = PopupMenu::build(window, cx, move |mut menu, window, cx| {
-                menu = menu
-                    .action_context(focus)
-                    .min_w(window.rem_size() * 13.75)
-                    .scrollable(true);
+            let popup = PopupMenu::build(window, cx, move |mut menu, _, cx| {
+                menu = menu.action_context(focus).scrollable(true);
                 for (index, action) in actions.into_iter().enumerate() {
                     if index > 0
                         && (matches!(
@@ -194,12 +226,15 @@ impl Editor {
                     }
                     let selection = target.clone();
                     let editor = owner.clone();
-                    let mut item = PopupMenuItem::new(action.label(&strings).to_owned());
+                    let icon = Icon::new(action.icon());
+                    let icon = if matches!(action, WorkspaceMenuAction::Delete) {
+                        icon.text_color(cx.theme().danger)
+                    } else {
+                        icon
+                    };
+                    let mut item = PopupMenuItem::new(action.label(&strings).to_owned()).icon(icon);
                     if matches!(action, WorkspaceMenuAction::Rename) {
                         item = item.action(Box::new(RenameWorkspaceEntry));
-                    }
-                    if matches!(action, WorkspaceMenuAction::Delete) {
-                        item = item.icon(Icon::new(IconName::Trash).text_color(cx.theme().danger));
                     }
                     menu = menu.item(item.on_click(move |_, window, cx| {
                         if let Err(error) = editor.update(cx, |editor, cx| {
@@ -234,6 +269,7 @@ impl Editor {
         }
         let request = self.workspace.context_menu.as_ref()?;
         Some(crate::components::menu::popup_menu_layer(
+            theme,
             "workspace-context-panel",
             request.position,
             &request.popup.as_ref()?.view,
@@ -305,7 +341,7 @@ impl Editor {
 
     pub(crate) fn render_tab_context_menu_overlay(
         &mut self,
-        _theme: &Theme,
+        theme: &Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -345,18 +381,16 @@ impl Editor {
                 .or_else(|| window.focused(cx))
                 .unwrap_or_else(|| cx.focus_handle());
             let owner = cx.entity().downgrade();
-            let popup = PopupMenu::build(window, cx, move |mut menu, window, _| {
-                menu = menu
-                    .action_context(focus)
-                    .min_w(window.rem_size() * 13.75)
-                    .scrollable(true);
+            let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+                menu = menu.action_context(focus).scrollable(true);
                 for (label, action) in actions {
                     if matches!(action, TabMenuAction::Split(split::SplitDirection::Left)) {
                         menu = menu.separator();
                     }
                     let path = target_path.clone();
                     let editor = owner.clone();
-                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let item = PopupMenuItem::new(label).icon(Icon::new(action.icon()));
+                    menu = menu.item(item.on_click(move |_, window, cx| {
                         if let Err(error) = editor.update(cx, |editor, cx| {
                             editor.workspace.tab_context_menu = None;
                             editor.close_workspace_tabs_for_action(&path, action, window, cx);
@@ -387,6 +421,7 @@ impl Editor {
         }
         let request = self.workspace.tab_context_menu.as_ref()?;
         Some(crate::components::menu::popup_menu_layer(
+            theme,
             "tab-context-panel",
             request.position,
             &request.popup.as_ref()?.view,
