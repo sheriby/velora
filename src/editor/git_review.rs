@@ -2,10 +2,10 @@
 
 use anyhow::{Context as _, Result, bail};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::OsStr,
-    io::{self, Read as _},
-    path::{Path, PathBuf},
+    io::{self, Read as _, Write as _},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -135,6 +135,46 @@ fn read_git_status(root: &Path) -> Result<GitStatus> {
         status.files.insert(path, mark);
     }
     Ok(status)
+}
+
+fn changed_paths_need_git_status(root: &Path, paths: &HashSet<PathBuf>) -> Result<bool> {
+    if paths.is_empty() {
+        return Ok(false);
+    }
+    let mut input = Vec::new();
+    for path in paths {
+        let Ok(relative) = path.strip_prefix(root) else {
+            return Ok(true);
+        };
+        // 规则文件和 Git 元数据的变动可能影响其他路径的状态。
+        if relative.as_os_str().is_empty()
+            || relative.starts_with(".git")
+            || relative.file_name() == Some(OsStr::new(".gitignore"))
+        {
+            return Ok(true);
+        }
+        // 用根目录相对的字面路径，避免文件名开头的冒号被当成 pathspec。
+        input.extend_from_slice(b".");
+        for component in relative.components() {
+            let Component::Normal(part) = component else {
+                return Ok(true);
+            };
+            input.push(b'/');
+            input.extend_from_slice(part.as_encoded_bytes());
+        }
+        input.push(0);
+    }
+    match run_git_with_input(root, ["check-ignore", "-z", "--stdin"], Some(&input)) {
+        Ok(ignored) => Ok(ignored != input),
+        Err(error)
+            if error
+                .downcast_ref::<GitFailure>()
+                .is_some_and(|failure| failure.code == Some(1) && failure.detail.is_empty()) =>
+        {
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[derive(Clone)]
@@ -384,6 +424,14 @@ impl std::fmt::Display for GitFailure {
 impl std::error::Error for GitFailure {}
 
 fn run_git(directory: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Vec<u8>> {
+    run_git_with_input(directory, args, None)
+}
+
+fn run_git_with_input(
+    directory: &Path,
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>> {
     let mut command = Command::new("git");
     command
         .current_dir(directory)
@@ -395,7 +443,11 @@ fn run_git(directory: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) 
         ])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(target_os = "windows")]
@@ -406,7 +458,12 @@ fn run_git(directory: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) 
     let mut child = command.spawn().context("无法启动 Git")?;
     let stdout = child.stdout.take().context("无法读取 Git 输出")?;
     let mut stderr = child.stderr.take().context("无法读取 Git 错误输出")?;
+    let stdin = match input {
+        Some(input) => Some((child.stdin.take().context("无法写入 Git 输入")?, input)),
+        None => None,
+    };
     std::thread::scope(|scope| {
+        let writer = stdin.map(|(mut stdin, input)| scope.spawn(move || stdin.write_all(input)));
         let diagnostics = scope.spawn(move || -> io::Result<Vec<u8>> {
             let mut bytes = Vec::new();
             (&mut stderr).take(MAX_ERROR).read_to_end(&mut bytes)?;
@@ -435,6 +492,12 @@ fn run_git(directory: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) 
                 detail: String::from_utf8_lossy(&diagnostics).trim().to_owned(),
             }
             .into());
+        }
+        if let Some(writer) = writer {
+            writer
+                .join()
+                .map_err(|_| anyhow::anyhow!("写入 Git 输入失败"))?
+                .context("无法写入 Git 输入")?;
         }
         Ok(output)
     })

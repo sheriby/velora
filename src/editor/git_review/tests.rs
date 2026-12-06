@@ -1,4 +1,4 @@
-use super::{Comparison, RepositoryHistory, read_markdown_versions};
+use super::{Comparison, RepositoryHistory, changed_paths_need_git_status, read_markdown_versions};
 use gpui_kit::component::diff::DiffFile;
 use std::{
     fs,
@@ -167,6 +167,45 @@ fn git_review_lists_both_sides_of_a_file_type_change() {
         })
         .collect::<Vec<_>>();
     assert_eq!(statuses, [DiffFileStatus::Deleted, DiffFileStatus::Added]);
+}
+
+#[test]
+fn git_review_skips_status_when_a_watch_batch_only_touches_ignored_paths() {
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.write(".gitignore", "ignored/\n.gitignore\n");
+    repository.write("ignored/tracked.txt", "跟踪的文件\n");
+    repository.write("ignored/generated.txt", "构建产物\n");
+    repository.write("nested/.gitignore", "output/\n");
+    repository.write("nested/output/generated.txt", "构建产物\n");
+    repository.write("clean-output/artifact.tmp", "未跟踪\n");
+    repository.write(".git/info/exclude", "clean-output/\n");
+    repository.git(&["add", "-f", "--", "ignored/tracked.txt"]);
+    let needs_status = |paths: &[&str]| {
+        let paths = paths
+            .iter()
+            .map(|path| repository.root().join(path))
+            .collect();
+        changed_paths_need_git_status(repository.root(), &paths).unwrap()
+    };
+    assert!(
+        !needs_status(&[
+            "ignored/generated.txt",
+            "ignored/removed.txt",
+            "nested/output/generated.txt",
+            "clean-output",
+        ]),
+        "只收到 Git 忽略的路径事件时不应刷新状态"
+    );
+    assert!(needs_status(&[
+        "ignored/generated.txt",
+        "ignored/tracked.txt"
+    ]));
+    assert!(needs_status(&["ignored"]));
+    assert!(needs_status(&["nested/.gitignore"]));
+    assert!(needs_status(&[".git/info/exclude"]));
+    assert!(needs_status(&["new-untracked.txt"]));
 }
 
 #[gpui::test]

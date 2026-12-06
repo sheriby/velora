@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 use std::{
     borrow::Cow,
+    collections::HashSet,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -59,6 +60,11 @@ struct ReviewFiles {
     scroll: UniformListScrollHandle,
 }
 
+enum StatusRequest {
+    Full,
+    Paths(HashSet<PathBuf>),
+}
+
 #[derive(Default)]
 pub(in crate::editor) struct GitReview {
     directory: Option<PathBuf>,
@@ -75,7 +81,7 @@ pub(in crate::editor) struct GitReview {
     files: Option<anyhow::Result<ReviewFiles>>,
     status: GitStatus,
     status_task: Option<Task<()>>,
-    status_dirty: bool,
+    status_pending: Option<StatusRequest>,
     selection: Option<usize>,
     diff: Option<Entity<DiffState>>,
     patch_error: Option<anyhow::Error>,
@@ -504,32 +510,69 @@ impl Editor {
     }
 
     pub(in crate::editor) fn schedule_git_status_refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_git_status(StatusRequest::Full, cx);
+    }
+
+    pub(in crate::editor) fn schedule_git_status_for_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.refresh_git_status(StatusRequest::Paths(paths.into_iter().collect()), cx);
+    }
+
+    fn refresh_git_status(&mut self, request: StatusRequest, cx: &mut Context<Self>) {
         if let Some(group) = self.active_split_editor() {
-            group.update(cx, |editor, cx| editor.schedule_git_status_refresh(cx));
+            group.update(cx, |editor, cx| editor.refresh_git_status(request, cx));
             return;
         }
         let Some(root) = self.git_review.repository.clone() else {
             return;
         };
         if self.git_review.status_task.is_some() {
-            self.git_review.status_dirty = true;
+            match (&mut self.git_review.status_pending, request) {
+                (Some(StatusRequest::Full), _) => {}
+                (Some(StatusRequest::Paths(pending)), StatusRequest::Paths(paths)) => {
+                    pending.extend(paths);
+                }
+                (pending, request) => *pending = Some(request),
+            }
             return;
         }
-        let read = cx.background_spawn(async move { super::read_git_status(&root) });
+        let request = match request {
+            StatusRequest::Paths(ref paths)
+                if paths
+                    .iter()
+                    .any(|path| self.git_review.status.files.contains_key(path)) =>
+            {
+                StatusRequest::Full
+            }
+            request => request,
+        };
+        let read = cx.background_spawn(async move {
+            if let StatusRequest::Paths(paths) = request {
+                match super::changed_paths_need_git_status(&root, &paths) {
+                    Ok(false) => return None,
+                    Ok(true) => {}
+                    Err(error) => eprintln!("无法判断 Git 忽略规则，将刷新文件状态：{error}"),
+                }
+            }
+            Some(super::read_git_status(&root))
+        });
         self.git_review.status_task = Some(cx.spawn(async move |owner, cx| {
             let result = read.await;
             if let Err(error) = owner.update(cx, |editor, cx| {
                 editor.git_review.status_task = None;
                 match result {
-                    Ok(status) if editor.git_review.status != status => {
+                    Some(Ok(status)) if editor.git_review.status != status => {
                         editor.git_review.status = status;
                         cx.notify();
                     }
-                    Ok(_) => {}
-                    Err(error) => eprintln!("无法读取 Git 文件状态：{error}"),
+                    None | Some(Ok(_)) => {}
+                    Some(Err(error)) => eprintln!("无法读取 Git 文件状态：{error}"),
                 }
-                if std::mem::take(&mut editor.git_review.status_dirty) {
-                    editor.schedule_git_status_refresh(cx);
+                if let Some(pending) = editor.git_review.status_pending.take() {
+                    editor.refresh_git_status(pending, cx);
                 }
             }) {
                 eprintln!("Git 文件状态无法回写：{error}");

@@ -133,13 +133,13 @@ pub(crate) fn start_watching(editor: &mut Editor, root: &Path, cx: &mut gpui::Co
                     for path in &changed {
                         editor.on_watched_path_changed(path, cx);
                     }
-                    if rescan && editor.workspace_root_path() == Some(watch_root.as_path()) {
-                        editor.on_workspace_watch_rescan(cx);
-                    }
-                    if (rescan || !changed.is_empty())
-                        && editor.workspace_root_path() == Some(watch_root.as_path())
-                    {
-                        editor.schedule_git_status_refresh(cx);
+                    if editor.workspace_root_path() == Some(watch_root.as_path()) {
+                        if rescan {
+                            editor.on_workspace_watch_rescan(cx);
+                            editor.schedule_git_status_refresh(cx);
+                        } else if !changed.is_empty() {
+                            editor.schedule_git_status_for_paths(changed, cx);
+                        }
                     }
                 })
                 .is_ok()
