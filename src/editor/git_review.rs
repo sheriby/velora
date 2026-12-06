@@ -3,6 +3,7 @@
 use anyhow::{Context as _, Result, bail};
 use std::{
     collections::HashMap,
+    ffi::OsStr,
     io::{self, Read as _},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -136,6 +137,14 @@ fn read_git_status(root: &Path) -> Result<GitStatus> {
     Ok(status)
 }
 
+#[derive(Clone)]
+struct CommitFile {
+    path: PathBuf,
+    source_path: Option<PathBuf>,
+    mark: GitFileMark,
+    type_change: bool,
+}
+
 struct RepositoryHistory {
     commits: Vec<Commit>,
 }
@@ -199,22 +208,105 @@ impl RepositoryHistory {
         }
     }
 
+    fn commit_files(root: &Path, id: &str) -> Result<Vec<CommitFile>> {
+        let mut args = commit_diff_args(id)?;
+        args.extend(["--name-status", "-z", "--"]);
+        let output = run_git(root, &args)?;
+        let mut files = Vec::new();
+        if output.is_empty() {
+            return Ok(files);
+        }
+        let mut fields = output
+            .strip_suffix(b"\0")
+            .context("Git 文件列表缺少终止符")?
+            .split(|byte| *byte == 0);
+        while let Some(status) = fields.next() {
+            let mark = match status.first() {
+                Some(b'A') => GitFileMark::Added,
+                Some(b'D') => GitFileMark::Deleted,
+                Some(b'R') => GitFileMark::Renamed,
+                Some(b'C') => GitFileMark::Copied,
+                Some(b'U') => GitFileMark::Conflict,
+                Some(b'M' | b'T' | b'X' | b'B') => GitFileMark::Modified,
+                _ => bail!("Git 返回了无法读取的提交文件状态"),
+            };
+            let mut next_path = || {
+                let path = fields
+                    .next()
+                    .filter(|path| !path.is_empty())
+                    .context("Git 提交文件状态缺少路径")?;
+                path_from_git_bytes(path)
+            };
+            let path = next_path()?;
+            let (path, source_path) = if matches!(mark, GitFileMark::Renamed | GitFileMark::Copied)
+            {
+                (next_path()?, Some(path))
+            } else {
+                (path, None)
+            };
+            // Git 输出一条类型变更记录，补丁仍由同路径的删除与新增组成。
+            if status == b"T" {
+                files.push(CommitFile {
+                    path: path.clone(),
+                    source_path: None,
+                    mark: GitFileMark::Deleted,
+                    type_change: true,
+                });
+                files.push(CommitFile {
+                    path,
+                    source_path: None,
+                    mark: GitFileMark::Added,
+                    type_change: true,
+                });
+                continue;
+            }
+            files.push(CommitFile {
+                path,
+                source_path,
+                mark,
+                type_change: false,
+            });
+        }
+        Ok(files)
+    }
+
+    fn file_patch(
+        root: &Path,
+        comparison: &Comparison,
+        file: &CommitFile,
+    ) -> Result<gpui_kit::component::diff::DiffFile> {
+        // 路径限定同时包含重命名的两端，保留 Git 识别出的改名及其补丁。
+        let paths = std::iter::once(file.path.as_path()).chain(file.source_path.as_deref());
+        let patch = Self::patch_for_paths(root, comparison, paths)?;
+        let path = file.path.to_string_lossy();
+        gpui_kit::component::diff::DiffFile::parse(&patch)?
+            .into_iter()
+            .find(|patch| {
+                use gpui_kit::component::diff::DiffFileStatus;
+                patch.path().as_ref() == path.as_ref()
+                    && (!file.type_change
+                        || matches!(
+                            (file.mark, patch.status()),
+                            (GitFileMark::Deleted, DiffFileStatus::Deleted)
+                                | (GitFileMark::Added, DiffFileStatus::Added)
+                        ))
+            })
+            .with_context(|| format!("Git 没有返回「{path}」的补丁"))
+    }
+
     fn patch(root: &Path, comparison: &Comparison) -> Result<String> {
+        Self::patch_for_paths(root, comparison, std::iter::empty())
+    }
+
+    fn patch_for_paths<'a>(
+        root: &Path,
+        comparison: &'a Comparison,
+        paths: impl IntoIterator<Item = &'a Path>,
+    ) -> Result<String> {
         let mut args = match comparison {
             Comparison::Unstaged => vec!["diff"],
             Comparison::Staged => vec!["diff", "--cached"],
-            Comparison::Commit(id) => {
-                if !valid_oid(id.as_bytes()) {
-                    bail!("无效的 Git 对象 ID");
-                }
-                vec![
-                    "show",
-                    "--format=",
-                    "--diff-merges=first-parent",
-                    "--root",
-                    id,
-                ]
-            }
+            Comparison::Commit(id) => commit_diff_args(id)?,
         };
         args.extend([
             "--patch",
@@ -226,9 +318,27 @@ impl RepositoryHistory {
             "--dst-prefix=b/",
             "--",
         ]);
-        let patch = run_git(root, &args)?;
+        let args = std::iter::once("--literal-pathspecs")
+            .chain(args)
+            .map(OsStr::new)
+            .chain(paths.into_iter().map(Path::as_os_str));
+        let patch = run_git(root, args)?;
         String::from_utf8(patch).context("Git 补丁包含无法以 UTF-8 显示的内容")
     }
+}
+
+fn commit_diff_args(id: &str) -> Result<Vec<&str>> {
+    if !valid_oid(id.as_bytes()) {
+        bail!("无效的 Git 对象 ID");
+    }
+    Ok(vec![
+        "show",
+        "--format=",
+        "--diff-merges=first-parent",
+        "--root",
+        "--no-relative",
+        id,
+    ])
 }
 
 fn valid_oid(id: &[u8]) -> bool {
@@ -273,7 +383,7 @@ impl std::fmt::Display for GitFailure {
 
 impl std::error::Error for GitFailure {}
 
-fn run_git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
+fn run_git(directory: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Vec<u8>> {
     let mut command = Command::new("git");
     command
         .current_dir(directory)
@@ -330,6 +440,10 @@ fn run_git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
     })
 }
 
+fn supports_markdown(file: &gpui_kit::component::diff::DiffFile) -> bool {
+    !file.is_binary() && crate::file_url::is_markdown_document(Path::new(file.path().as_ref()))
+}
+
 fn read_markdown_versions(
     root: &Path,
     comparison: &Comparison,
@@ -337,7 +451,7 @@ fn read_markdown_versions(
 ) -> Result<(String, String, (PathBuf, PathBuf))> {
     const MAX_MARKDOWN_BYTES: u64 = 512 * 1024;
     let name = Path::new(file.path().as_ref());
-    if file.is_binary() || !crate::file_url::is_markdown_document(name) {
+    if !supports_markdown(file) {
         bail!("渲染和行内视图适用于 Markdown 文档");
     }
     let before_path = file.original_path().map(|path| Path::new(path.as_ref()));

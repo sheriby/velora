@@ -108,6 +108,67 @@ fn git_review_reads_commit_index_and_disk_without_changing_them() {
     );
 }
 
+#[test]
+fn git_review_loads_a_rename_patch_with_literal_paths() {
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.git(&["config", "diff.renames", "true"]);
+    let before = "old [draft].md";
+    let after = "new [draft].md";
+    repository.write(before, "# 旧标题\n\n正文保留。\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "初稿"]);
+    repository.git(&["mv", "--", before, after]);
+    repository.git(&["commit", "-m", "重命名文档"]);
+    let id = repository.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    let files = RepositoryHistory::commit_files(repository.root(), &id).unwrap();
+    let [file] = &files[..] else {
+        panic!("预期一条重命名记录");
+    };
+    let patch =
+        RepositoryHistory::file_patch(repository.root(), &Comparison::Commit(id), file).unwrap();
+    assert_eq!(
+        patch.status(),
+        gpui_kit::component::diff::DiffFileStatus::Renamed
+    );
+    assert_eq!(
+        patch.original_path().map(|path| path.as_ref()),
+        Some(before)
+    );
+    assert_eq!(patch.path().as_ref(), after);
+}
+
+#[cfg(unix)]
+#[test]
+fn git_review_lists_both_sides_of_a_file_type_change() {
+    use gpui_kit::component::diff::DiffFileStatus;
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.git(&["config", "core.symlinks", "true"]);
+    repository.write("notes.md", "正文\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "初稿"]);
+    let path = repository.root().join("notes.md");
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("other.md", path).unwrap();
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "改为链接"]);
+    let id = repository.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    let files = RepositoryHistory::commit_files(repository.root(), &id).unwrap();
+    let comparison = Comparison::Commit(id);
+    let statuses = files
+        .iter()
+        .map(|file| {
+            RepositoryHistory::file_patch(repository.root(), &comparison, file)
+                .unwrap()
+                .status()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(statuses, [DiffFileStatus::Deleted, DiffFileStatus::Added]);
+}
+
 #[gpui::test]
 fn git_review_switches_content_and_layout_independently(cx: &mut gpui::TestAppContext) {
     use crate::editor::{
@@ -216,6 +277,57 @@ fn git_review_lists_no_commits_before_the_first_commit() {
         RepositoryHistory::patch(repository.root(), &Comparison::Staged)
             .unwrap()
             .contains("+# 新文档")
+    );
+}
+
+#[gpui::test]
+fn git_review_opens_a_commit_without_parsing_other_files_patches(cx: &mut gpui::TestAppContext) {
+    use crate::editor::{
+        Editor,
+        tests::common::{init_editor_test_app, redraw},
+    };
+    use gpui::{Modifiers, VisualTestContext, px, size};
+
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.write("README.md", "# 初稿\n");
+    repository.write("z.txt", "before\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "初稿"]);
+    repository.write("README.md", "# 修订\n");
+    fs::write(repository.root().join("z.txt"), b"after \xff\n").unwrap();
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "修订文档与旧编码文本"]);
+    let commit = repository.git(&["rev-parse", "HEAD"]).trim().to_owned();
+
+    init_editor_test_app(cx);
+    let window = cx.open_window(size(px(1040.0), px(700.0)), |_, cx| {
+        Editor::from_markdown(cx, String::new(), None)
+    });
+    window
+        .update(cx, |editor, window, cx| {
+            editor.set_workspace_root(repository.root().to_path_buf(), cx);
+            window.activate_window();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut view = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut view);
+    for selector in ["activity-git", "git-review-history"] {
+        let button = view.debug_bounds(selector).expect(selector);
+        view.simulate_click(button.center(), Modifiers::none());
+        view.run_until_parked();
+        redraw(&mut view);
+    }
+    assert!(
+        view.debug_bounds("git-review-source-body").is_some(),
+        "未选中文件的补丁无法解码时，仍应显示当前文件的差异"
+    );
+    let selector = Box::leak(format!("git-file-Commit({commit:?})-z.txt").into_boxed_str());
+    assert!(
+        view.debug_bounds(selector).is_some(),
+        "提交的其他文件仍应出现在列表中"
     );
 }
 

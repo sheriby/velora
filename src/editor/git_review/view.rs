@@ -1,6 +1,6 @@
 use super::{
-    Comparison, GitFileMark, GitStatus, PAGE_SIZE, RepositoryHistory, markdown::MarkdownComparison,
-    read_markdown_versions,
+    CommitFile, Comparison, GitFileMark, GitStatus, PAGE_SIZE, RepositoryHistory,
+    markdown::MarkdownComparison, read_markdown_versions, supports_markdown,
 };
 use crate::{
     editor::Editor,
@@ -20,6 +20,7 @@ use gpui_kit::{
     },
 };
 use std::{
+    borrow::Cow,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -38,7 +39,13 @@ enum ContentView {
 #[derive(Clone)]
 struct ReviewFile {
     origin: Comparison,
-    file: DiffFile,
+    content: ReviewFileContent,
+}
+
+#[derive(Clone)]
+enum ReviewFileContent {
+    Patch(DiffFile),
+    Commit(CommitFile),
 }
 
 enum FileListRow {
@@ -71,6 +78,8 @@ pub(in crate::editor) struct GitReview {
     status_dirty: bool,
     selection: Option<usize>,
     diff: Option<Entity<DiffState>>,
+    patch_error: Option<anyhow::Error>,
+    patch_task: Option<Task<()>>,
     markdown: Option<anyhow::Result<MarkdownComparison>>,
     content_view: ContentView,
     only_changes: bool,
@@ -284,7 +293,7 @@ impl Editor {
         let selected = self
             .git_review
             .selected_file()
-            .map(|row| (row.origin.clone(), row.file.path().clone()));
+            .map(|row| (row.origin.clone(), row.path().into_owned(), row.mark()));
         let history = self.git_review.history_mode;
         self.git_review.pending_commit = if history { commit.clone() } else { None };
         let origins = if history {
@@ -296,11 +305,20 @@ impl Editor {
             let mut files = Vec::new();
             let mut rows = Vec::new();
             for origin in origins {
-                let patch = RepositoryHistory::patch(&root, &origin)?;
                 let start = files.len();
-                files.extend(DiffFile::parse(&patch)?.into_iter().map(|file| ReviewFile {
+                let content = match &origin {
+                    Comparison::Commit(id) => RepositoryHistory::commit_files(&root, id)?
+                        .into_iter()
+                        .map(ReviewFileContent::Commit)
+                        .collect::<Vec<_>>(),
+                    _ => DiffFile::parse(&RepositoryHistory::patch(&root, &origin)?)?
+                        .into_iter()
+                        .map(ReviewFileContent::Patch)
+                        .collect(),
+                };
+                files.extend(content.into_iter().map(|content| ReviewFile {
                     origin: origin.clone(),
-                    file,
+                    content,
                 }));
                 let end = files.len();
                 if start < end {
@@ -308,7 +326,17 @@ impl Editor {
                     rows.extend((start..end).map(FileListRow::File));
                 }
             }
-            Ok::<_, anyhow::Error>((files, rows))
+            let selection = selected
+                .and_then(|(origin, path, mark)| {
+                    files.iter().enumerate().find(|(_, row)| {
+                        row.origin == origin
+                            && row.path() == path
+                            && (!matches!(origin, Comparison::Commit(_)) || row.mark() == mark)
+                    })
+                })
+                .or_else(|| files.first().map(|first| (0, first)))
+                .map(|(index, row)| (index, row.patch(&root)));
+            Ok::<_, anyhow::Error>((files, rows, selection))
         });
         self.git_review.files_task = Some(cx.spawn(async move |owner, cx| {
             let outcome = read.await;
@@ -323,14 +351,6 @@ impl Editor {
                     cx.notify();
                     return;
                 }
-                let index = outcome.as_ref().ok().and_then(|(rows, _)| {
-                    selected
-                        .and_then(|(origin, path)| {
-                            rows.iter()
-                                .position(|row| row.origin == origin && row.file.path() == &path)
-                        })
-                        .or_else(|| (!rows.is_empty()).then_some(0))
-                });
                 let scroll = editor
                     .git_review
                     .shown_files()
@@ -342,14 +362,20 @@ impl Editor {
                     editor.git_review.commit = commit;
                 }
                 editor.git_review.files_are_history = history;
-                editor.git_review.files = Some(outcome.map(|(files, rows)| ReviewFiles {
-                    files: files.into(),
-                    rows: rows.into(),
-                    scroll,
-                }));
+                editor.git_review.patch_task = None;
                 editor.git_review.selection = None;
-                if let Some(index) = index {
-                    editor.select_git_file(index, cx);
+                match outcome {
+                    Ok((files, rows, selection)) => {
+                        editor.git_review.files = Some(Ok(ReviewFiles {
+                            files: files.into(),
+                            rows: rows.into(),
+                            scroll,
+                        }));
+                        if let Some((index, patch)) = selection {
+                            editor.apply_git_patch(index, patch, cx);
+                        }
+                    }
+                    Err(error) => editor.git_review.files = Some(Err(error)),
                 }
                 cx.notify();
             }) {
@@ -362,23 +388,57 @@ impl Editor {
     fn select_git_file(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(row) = self
             .git_review
-            .files
-            .as_ref()
+            .shown_files()
             .and_then(|files| files.as_ref().ok())
             .and_then(|files| files.files.get(index))
+            .cloned()
         else {
             return;
         };
-        let file = row.file.clone();
+        self.git_review.patch_task = None;
+        if self.git_review.selection == Some(index) && self.git_review.patch_error.is_none() {
+            return;
+        }
+        if let ReviewFileContent::Patch(patch) = row.content {
+            self.apply_git_patch(index, Ok(patch), cx);
+            return;
+        }
+        let Some(root) = self.git_review.repository.clone() else {
+            return;
+        };
+        let read = cx.background_spawn(async move { row.patch(&root) });
+        self.git_review.patch_task = Some(cx.spawn(async move |owner, cx| {
+            let result = read.await;
+            if let Err(error) = owner.update(cx, |editor, cx| {
+                editor.git_review.patch_task = None;
+                editor.apply_git_patch(index, result, cx);
+            }) {
+                eprintln!("Git 文件补丁无法回写：{error}");
+            }
+        }));
+    }
+
+    fn apply_git_patch(
+        &mut self,
+        index: usize,
+        patch: anyhow::Result<DiffFile>,
+        cx: &mut Context<Self>,
+    ) {
         self.git_review.selection = Some(index);
         self.git_review.markdown_task = None;
         self.git_review.markdown = None;
-        let diff = self
-            .git_review
-            .diff
-            .get_or_insert_with(|| cx.new(|cx| DiffState::new([], cx)));
-        diff.update(cx, |diff, cx| diff.set_files([file], cx));
-        if self.git_review.active_content_view() == ContentView::Rendered {
+        self.git_review.patch_error = match patch {
+            Ok(file) => {
+                let diff = self
+                    .git_review
+                    .diff
+                    .get_or_insert_with(|| cx.new(|cx| DiffState::new([], cx)));
+                diff.update(cx, |diff, cx| diff.set_files([file], cx));
+                None
+            }
+            Err(error) => Some(error),
+        };
+        if self.git_review.active_content_view(cx) == ContentView::Rendered {
             self.load_markdown_diff(cx);
         }
         cx.notify();
@@ -388,8 +448,8 @@ impl Editor {
         if view == ContentView::Rendered
             && !self
                 .git_review
-                .selected_file()
-                .is_some_and(ReviewFile::supports_markdown)
+                .selected_patch(cx)
+                .is_some_and(supports_markdown)
         {
             return;
         }
@@ -414,11 +474,18 @@ impl Editor {
         let Some(root) = self.git_review.repository.clone() else {
             return;
         };
-        let Some(row) = self.git_review.selected_file().cloned() else {
+        let Some(origin) = self
+            .git_review
+            .selected_file()
+            .map(|row| row.origin.clone())
+        else {
             return;
         };
-        let read = cx
-            .background_spawn(async move { read_markdown_versions(&root, &row.origin, &row.file) });
+        let Some(file) = self.git_review.selected_patch(cx).cloned() else {
+            return;
+        };
+        let read =
+            cx.background_spawn(async move { read_markdown_versions(&root, &origin, &file) });
         self.git_review.markdown_task = Some(cx.spawn(async move |owner, cx| {
             let comparison = match read.await {
                 Ok((before, after, paths)) => {
@@ -795,21 +862,23 @@ impl Editor {
         let strings = cx.global::<I18nManager>().strings_arc();
         let state = &self.git_review;
         let selection = state.selected_file();
-        let content_view = state.active_content_view();
+        let patch = state.selected_patch(cx);
+        let content_view = state.active_content_view(cx);
         let layout = state
             .diff
             .as_ref()
             .map_or(DiffMode::Unified, |diff| diff.read(cx).mode());
-        let can_render = selection.is_some_and(ReviewFile::supports_markdown);
-        let can_choose_layout = content_view == ContentView::Rendered
-            || selection.is_some_and(ReviewFile::supports_source_layout);
+        let can_render = patch.is_some_and(supports_markdown);
+        let can_choose_layout =
+            content_view == ContentView::Rendered || patch.is_some_and(supports_source_layout);
         let split = can_choose_layout && layout == DiffMode::Split;
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
         let surface = cx.theme().background;
         let (directory, title) = match selection {
             Some(row) => {
-                let (directory, name) = split_file_path(row.file.path());
+                let path = row.path();
+                let (directory, name) = split_file_path(&path);
                 (directory.map(str::to_owned), name.to_owned())
             }
             None => (None, review_title(&strings)),
@@ -867,7 +936,7 @@ impl Editor {
                     ),
                 )
         });
-        let navigation = match (content_view, state.diff.clone(), selection.is_some()) {
+        let navigation = match (content_view, state.diff.clone(), patch.is_some()) {
             (ContentView::Source, Some(diff), true) => {
                 let previous = diff.clone();
                 Some(
@@ -911,11 +980,18 @@ impl Editor {
             ),
             _ => None,
         };
-        let body = match (state.shown_files(), selection, content_view) {
-            (None, _, _) => message(&strings.git_review_loading, muted),
-            (Some(Err(error)), _, _) => message(&error.to_string(), cx.theme().danger),
-            (_, None, _) => message(&strings.git_review_no_diff, muted),
-            (_, Some(_), ContentView::Source) => div()
+        let body = match (
+            state.shown_files(),
+            selection,
+            &state.patch_error,
+            content_view,
+        ) {
+            (None, _, _, _) => message(&strings.git_review_loading, muted),
+            (Some(Err(error)), _, _, _) | (_, Some(_), Some(error), _) => {
+                message(&error.to_string(), cx.theme().danger)
+            }
+            (_, None, _, _) => message(&strings.git_review_no_diff, muted),
+            (_, Some(_), None, ContentView::Source) => div()
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
@@ -928,7 +1004,7 @@ impl Editor {
                         .size_full()
                 }))
                 .into_any_element(),
-            (_, Some(_), ContentView::Rendered) => match state.markdown.as_ref() {
+            (_, Some(_), None, ContentView::Rendered) => match state.markdown.as_ref() {
                 None => message(&strings.git_review_loading, muted),
                 Some(Err(error)) => message(&error.to_string(), cx.theme().danger),
                 Some(Ok(markdown)) => markdown
@@ -936,24 +1012,24 @@ impl Editor {
                     .into_any_element(),
             },
         };
-        let counts = selection.filter(|row| row.file.has_changes()).map(|row| {
+        let counts = patch.filter(|file| file.has_changes()).map(|file| {
             h_flex()
                 .gap_2()
                 .flex_shrink_0()
                 .text_xs()
                 .font_family(cx.theme().mono_font_family.clone())
-                .when(row.file.additions() > 0, |counts| {
+                .when(file.additions() > 0, |counts| {
                     counts.child(
                         div()
                             .text_color(cx.theme().success)
-                            .child(format!("+{}", row.file.additions())),
+                            .child(format!("+{}", file.additions())),
                     )
                 })
-                .when(row.file.deletions() > 0, |counts| {
+                .when(file.deletions() > 0, |counts| {
                     counts.child(
                         div()
                             .text_color(cx.theme().danger)
-                            .child(format!("−{}", row.file.deletions())),
+                            .child(format!("−{}", file.deletions())),
                     )
                 })
         });
@@ -1067,11 +1143,16 @@ impl GitReview {
             .get(self.selection?)
     }
 
-    fn active_content_view(&self) -> ContentView {
-        if self
-            .selected_file()
-            .is_some_and(ReviewFile::supports_markdown)
-        {
+    fn selected_patch<'a>(&self, cx: &'a App) -> Option<&'a DiffFile> {
+        if self.patch_error.is_some() {
+            return None;
+        }
+        self.selected_file()?;
+        self.diff.as_ref()?.read(cx).files().first()
+    }
+
+    fn active_content_view(&self, cx: &App) -> ContentView {
+        if self.selected_patch(cx).is_some_and(supports_markdown) {
             self.content_view
         } else {
             ContentView::Source
@@ -1080,19 +1161,44 @@ impl GitReview {
 }
 
 impl ReviewFile {
-    fn supports_source_layout(&self) -> bool {
-        !self.file.is_binary()
-            && !matches!(
-                self.file.status(),
-                DiffFileStatus::Unchanged | DiffFileStatus::Conflicted
-            )
-            && (self.file.additions() > 0 || self.file.deletions() > 0)
+    fn path(&self) -> Cow<'_, str> {
+        match &self.content {
+            ReviewFileContent::Patch(file) => Cow::Borrowed(file.path().as_ref()),
+            ReviewFileContent::Commit(file) => file.path.to_string_lossy(),
+        }
     }
 
-    fn supports_markdown(&self) -> bool {
-        !self.file.is_binary()
-            && crate::file_url::is_markdown_document(Path::new(self.file.path().as_ref()))
+    fn mark(&self) -> GitFileMark {
+        match &self.content {
+            ReviewFileContent::Commit(file) => file.mark,
+            ReviewFileContent::Patch(file) => match file.status() {
+                DiffFileStatus::Added => GitFileMark::Added,
+                DiffFileStatus::Deleted => GitFileMark::Deleted,
+                DiffFileStatus::Renamed => GitFileMark::Renamed,
+                DiffFileStatus::Copied => GitFileMark::Copied,
+                DiffFileStatus::Conflicted => GitFileMark::Conflict,
+                _ => GitFileMark::Modified,
+            },
+        }
     }
+
+    fn patch(&self, root: &Path) -> anyhow::Result<DiffFile> {
+        match &self.content {
+            ReviewFileContent::Patch(file) => Ok(file.clone()),
+            ReviewFileContent::Commit(file) => {
+                RepositoryHistory::file_patch(root, &self.origin, file)
+            }
+        }
+    }
+}
+
+fn supports_source_layout(file: &DiffFile) -> bool {
+    !file.is_binary()
+        && !matches!(
+            file.status(),
+            DiffFileStatus::Unchanged | DiffFileStatus::Conflicted
+        )
+        && (file.additions() > 0 || file.deletions() > 0)
 }
 
 fn split_file_path(path: &str) -> (Option<&str>, &str) {
@@ -1125,24 +1231,21 @@ fn git_file_button(
     cx: &App,
 ) -> Button {
     let muted = cx.theme().muted_foreground;
-    let path = row.file.path().as_ref();
-    let (directory, name) = split_file_path(path);
-    let mark = match row.file.status() {
-        DiffFileStatus::Added => GitFileMark::Added,
-        DiffFileStatus::Deleted => GitFileMark::Deleted,
-        DiffFileStatus::Renamed => GitFileMark::Renamed,
-        DiffFileStatus::Copied => GitFileMark::Copied,
-        DiffFileStatus::Conflicted => GitFileMark::Conflict,
-        _ => GitFileMark::Modified,
-    };
+    let path = row.path();
+    let (directory, name) = split_file_path(&path);
+    let mark = row.mark();
     let status = mark.glyph();
     let color = mark.color(decoration);
-    let glyph = if crate::file_url::is_markdown_document(std::path::Path::new(path)) {
+    let glyph = if crate::file_url::is_markdown_document(Path::new(path.as_ref())) {
         IconName::FileText
     } else {
         IconName::File
     };
-    let id = format!("git-file-{:?}-{path}", row.origin);
+    let mut id = format!("git-file-{:?}-{path}", row.origin);
+    if matches!(&row.content, ReviewFileContent::Commit(file) if file.type_change) {
+        id.push('-');
+        id.push_str(status);
+    }
     Button::new(id.clone())
         .debug_selector(move || id.clone())
         .ghost()
@@ -1151,7 +1254,7 @@ fn git_file_button(
         .justify_start()
         .selected(selected)
         .accessibility_label(format!("{path}, {status}"))
-        .tooltip(path.to_owned())
+        .tooltip(path.as_ref().to_owned())
         .child(
             h_flex()
                 .size_full()
