@@ -309,9 +309,9 @@ impl I18nStrings {
             search_replace_confirm_action: "确认".into(),
             search_result_count: "{n} 个结果".into(),
             dialog_ok: "好".into(),
-            workspace_folder_choice_title: "在哪里打开该文件夹？".into(),
-            workspace_replace_current_button: "替换当前工作区".into(),
-            workspace_open_new_window_button: "打开新窗口".into(),
+            workspace_folder_choice_title: "打开文件夹".into(),
+            workspace_replace_current_button: "替换工作区".into(),
+            workspace_open_new_window_button: "在新窗口打开".into(),
             workspace_preview_unavailable_message: "无法使用文本编辑器预览该文件".into(),
             encoding_not_supported: "该文件的编码无法无损写回（可能是二进制或已损坏），请先用其他工具处理"
                 .into(),
@@ -814,9 +814,9 @@ impl I18nStrings {
             search_replace_confirm_action: "Confirm".into(),
             search_result_count: "{n} results".into(),
             dialog_ok: "OK".into(),
-            workspace_folder_choice_title: "Where should this folder open?".into(),
-            workspace_replace_current_button: "Replace Current".into(),
-            workspace_open_new_window_button: "Open in New Window".into(),
+            workspace_folder_choice_title: "Open folder".into(),
+            workspace_replace_current_button: "Replace workspace".into(),
+            workspace_open_new_window_button: "Open in new window".into(),
             workspace_preview_unavailable_message:
                 "This file can't be previewed in the text editor".into(),
             encoding_not_supported:

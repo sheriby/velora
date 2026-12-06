@@ -4,12 +4,14 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::{Dialog, ElementExt as _};
 use gpui_kit::component::{
-    ActiveTheme as _,
+    ActiveTheme as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
     dialog::{DialogContent, DialogDescription, DialogFooter, DialogTitle},
     scroll::ScrollableElement as _,
+    tooltip::Tooltip,
 };
 
 use crate::i18n::I18nManager;
@@ -321,9 +323,7 @@ impl Editor {
             ),
             ModalOrigin::Folder(path) => (
                 strings.workspace_folder_choice_title.clone(),
-                path.file_name()
-                    .map(|name| format!("{}\n\n{}", name.to_string_lossy(), path.display()))
-                    .unwrap_or_else(|| path.display().to_string()),
+                path.display().to_string(),
                 vec![
                     strings.open_link_cancel.clone().into(),
                     strings.workspace_open_new_window_button.clone().into(),
@@ -423,6 +423,7 @@ impl Editor {
         let cancel_index = modal.spec.cancel_index;
         let destructive_index = modal.destructive_index;
         let focus = modal.focus.clone();
+        let folder_choice = matches!(&modal.origin, ModalOrigin::Folder(_));
         let (panel_selector, overlay_selector) = modal.origin.selectors();
         let mut footer = DialogFooter::new().flex_shrink_0().flex_wrap();
         let mut buttons: Vec<_> = modal.spec.buttons.iter().enumerate().collect();
@@ -436,6 +437,7 @@ impl Editor {
                 .unwrap_or_else(|| ("editor-modal-button", index).into());
             let is_destructive =
                 modal.origin.is_destructive(index) || destructive_index == Some(index);
+            let quiet_cancel = folder_choice && index == cancel_index;
             footer = footer.child(
                 Button::new(button_id)
                     .debug_selector(move || {
@@ -444,8 +446,10 @@ impl Editor {
                             .unwrap_or_else(|| format!("editor-modal-button-{index}"))
                     })
                     .label(label.clone())
+                    .when(folder_choice, |button| button.small())
                     .when(index == default_index, |button| button.primary())
-                    .when(index != default_index, |button| button.outline())
+                    .when(index != default_index && !quiet_cancel, |button| button.outline())
+                    .when(quiet_cancel, |button| button.ghost())
                     .when(is_destructive, |button| button.danger().outline())
                     .on_click(cx.listener(move |editor, _, window, cx| {
                         editor.dismiss_modal_if_current(identity, index, window, cx);
@@ -461,6 +465,7 @@ impl Editor {
             ModalOrigin::Information(kind) => {
                 Some(self.render_info_dialog_body(cx.global::<I18nManager>().strings(), *kind, cx))
             }
+            ModalOrigin::Folder(path) => Some(folder_choice_body(path, cx)),
             _ => modal
                 .spec
                 .detail
@@ -468,17 +473,23 @@ impl Editor {
                 .map(|detail| DialogDescription::new().child(detail).into_any_element()),
         };
         let owner = cx.entity().downgrade();
+        let backdrop = if folder_choice {
+            theme.colors.dialog_backdrop.opacity(0.8)
+        } else {
+            theme.colors.dialog_backdrop
+        };
         let panel = div()
             .id(panel_selector)
             .debug_selector(move || panel_selector.into())
             .occlude()
-            .w(rems(28.0))
+            .w(rems(if folder_choice { 24.0 } else { 28.0 }))
             .max_w_full()
             .max_h(relative(1.0))
             .flex()
             .flex_col()
             .gap_4()
             .p_4()
+            .when(folder_choice, |panel| panel.gap_3())
             .bg(cx.theme().popover)
             .text_color(cx.theme().popover_foreground)
             .border_1()
@@ -488,6 +499,7 @@ impl Editor {
             .child(
                 DialogTitle::new()
                     .flex_shrink_0()
+                    .when(folder_choice, |title| title.text_color(theme.colors.dialog_title))
                     .child(modal.spec.title.clone()),
             )
             .when_some(body, |panel, body| {
@@ -537,7 +549,7 @@ impl Editor {
                         .focus_handle(focus)
                         .layer(modal.layer, true)
                         .p_4()
-                        .backdrop(div().size_full().bg(theme.colors.dialog_backdrop))
+                        .backdrop(div().size_full().bg(backdrop))
                         .popup(panel)
                         .on_ok(move |_, window, cx| {
                             if let Err(error) = confirm_owner.update(cx, |editor, cx| {
@@ -565,11 +577,93 @@ impl Editor {
     }
 }
 
+fn folder_choice_body(path: &std::path::Path, cx: &App) -> AnyElement {
+    let full_path: SharedString = path.to_string_lossy().into_owned().into();
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
+    let show_path = name.is_some();
+    let name = name.map(SharedString::from).unwrap_or_else(|| full_path.clone());
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .min_w_0()
+        .child(
+            Icon::new(IconName::FolderOpen)
+                .small()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .debug_selector(|| "folder-choice-name".into())
+                        .truncate()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name),
+                )
+                .when(show_path, |details| {
+                    details.child(
+                        DialogDescription::new().text_xs().min_w_0().child(
+                            div()
+                                .id("folder-choice-path")
+                                .debug_selector(|| "folder-choice-path".into())
+                                .truncate()
+                                .child(full_path.clone())
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(full_path.clone()).build(window, cx)
+                                }),
+                        ),
+                    )
+                }),
+        )
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Editor, ModalSpec};
     use gpui::TestAppContext;
     use std::{cell::Cell, rc::Rc};
+
+    #[gpui::test]
+    fn folder_choice_groups_the_name_and_path_in_a_compact_dialog(cx: &mut TestAppContext) {
+        use gpui::{px, size};
+
+        crate::editor::tests::common::init_editor_test_app(cx);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+        editor.update(cx, |editor, cx| {
+            let parent = "long-folder-name-".repeat(6);
+            editor.pending_folder_choice = Some(std::env::temp_dir().join(parent).join("工作区"));
+            cx.notify();
+        });
+
+        for viewport_width in [px(900.0), px(330.0)] {
+            cx.simulate_resize(size(viewport_width, px(600.0)));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+
+            let panel = cx.debug_bounds("folder-choice-dialog").expect("文件夹选择弹窗");
+            let old_width = cx.update(|window, _| window.rem_size() * 28.0);
+            let name = cx.debug_bounds("folder-choice-name");
+            let path = cx.debug_bounds("folder-choice-path");
+            assert!(
+                panel.size.width < old_width
+                    && panel.left() >= px(0.0) && panel.right() <= viewport_width
+                    && name.zip(path).is_some_and(|(name, path)| {
+                        name.left() == path.left() && path.right() < panel.right()
+                            && path.top() >= name.bottom()
+                            && path.top() - name.bottom() <= px(6.0)
+                    }),
+                "目录名与路径应紧邻、对齐且留在弹窗内。弹窗 {panel:?}，名称 {name:?}，路径 {path:?}"
+            );
+        }
+    }
 
     /// 删除确认的「确认删除」是破坏性按钮：不做默认（回车落在取消上）、
     /// 带破坏性标记。以前 default_index=0 就是确认位，一次
