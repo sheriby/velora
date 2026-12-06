@@ -5,7 +5,6 @@ pub(crate) enum PreferencesNav {
     File,
     Theme,
     Image,
-    Ai,
     Shortcuts,
     StatusBar,
     Window,
@@ -15,8 +14,6 @@ pub(crate) enum PreferencesNav {
 pub(crate) struct PreferencesWindow {
     pub(super) nav: PreferencesNav,
     pub(super) controls: super::controls::PreferenceControls,
-    pub(super) ai_preferences: Option<super::pages_ai::AiPreferences>,
-    pub(super) ai_preferences_dirty: std::rc::Rc<std::cell::Cell<bool>>,
     pub(super) startup_open: StartupOpenPreference,
     pub(super) check_updates_on_startup: bool,
     pub(super) include_prereleases: bool,
@@ -50,7 +47,7 @@ pub(crate) struct PreferencesWindow {
     pub(super) sidebar_panel: SidebarPanelPreference,
     pub(super) file_history: HistoryPolicy,
     saved_file_history: HistoryPolicy,
-    /// AI 端点与更新检查共用的网络代理；空串表示按系统 / 环境变量走。
+    /// 更新检查与远程图片共用代理，空串沿用系统和环境变量。
     pub(super) proxy_url: String,
     saved_proxy_url: String,
     pub(super) proxy_input: Option<Entity<InputState>>,
@@ -138,8 +135,6 @@ impl PreferencesWindow {
         Self {
             nav: PreferencesNav::File,
             controls: Default::default(),
-            ai_preferences: None,
-            ai_preferences_dirty: Default::default(),
             check_updates_on_startup: preferences.updates.check_on_startup,
             include_prereleases: preferences.updates.include_prereleases,
             saved_check_updates_on_startup: preferences.updates.check_on_startup,
@@ -232,7 +227,7 @@ impl PreferencesWindow {
     }
 
     pub(crate) fn has_unsaved_changes(&self) -> bool {
-        self.controls.has_invalid_number() || self.ai_preferences_dirty.get() || self.check_updates_on_startup != self.saved_check_updates_on_startup
+        self.controls.has_invalid_number() || self.check_updates_on_startup != self.saved_check_updates_on_startup
             || self.include_prereleases != self.saved_include_prereleases
             || self.startup_open != self.saved_startup_open
             || self.selected_theme_id != self.saved_theme_id
@@ -334,11 +329,8 @@ impl PreferencesWindow {
             cx.notify();
             return;
         }
-        self.refresh_ai_preferences_dirty(cx);
         if !self.has_unsaved_changes() { return; }
         self.save_error = None;
-        // AI 页保存失败不再阻断其余偏好：主题/键位等照常落盘，错误单独展示。
-        let ai_save_error = self.save_ai_preferences(cx).err().map(|error| error.to_string());
         let preferences = match save_preferences_from_window(
             self.startup_open,
             &self.selected_theme_id,
@@ -389,11 +381,6 @@ impl PreferencesWindow {
             }
         };
 
-        if let Some(error) = ai_save_error {
-            self.save_error = Some(error);
-            cx.notify();
-        }
-
         // 同步新设置到全局缓存并刷新（roadmap H1）。
         EditorSettings::set_tree_sort(cx, self.tree_sort);
         EditorSettings::set_folder_icon_style(cx, self.folder_icon_style);
@@ -413,15 +400,15 @@ impl PreferencesWindow {
             settings.default_window_height = self.default_window_height;
         });
         EditorSettings::set_updates_in_memory(cx, preferences.updates.clone());
-        // 代理影响 AI 端点、更新检查与远程图片：写盘之后立刻落到环境变量与图片客户端，
-        // 不必等下次启动。值没变就不重复读写配置。
-        self.saved_proxy_url = self.proxy_url.trim().to_string();
-        if EditorSettings::proxy_url(cx) != self.proxy_url.trim() {
-            if let Err(error) = EditorSettings::set_proxy_url(cx, self.proxy_url.clone()) {
-                let strings = cx.global::<I18nManager>().strings().clone();
-                self.save_error = Some(format!("{}: {}", strings.preferences_save_failed_title, error));
-                cx.notify();
-            }
+        // 代理设置保存后立即应用于更新和图片请求。
+        let proxy_url = self.proxy_url.trim();
+        if EditorSettings::proxy_url(cx) != proxy_url
+            && let Err(error) = EditorSettings::set_proxy_url(cx, proxy_url.to_string())
+        {
+            let strings = cx.global::<I18nManager>().strings();
+            self.save_error = Some(format!("{}: {}", strings.preferences_save_failed_title, error));
+        } else {
+            self.saved_proxy_url = proxy_url.to_string();
         }
         self.apply_saved_preferences(preferences, window, cx);
         self.saved_feedback = self.save_error.is_none();

@@ -45,7 +45,7 @@ impl LoadedDocument {
 
 pub(crate) fn normalize_document_text(text: &str) -> String {
     // 磁盘上的文档绝大多数已经是 LF；两次 replace 即使没有命中也会各分配一份
-    // 全文，AI 每读一次文档都要付这笔拷贝。
+    // 全文。
     if !text.contains('\r') {
         return text.to_owned();
     }

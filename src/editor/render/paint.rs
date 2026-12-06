@@ -9,7 +9,7 @@ use crate::editor::vim;
 
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.ai_result_preview && self.modal_key_interceptor.is_none() {
+        if self.modal_key_interceptor.is_none() {
             // 辅助浮层的旧键位先于 keymap 派发；Kit 模态中的输入由焦点范围接管。
             let editor = cx.entity().downgrade();
             let window_handle = window.window_handle();
@@ -22,8 +22,7 @@ impl Render for Editor {
                     }
                     let keystroke = &event.keystroke;
                     let _ = editor.update(cx, |editor, cx| {
-                        let mut consumed = editor.ai_review_key_down(keystroke, window, cx);
-                        consumed = consumed || editor.mermaid_preview_key_down(keystroke, window, cx);
+                        let mut consumed = editor.mermaid_preview_key_down(keystroke, window, cx);
                         consumed = consumed || editor.file_history_key_down(keystroke, cx);
                         if !consumed {
                             consumed = editor.wikilink_completion_key_down(keystroke, cx);
@@ -55,8 +54,8 @@ impl Render for Editor {
                 }));
         }
         #[cfg(not(test))]
-        if !self.ai_result_preview && self.split_parent.is_none() { self.maybe_check_updates_on_startup(window, cx); }
-        if !self.ai_result_preview && self.system_appearance_subscription.is_none() {
+        if self.split_parent.is_none() { self.maybe_check_updates_on_startup(window, cx); }
+        if self.system_appearance_subscription.is_none() {
             self.system_appearance_subscription =
                 Some(cx.observe_window_appearance(window, |_editor, window, cx| {
                     let appearance = window.appearance();
@@ -66,14 +65,9 @@ impl Render for Editor {
                     cx.refresh_windows();
                 }));
         }
-        if !self.ai_result_preview && self.split_parent.is_none() { self.install_close_guard(cx, window); }
-        self.sync_ai_availability(cx);
-        self.sync_ai_settings(cx);
+        if self.split_parent.is_none() { self.install_close_guard(cx, window); }
         self.sync_mermaid_preview_theme(window, cx);
         self.sync_formula_preview_theme(cx);
-        self.sync_ai_task_navigation(cx);
-        self.sync_ai_review_document(cx);
-        self.sync_ai_surface_visibility(cx);
         if self.split_workspace.is_some() {
             return self.render_split_workspace(window, cx);
         }
@@ -86,7 +80,7 @@ impl Render for Editor {
         if self.split_active { self.apply_pending_focus(window, cx); }
         else { self.pending_focus = None; }
         self.apply_pending_scroll_into_view(window, cx);
-        // 命令行浮层的失焦收起：它只由 Enter/Esc 清除过，点了正文或 AI 面板之后
+        // 命令行浮层的失焦收起：它只由 Enter/Esc 清除过，点了正文之后
         // 还挂在底部并继续吃键。
         self.vim_close_cmdline_if_blurred(window, cx);
         self.apply_pending_workspace_search_focus(window, cx);
@@ -99,7 +93,7 @@ impl Render for Editor {
         self.sync_pending_save_as(window, cx);
         self.sync_pending_workspace_tab_activation(window, cx);
         self.sync_pending_decision_modal(window, cx);
-        if !self.ai_result_preview && self.split_parent.is_none() { self.sync_window_edited_state(window); }
+        if self.split_parent.is_none() { self.sync_window_edited_state(window); }
 
         let viewport_bounds = self.scroll_handle.bounds();
         let viewport_size = viewport_bounds.size;
@@ -120,7 +114,7 @@ impl Render for Editor {
             &fonts.markdown_family
         };
         let strings = cx.global::<I18nManager>().strings_arc();
-        if !self.ai_result_preview && self.split_parent.is_none() { self.sync_window_title(window, &strings); }
+        if self.split_parent.is_none() { self.sync_window_title(window, &strings); }
 
         let d = &theme.dimensions;
         let editor_padding = d.editor_padding;
@@ -235,12 +229,12 @@ impl Render for Editor {
         let editor = cx.entity().downgrade();
         // 菜单树一帧一份缓存（get_menus 在平台层深拷整棵树）；macOS 原生
         // 菜单栏下 has_menus 本就不参与行高，直接 false，不再每帧取树。
-        let window_menus = if self.ai_result_preview { None } else { self.window_menus(cx) };
+        let window_menus = self.window_menus(cx);
         let has_menus = window_menus
             .as_ref()
             .is_some_and(|menus| !menus.is_empty());
-        let titlebar_height = if self.ai_result_preview || self.split_parent.is_some() { 0.0 } else { custom_titlebar_height(window, d) };
-        let menu_bar_height = if self.ai_result_preview || self.split_parent.is_some() { 0.0 } else {
+        let titlebar_height = if self.split_parent.is_some() { 0.0 } else { custom_titlebar_height(window, d) };
+        let menu_bar_height = if self.split_parent.is_some() { 0.0 } else {
             in_window_menu_bar_height_for_target_os(std::env::consts::OS, has_menus, d)
         };
         let scroll_trigger_padding = (d.block_min_height * 0.75).max(16.0);
@@ -498,7 +492,7 @@ impl Render for Editor {
         // P4b：行元素只在挂载时从计划构建（旧实现在扫描期为所有组行
         // 预构建元素再丢弃，是超大文档的每帧浪费）。
         let build_row_element = |row: usize| -> AnyElement {
-            let element = match &rows[row].body {
+            match &rows[row].body {
                 RenderedRowBody::Ordinary { entity, .. } => {
                     let index = rows[row].visible_start;
                     let element = div()
@@ -692,8 +686,7 @@ impl Render for Editor {
                             .into_any_element()
                     }
                 }
-            };
-            self.render_ai_review_row(element,rows[row].visible_start..rows[row].visible_end,centered_width,&theme,cx)
+            }
         };
         let take_row = |rows: &mut Vec<AnyElement>, row: usize| {
             rows.push(build_row_element(row));
@@ -968,15 +961,6 @@ impl Render for Editor {
         } else {
             content_area
         };
-        if self.ai_result_preview {
-            return div().size_full().flex().min_h_0().min_w_0()
-                .capture_action(Self::document_listener(cx, Self::on_copy_capture))
-                .capture_action(Self::document_listener(cx, Self::on_cut_capture))
-                .capture_action(Self::document_listener(cx, Self::on_delete_capture))
-                .capture_action(Self::document_listener(cx, Self::on_delete_back_capture))
-                .capture_key_down(Self::document_listener(cx, Self::on_editor_key_down_capture))
-                .child(content_area).into_any_element();
-        }
         let document_tabs = if self.split_parent.is_none() { self.render_document_tabs(&theme, window, cx) } else { None };
         // Document tabs live inside the custom titlebar when it is visible;
         // without one (macOS fullscreen, server-side decorations) they fall
@@ -1050,7 +1034,7 @@ impl Render for Editor {
             .bg(theme.colors.editor_background)
             .font(editor_text_font(&fonts.ui_family))
             .text_size(px(theme.typography.dialog_body_size))
-            .capture_action(Self::document_listener(cx, Self::on_copy_capture))
+            .capture_action(cx.listener(Self::on_copy_capture))
             .on_action(cx.listener(Self::on_registered_menu_action::<SplitEditorLeft>))
             .on_action(cx.listener(Self::on_registered_menu_action::<SplitEditorRight>))
             .on_action(cx.listener(Self::on_registered_menu_action::<SplitEditorUp>))
@@ -1058,68 +1042,61 @@ impl Render for Editor {
             .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::ToggleReadingMode>))
             .on_action(cx.listener(Self::on_registered_menu_action::<FormatDocument>))
             .on_action(cx.listener(Self::on_registered_menu_action::<FileHistory>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<MoveLeft>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<MoveRight>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<WordMoveLeft>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<WordMoveRight>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<Home>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<End>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<BlockUp>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<BlockDown>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<PageUp>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<PageDown>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<JumpToTop>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<JumpToBottom>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<SelectLeft>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<SelectRight>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<WordSelectLeft>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<WordSelectRight>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<SelectHome>))
-            .capture_action(Self::document_listener(cx, Self::on_cursor_motion_capture::<SelectEnd>))
-            .capture_action(Self::document_listener(cx, Self::on_cut_capture))
-            .capture_action(Self::document_listener(cx, Self::on_table_paste_capture))
-            .capture_action(Self::document_listener(cx, Self::on_paste_as_plain_text_capture))
-            .capture_action(Self::document_listener(cx, Self::on_delete_capture))
-            .capture_action(Self::document_listener(cx, Self::on_delete_back_capture))
-            .capture_action(Self::document_listener(cx, Self::on_bold_capture))
-            .capture_action(Self::document_listener(cx, Self::on_italic_capture))
-            .capture_action(Self::document_listener(cx, Self::on_underline_capture))
-            .capture_action(Self::document_listener(cx, Self::on_strikethrough_capture))
-            .capture_action(Self::document_listener(cx, Self::on_highlight_capture))
-            .capture_action(Self::document_listener(cx, Self::on_code_capture))
-            .capture_action(Self::document_listener(cx, Self::on_superscript_capture))
-            .capture_action(Self::document_listener(cx, Self::on_subscript_capture))
-            .capture_action(Self::document_listener(cx, Self::on_clear_format_capture))
-            .capture_action(Self::document_listener(cx, Self::on_link_selection_capture))
-            .capture_action(Self::document_listener(cx, Self::on_insert_image_capture))
-            .capture_action(Self::document_listener(cx, Self::on_heading1_capture))
-            .capture_action(Self::document_listener(cx, Self::on_heading2_capture))
-            .capture_action(Self::document_listener(cx, Self::on_heading3_capture))
-            .capture_action(Self::document_listener(cx, Self::on_heading4_capture))
-            .capture_action(Self::document_listener(cx, Self::on_heading5_capture))
-            .capture_action(Self::document_listener(cx, Self::on_heading6_capture))
-            .capture_action(Self::document_listener(cx, Self::on_paragraph_text_capture))
-            .capture_action(Self::document_listener(cx, Self::on_quote_block_capture))
-            .capture_action(Self::document_listener(cx, Self::on_bullet_list_block_capture))
-            .capture_action(Self::document_listener(cx, Self::on_numbered_list_block_capture))
-            .capture_action(Self::document_listener(cx, Self::on_code_fence_block_capture))
-            .capture_action(Self::document_listener(cx, Self::on_insert_math_block_action))
-            .capture_action(Self::document_listener(cx, Self::on_insert_table_action))
-            .capture_key_down(Self::document_listener(cx, Self::on_editor_key_down_capture))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<MoveLeft>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<MoveRight>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<WordMoveLeft>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<WordMoveRight>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<Home>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<End>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<BlockUp>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<BlockDown>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<PageUp>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<PageDown>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<JumpToTop>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<JumpToBottom>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<SelectLeft>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<SelectRight>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<WordSelectLeft>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<WordSelectRight>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<SelectHome>))
+            .capture_action(cx.listener(Self::on_cursor_motion_capture::<SelectEnd>))
+            .capture_action(cx.listener(Self::on_cut_capture))
+            .capture_action(cx.listener(Self::on_table_paste_capture))
+            .capture_action(cx.listener(Self::on_paste_as_plain_text_capture))
+            .capture_action(cx.listener(Self::on_delete_capture))
+            .capture_action(cx.listener(Self::on_delete_back_capture))
+            .capture_action(cx.listener(Self::on_bold_capture))
+            .capture_action(cx.listener(Self::on_italic_capture))
+            .capture_action(cx.listener(Self::on_underline_capture))
+            .capture_action(cx.listener(Self::on_strikethrough_capture))
+            .capture_action(cx.listener(Self::on_highlight_capture))
+            .capture_action(cx.listener(Self::on_code_capture))
+            .capture_action(cx.listener(Self::on_superscript_capture))
+            .capture_action(cx.listener(Self::on_subscript_capture))
+            .capture_action(cx.listener(Self::on_clear_format_capture))
+            .capture_action(cx.listener(Self::on_link_selection_capture))
+            .capture_action(cx.listener(Self::on_insert_image_capture))
+            .capture_action(cx.listener(Self::on_heading1_capture))
+            .capture_action(cx.listener(Self::on_heading2_capture))
+            .capture_action(cx.listener(Self::on_heading3_capture))
+            .capture_action(cx.listener(Self::on_heading4_capture))
+            .capture_action(cx.listener(Self::on_heading5_capture))
+            .capture_action(cx.listener(Self::on_heading6_capture))
+            .capture_action(cx.listener(Self::on_paragraph_text_capture))
+            .capture_action(cx.listener(Self::on_quote_block_capture))
+            .capture_action(cx.listener(Self::on_bullet_list_block_capture))
+            .capture_action(cx.listener(Self::on_numbered_list_block_capture))
+            .capture_action(cx.listener(Self::on_code_fence_block_capture))
+            .capture_action(cx.listener(Self::on_insert_math_block_action))
+            .capture_action(cx.listener(Self::on_insert_table_action))
+            .capture_key_down(cx.listener(Self::on_editor_key_down_capture))
             .can_drop(|dragged, _window, _cx| dragged.is::<ExternalPaths>())
             .on_drop::<ExternalPaths>(cx.listener(Self::on_external_paths_drop))
-            .on_action(Self::document_listener(cx, Self::on_undo))
-            .on_action(Self::document_listener(cx, Self::on_redo))
-            .on_action(Self::document_listener(cx, Self::on_save_document))
+            .on_action(cx.listener(Self::on_undo))
+            .on_action(cx.listener(Self::on_redo))
+            .on_action(cx.listener(Self::on_save_document))
             .on_action(cx.listener(Self::on_file_history_action))
-            .on_action(cx.listener(Self::on_open_ai_assistant))
-            .on_action(cx.listener(Self::on_toggle_ai_sidebar))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiPolish>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiTranslate>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiSummarize>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiExplain>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiExpand>))
-            .on_action(Self::document_listener(cx, Self::on_save_document_as))
+            .on_action(cx.listener(Self::on_save_document_as))
             .on_action(cx.listener(Self::on_export_html))
             .on_action(cx.listener(Self::on_export_pdf))
             .on_action(cx.listener(Self::on_export_png))
@@ -1199,9 +1176,7 @@ impl Render for Editor {
         let workspace_panel = if self.split_parent.is_none() {
             self.render_workspace_panel(&theme, &strings, window, cx)
         } else { None };
-        let content_area = self.render_ai_workspace(content_area, &theme, window, cx);
         let main_content = self.render_workspace_layout(content_area, workspace_panel, workspace_width, window, cx);
-        let main_content = self.render_ai_sidebar_layout(main_content, &theme, window, cx);
         let base = base.child(div().flex_1().min_h_0().flex().flex_col()
             .pt(px(titlebar_height + menu_bar_height)).child(main_content));
         let status_bar = if self.split_parent.is_none() { self.render_status_bar(&theme, &strings, window, cx) } else { None };
@@ -1256,9 +1231,6 @@ impl Render for Editor {
         } else {
             base
         };
-        let base = if let Some(panel) = self.render_ai_assistant(&theme, window, cx) {
-            base.child(panel)
-        } else { base };
         let base = if let Some(context_menu) =
             self.render_context_menu_overlay(&theme, window, cx)
         {

@@ -549,7 +549,6 @@ impl Editor {
             cx.stop_propagation();
             return;
         }
-        if self.dismiss_ai_panel(window, cx) { cx.stop_propagation(); return; }
         if self.cancel_workspace_name_edit(window, cx) {
             cx.stop_propagation();
             self.dismiss_contextual_overlays(cx);

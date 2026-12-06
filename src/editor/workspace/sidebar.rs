@@ -84,9 +84,6 @@ impl Editor {
     }
 
     fn refocus_workspace_document(&mut self, cx: &mut Context<Self>) {
-        if self.refocus_visible_ai_review(cx) {
-            return;
-        }
         let focus = |editor: &mut Editor, cx: &mut Context<Editor>| {
             if let Some(entity_id) = editor.current_edit_target_entity_id_from_state(cx) {
                 editor.focus_block(entity_id);
@@ -139,19 +136,6 @@ impl Editor {
         let available =
             window.viewport_size().width - WORKSPACE_ACTIVITY_WIDTH.to_pixels(window.rem_size());
         clamp_workspace_panel_width(width, f32::from(available))
-    }
-
-    pub(crate) fn workspace_navigation_width(&self, window: &Window, cx: &App) -> Pixels {
-        let width = |editor: &Editor| {
-            if editor.workspace.is_open {
-                WORKSPACE_ACTIVITY_WIDTH.to_pixels(window.rem_size())
-                    + px(editor.current_workspace_panel_width(window, cx))
-            } else {
-                px(0.0)
-            }
-        };
-        self.active_split_editor()
-            .map_or_else(|| width(self), |active| width(active.read(cx)))
     }
 
     pub(crate) fn render_workspace_layout(

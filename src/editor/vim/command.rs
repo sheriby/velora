@@ -78,7 +78,7 @@ impl Editor {
         }
     }
 
-    /// 命令行只在输入框持焦时停留并接管按键：点了正文、AI 面板或别的窗口就要
+    /// 命令行只在输入框持焦时停留并接管按键：点了正文或别的窗口就要
     /// 收起。旧写法只由 Enter/Esc 清除，失焦后浮层还挂在底部并继续吃键。
     pub(crate) fn vim_close_cmdline_if_blurred(
         &mut self,
@@ -907,8 +907,7 @@ pub(super) fn vim_cmdline_key_down(
             .input
             .update(cx, |input, cx| input.marked_text_range(window, cx).is_some())
     {
-        // 组词期间 Enter/Esc 属于输入法：抢下来会把组合中的字连丢掉。判据与
-        // AI 输入区同一处（marked_text_range）。
+        // 组词期间 Enter/Esc 属于输入法：抢下来会把组合中的字连丢掉。
         return false;
     }
     if keystroke.key == "up" || keystroke.key == "down" {

@@ -12,7 +12,7 @@ Velora is a native Markdown editor built on Rust and GPUI: no Electron, no WebVi
 
 ![Live WYSIWYG Markdown editing: inline styles, tables, code highlighting and LaTeX](assets/screenshots/editor.png)
 
-More screenshots: [Chat from a selection](assets/screenshots/ai-selection-chat.png) · [Workspace and tabs](assets/screenshots/workspace.png) · [Split panes](assets/screenshots/workspace-split.png) · [Formula editor](assets/screenshots/formula-editor.png) · [Six built-in themes](assets/screenshots/themes.png)
+More screenshots: [Workspace and tabs](assets/screenshots/workspace.png) · [Split panes](assets/screenshots/workspace-split.png) · [Formula editor](assets/screenshots/formula-editor.png) · [Six built-in themes](assets/screenshots/themes.png)
 
 ## ✨ Features
 
@@ -28,13 +28,6 @@ More screenshots: [Chat from a selection](assets/screenshots/ai-selection-chat.p
 - **Vim mode** (off by default, one switch in Settings) — modal editing modeled on Zed: Normal, Insert, Replace and character/line/block Visual modes with operators and text objects, registers, macros, marks, search, the `:` command line and dot-repeat; map sequences such as `jj` to Esc in `config.toml`. See the [Vim mode guide](docs/vim.md).
 - **VS Code–style find & replace** — powered by ripgrep's engine, in-process: case, whole-word, regex (multi-line patterns included) and fuzzy matching; every match is highlighted while the panel is open, and the result list, highlighting, jumping and replace-all read the same match table.
 - **Syntax highlighting** — Rust, JavaScript/TypeScript, C/C++, C#, Go, Java, PHP, Python, Ruby, HTML/CSS, JSON, YAML, TOML and Bash; other text files open and edit as plain text.
-
-### AI document assistant
-
-- **On demand** — open a movable floating conversation from a selection, the editor context menu or `⌘J` / `Ctrl+J`; move the same conversation to the sidebar when needed.
-- **Markdown tasks** — summarize, explain, translate, polish and expand, with other tasks handled through conversation; search workspace notes as needed, use `@file` / `@folder` to choose sources, and navigate to references.
-- **Review before applying** — keep reading results in the conversation and review additions and deletions in place, switch files in the review list, and accept or reject individual edits, files or all changes; accepted edits support normal undo. Reading mode still allows questions and proposals.
-- **Your models and instructions** — multiple connections, API keys in the configuration file, custom instructions and Skills loaded on demand. Sessions and pending changes stay local; configure models in Preferences → AI and use the assistant's `⋯` menu for history, instructions and Skills. See the [AI usage guide](docs/ai.md).
 
 ### Workspace & knowledge
 
@@ -84,7 +77,6 @@ macOS keys shown; Ctrl-based equivalents work on other platforms. Shortcuts are 
 | Keys | Action |
 | --- | --- |
 | `⌘P` | Quick file switcher |
-| `⌘J` | AI document assistant |
 | `⇧⌘P` | Command palette |
 | `⌘F` | Find & replace (`⌘G` next match, `⇧⌘G` previous) |
 | `⌃Tab` | Toggle WYSIWYG / source mode |
@@ -147,12 +139,12 @@ The main `config.toml` sections:
 | Section | Keys | Controls |
 | --- | --- | --- |
 | `[window]` | `default_window_width`, `default_window_height`, `open_position`, `remember_bounds`, `zoom_percent` | Default size, centered vs. remembered opening position, window memory, UI zoom |
-| `[editor]` | `tree_sort`, `autosave`, `autosave_debounce_ms`, `new_file_template`, `smart_punctuation`, `show_selection_toolbar`, `external_change_policy`, `delete_policy`, `workspace_sidebar_width`, `proxy_url` | File-tree sort, autosave on/off, autosave interval, new-file template (`{date}` expands), smart punctuation, selection toolbar on/off (default on), external-change handling, Trash vs. permanent delete, sidebar width, network proxy for AI endpoints and update checks |
+| `[editor]` | `tree_sort`, `autosave`, `autosave_debounce_ms`, `new_file_template`, `smart_punctuation`, `show_selection_toolbar`, `external_change_policy`, `delete_policy`, `workspace_sidebar_width`, `proxy_url` | File-tree sort, autosave on/off, autosave interval, new-file template (`{date}` expands), smart punctuation, selection toolbar on/off (default on), external-change handling, Trash vs. permanent delete, sidebar width, network proxy for update checks and remote images |
 | `[export]` | `theme` | `current` / `light` / `dark` for exported HTML, PDF and PNG |
 | `[updates]` | `check_on_startup`, `include_prereleases` | Check for updates at startup; include prerelease versions |
 | `[vim]` | `enable`, `timeout_ms`, `use_system_clipboard`, `[[vim.keymap]]` | Vim mode toggle, multi-key mapping timeout, system clipboard sync and custom mappings; see the [Vim mode guide](docs/vim.md) |
 
-`proxy_url` accepts `http://`, `https://` and `socks5://` addresses (for example `http://127.0.0.1:7890`). When set, AI requests, update checks and remote image downloads go through it; when empty, Velora keeps the system settings and `HTTPS_PROXY` / `HTTP_PROXY` environment variables untouched. It is also editable in the preferences window (AI page).
+`proxy_url` accepts `http://`, `https://` and `socks5://` addresses (for example `http://127.0.0.1:7890`). When set, update checks and remote image downloads go through it; when empty, Velora keeps the system settings and `HTTPS_PROXY` / `HTTP_PROXY` environment variables untouched. It is also editable in the File page in Preferences.
 
 ## 🙏 Acknowledgements
 

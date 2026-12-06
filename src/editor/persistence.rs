@@ -325,15 +325,6 @@ fn autosave_payload(document: &PendingAutosaveDocument, disk_raw: &[u8]) -> Vec<
     }
 }
 
-pub(crate) fn file_content_version(markdown: &str) -> u64 {
-    // 没有 CR 就不必为规范化再拷一份全文：AI 的每次 read_document 都会算版本。
-    if !markdown.contains('\r') {
-        return file_content_version_normalized(markdown);
-    }
-    let normalized = markdown.replace("\r\n", "\n").replace('\r', "\n");
-    file_content_version_normalized(&normalized)
-}
-
 /// P7：对已规范化文本直接哈希（调用方保证输入无 `\r`），
 /// 免掉一次全文拷贝。
 pub(super) fn file_content_version_normalized(markdown: &str) -> u64 {
@@ -1599,25 +1590,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    /// 版本按规范化后的换行计算：同一份内容的 LF / CRLF / 裸 CR 必须同版本，
-    /// 否则 AI 的读取记录会在换行风格变化后误判「内容已变化」。
-    #[test]
-    fn content_version_ignores_line_ending_style() {
-        let lf = "a\nb\nc";
-        assert_eq!(
-            super::file_content_version(lf),
-            super::file_content_version("a\r\nb\r\nc")
-        );
-        assert_eq!(
-            super::file_content_version(lf),
-            super::file_content_version("a\rb\rc")
-        );
-        assert_ne!(
-            super::file_content_version(lf),
-            super::file_content_version("a\nb\nc ")
-        );
-    }
-
     /// 保存侧与标签侧「同一个文件的那条路径键」必须由同一个函数给出。
     ///
     /// 保存侧当时各自调 `std::fs::canonicalize`，标签那两处走 `file_url::canonical_path`
@@ -1626,7 +1598,7 @@ mod tests {
     /// 标签那把键相等」的形状，不按平台写死：路径不存在时 canonicalize 原样返回，前缀
     /// 就留在键里——macOS 上也测得出。
     #[test]
-    fn review_write_target_uses_the_same_path_key_as_the_tab_registry() {
+    fn write_target_uses_the_same_path_key_as_the_tab_registry() {
         for path in [
             PathBuf::from(r"\\?\C:\definitely\missing\notes.md"),
             PathBuf::from(r"\\?\UNC\server\share\notes.md"),

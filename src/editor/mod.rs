@@ -31,7 +31,6 @@ use crate::components::{
     TableData, TableRuntime, UndoCaptureKind, serialize_table_cell_markdown,
 };
 mod buffer;
-mod ai_assistant;
 mod clipboard_ops;
 mod close;
 mod context_menu;
@@ -88,13 +87,6 @@ pub(crate) struct SessionCreatedImage {
 }
 
 pub struct Editor {
-    ai_session: Option<ai_assistant::AiSession>,
-    ai_task_sessions: Vec<ai_assistant::AiSession>,
-    ai_sidebar_layout: Option<ai_assistant::AiSidebarLayout>,
-    ai_result_preview: bool,
-    ai_surface_visible: std::rc::Rc<std::cell::Cell<bool>>,
-    ai_review_marks: Vec<ai_assistant::inline_review::ReviewMark>,
-    ai_review_binding: Option<ai_assistant::inline_review::ReviewBinding>,
     /// vim 会话（模式/寄存器/标记/宏）。`vim_enabled` 为假时所有路径直通。
     vim: vim::VimState,
     vim_enabled: bool,
@@ -977,13 +969,6 @@ impl Editor {
             focus_mode: false,
             typewriter_mode: false,
             reading_mode: std::rc::Rc::new(std::cell::Cell::new(false)),
-            ai_session: None,
-            ai_task_sessions: Vec::new(),
-            ai_sidebar_layout: None,
-            ai_result_preview: false,
-            ai_surface_visible: Default::default(),
-            ai_review_marks: Vec::new(),
-            ai_review_binding: None,
             vim: vim::VimState {
                 mode: if vim_enabled {
                     vim::VimMode::Normal

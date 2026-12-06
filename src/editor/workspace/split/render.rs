@@ -67,15 +67,13 @@ impl Editor {
         }));
         let document = if let Some(layout) = self.split_workspace.as_ref().map(|workspace| workspace.layout.clone()) {
             let mut index = 0;
-            let groups = Self::render_group_node(&layout, &mut index, cx);
-            self.render_ai_workspace(groups, &theme, window, cx)
+            Self::render_group_node(&layout, &mut index, cx)
         } else {
             div().into_any_element()
         };
         let main = active.update(cx, |editor, cx| {
             editor.render_workspace_layout(document, sidebar, workspace_width, window, cx)
         });
-        let main = self.render_ai_sidebar_layout(main, &theme, window, cx);
         let menus = self.window_menus(cx).filter(|menus| !menus.is_empty());
         let leading = (crate::editor::render::supports_hamburger_menu() && menus.is_some())
             .then(|| self.render_hamburger_menu_button(&theme, cx));
@@ -116,7 +114,6 @@ impl Editor {
                     .child(tabs),
             );
         }
-        if let Some(panel) = self.render_ai_assistant(&theme, window, cx) { root = root.child(deferred(panel).with_priority(10)); }
         if let Some(menus) = menus {
             if let Some(menu) = self.render_hamburger_menu_panel(&theme, cx, &menus, height) {
                 root = root.child(deferred(menu).with_priority(20));
@@ -151,13 +148,6 @@ impl Editor {
             }
         }
         root = root
-            .on_action(cx.listener(Self::on_open_ai_assistant))
-            .on_action(cx.listener(Self::on_toggle_ai_sidebar))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiPolish>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiTranslate>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiSummarize>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiExplain>))
-            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::AiExpand>))
             .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::ToggleReadingMode>))
             .on_action(cx.listener(Self::on_dismiss_transient_ui))
             .on_action(cx.listener(Self::forward_split_action::<SplitEditorLeft>))

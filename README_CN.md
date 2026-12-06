@@ -12,7 +12,7 @@ Velora 是基于 Rust 与 GPUI 构建的原生 Markdown 编辑器：无 Electron
 
 ![实时所见即所得编辑：行内样式、表格、代码高亮与 LaTeX 公式](assets/screenshots/editor.png)
 
-更多截图：[选中后对话](assets/screenshots/ai-selection-chat.png) · [工作区与多标签页](assets/screenshots/workspace.png) · [分屏阅读与编辑](assets/screenshots/workspace-split.png) · [公式编辑器](assets/screenshots/formula-editor.png) · [六套内置主题](assets/screenshots/themes.png)
+更多截图：[工作区与多标签页](assets/screenshots/workspace.png) · [分屏阅读与编辑](assets/screenshots/workspace-split.png) · [公式编辑器](assets/screenshots/formula-editor.png) · [六套内置主题](assets/screenshots/themes.png)
 
 ## ✨ 功能
 
@@ -28,13 +28,6 @@ Velora 是基于 Rust 与 GPUI 构建的原生 Markdown 编辑器：无 Electron
 - **Vim 模式**（默认关闭，设置中一键开启）——参考 Zed 实现的模态编辑：普通、插入、替换与字符/行/块状可视模式，支持操作符与文本对象、寄存器、宏、标记、搜索、`:` 命令行与点重复；可在 `config.toml` 中把 `jj` 一类序列映射为 Esc。详见 [Vim 模式](docs/vim.md)。
 - **VS Code 风格查找替换**——匹配交给 ripgrep 的引擎（进程内调用）：大小写、全词、正则与模糊，正则可跨行；面板打开时正文实时高亮全部匹配，结果列表、高亮、跳转与全部替换读同一张命中表。
 - **语法高亮**——Rust、JavaScript/TypeScript、C/C++、C#、Go、Java、PHP、Python、Ruby、HTML/CSS、JSON、YAML、TOML 与 Bash；其他文本文件按纯文本打开编辑。
-
-### AI 文档助手
-
-- **按需唤起**——选区工具栏、正文右键或 `⌘J` / `Ctrl+J` 打开浮动对话，可拖动，也可将同一段对话移至侧栏继续。
-- **围绕 Markdown 工作**——摘要、解释、翻译、润色和扩写五个快捷指令，其余需求通过对话完成；按任务搜索工作区，使用 `@文件` / `@目录` 指定资料，查看来源并跳转。
-- **先审阅后修改**——阅读结果留在对话，写作修改在正文原位标出增删，跨文档修改从文件列表切换，可逐处／单篇／全部接受或拒绝；接受后可以正常撤销。阅读模式下仍可问答与生成提议。
-- **自备模型与可复用任务**——多连接、配置文件中的 API Key、自定义指令和按需加载的 Skills；会话与未接受修改保存在本地。在「偏好设置 → AI」中配置模型，助手的 `⋯` 菜单管理历史、指令和 Skills。详见 [AI 使用指南](docs/ai.md)。
 
 ### 工作区与知识管理
 
@@ -86,7 +79,6 @@ Velora 是基于 Rust 与 GPUI 构建的原生 Markdown 编辑器：无 Electron
 | 按键 | 动作 |
 | --- | --- |
 | `⌘P` | 快速切换文件 |
-| `⌘J` | AI 文档助手 |
 | `⇧⌘P` | 命令面板 |
 | `⌘F` | 查找与替换（`⌘G` 下一个匹配，`⇧⌘G` 上一个） |
 | `⌃Tab` | 切换所见即所得 / 源码模式 |
@@ -149,11 +141,13 @@ GitHub Releases 在每个包旁显示其 SHA-256 摘要。macOS 可执行 `shasu
 | 分节 | 键 | 控制 |
 | --- | --- | --- |
 | `[window]` | `default_window_width`、`default_window_height`、`open_position`、`remember_bounds`、`zoom_percent` | 默认尺寸、居中还是记住位置打开、窗口记忆、界面缩放 |
-| `[editor]` | `tree_sort`、`autosave`、`autosave_debounce_ms`、`new_file_template`、`smart_punctuation`、`show_selection_toolbar`、`external_change_policy`、`delete_policy`、`workspace_sidebar_width` | 文件树排序、自动保存开关（关掉只停写文件，恢复快照与外部改动检测照跑）、自动保存间隔、新建文件模板（`{date}` 会展开）、智能标点、选中时显示工具栏（默认开）、外部变更处理、移入废纸篓还是永久删除、侧栏宽度 |
+| `[editor]` | `tree_sort`、`autosave`、`autosave_debounce_ms`、`new_file_template`、`smart_punctuation`、`show_selection_toolbar`、`external_change_policy`、`delete_policy`、`workspace_sidebar_width`、`proxy_url` | 文件树排序、自动保存开关（关掉只停写文件，恢复快照与外部改动检测照跑）、自动保存间隔、新建文件模板（`{date}` 会展开）、智能标点、选中时显示工具栏（默认开）、外部变更处理、移入废纸篓还是永久删除、侧栏宽度、更新检查与远程图片的网络代理 |
 | `[file_history]` | `interval_minutes`、`max_entries`、`retention_days` | 自动快照最少间隔（默认 5 分钟）、每文件数量上限（默认 30 条）、保留天数（默认 7 天）；手动保存和恢复前检查点不受间隔限制，所有版本共同受数量与天数上限约束 |
 | `[export]` | `theme` | 导出 HTML、PDF 与 PNG 时使用 `current` / `light` / `dark` |
 | `[updates]` | `check_on_startup`、`include_prereleases` | 启动时检查更新；包含预发布版本 |
 | `[vim]` | `enable`、`timeout_ms`、`use_system_clipboard`、`[[vim.keymap]]` | Vim 模式开关、多键映射超时、系统剪贴板同步与自定义映射；见 [Vim 模式](docs/vim.md) |
+
+`proxy_url` 支持 `http://`、`https://` 和 `socks5://` 地址，可以在「偏好设置 → 文件」中修改。留空时沿用系统代理和环境变量设置。
 
 ## 🙏 致谢
 

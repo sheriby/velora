@@ -47,7 +47,7 @@ const CODE_SIZE: f32 = 11.0;
 const SEPARATOR_WIDTH: f32 = 1.0;
 const SEPARATOR_HEIGHT: f32 = 16.0;
 /// 一条上的子元素个数：「段落」一颗、六颗行内格式、链接、清除格式，再加两条分节线。
-const SLOT_COUNT: f32 = FORMAT_BUTTONS.len() as f32 + 6.0;
+const SLOT_COUNT: f32 = FORMAT_BUTTONS.len() as f32 + 5.0;
 
 /// 「段落」那颗的宽度：图标 + 间距 + 箭头 + 左右各一份留白。
 const HEADING_BUTTON_WIDTH: f32 =
@@ -69,13 +69,7 @@ pub(crate) enum SelectionToolbarCommand {
 #[derive(Default)]
 pub(crate) struct SelectionToolbarState {
     panel_bounds: Option<Bounds<Pixels>>,
-    open_menu: Option<SelectionToolbarMenu>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SelectionToolbarMenu {
-    Paragraph,
-    Ai,
+    paragraph_menu_open: bool,
 }
 
 impl SelectionToolbarState {
@@ -143,8 +137,7 @@ impl Editor {
         if !crate::config::EditorSettings::show_selection_toolbar(cx) {
             return None;
         }
-        if self.ai_surface_visible.get()
-            || self.view_mode != ViewMode::Rendered
+        if self.view_mode != ViewMode::Rendered
             || !self.writes_through_the_buffer()
         {
             return None;
@@ -183,7 +176,7 @@ impl Editor {
         // 子元素之间各一个间距；`SLOT_COUNT` 与 `render_selection_toolbar` 里挂的顺序一致。
         // 边框那一份也要算进来：gpui 的描边画在边界之内，不算就会让最后一颗顶到边线上，
         // 与菜单面板截字是同一处漏算。
-        let squares = (FORMAT_BUTTONS.len() as f32 + 3.0) * BUTTON_SIZE;
+        let squares = (FORMAT_BUTTONS.len() as f32 + 2.0) * BUTTON_SIZE;
         let separators = SEPARATOR_WIDTH * 2.0;
         let border = theme.dimensions.dialog_border_width * 2.0;
         let width = PANEL_PADDING * 2.0
@@ -276,126 +269,59 @@ impl Editor {
             self.selection_toolbar = None;
             return None;
         }
-        let ai_enabled = crate::ai::settings::AiFeature::enabled(cx);
-        if self.is_read_only() && !ai_enabled {
+        if self.is_read_only() {
             self.selection_toolbar = None;
             return None;
         }
-        let mut size = if self.is_read_only() {
-            size(
-                px(BUTTON_SIZE + 2.0 * PANEL_PADDING + 2.0 * theme.dimensions.dialog_border_width),
-                px(BUTTON_SIZE + 2.0 * PANEL_PADDING + 2.0 * theme.dimensions.dialog_border_width),
-            )
-        } else {
-            Self::toolbar_size(theme)
-        };
-        if !self.is_read_only() && !ai_enabled {
-            size.width -= px(BUTTON_SIZE + BUTTON_GAP);
-        }
+        let size = Self::toolbar_size(theme);
         let origin = Self::toolbar_origin(selection, size, viewport);
 
-        let open_menu = self
+        let paragraph_menu_open = self
             .selection_toolbar
             .as_ref()
-            .and_then(|state| state.open_menu);
-        let open_menu = open_menu.filter(|menu| *menu != SelectionToolbarMenu::Ai || ai_enabled);
-        let menu = open_menu.map(|kind| {
-            let (rows, selector) = match kind {
-                SelectionToolbarMenu::Paragraph => (
-                    self.document_submenu_rows(DocumentSubmenu::Paragraph, cx),
-                    "editor-toolbar-heading-menu",
-                ),
-                SelectionToolbarMenu::Ai => (
-                    self.document_submenu_rows(DocumentSubmenu::Ai, cx),
-                    "editor-toolbar-ai-menu",
-                ),
-            };
-            let mut geometry =
-                DocumentMenuGeometry::measure_in_window(&rows, &strings, theme, window, cx);
-            let mut anchor = origin;
-            if kind == SelectionToolbarMenu::Ai {
-                geometry.size.width = geometry.size.width.max(px(144.0));
-                anchor.x = (origin.x + size.width - geometry.size.width).max(px(VIEWPORT_MARGIN));
-            }
+            .is_some_and(|state| state.paragraph_menu_open);
+        let menu = paragraph_menu_open.then(|| {
+            let rows = self.document_submenu_rows(DocumentSubmenu::Paragraph, cx);
+            let geometry = DocumentMenuGeometry::measure_in_window(&rows, &strings, theme, window, cx);
             let (_, menu_origin) =
-                Self::heading_menu_offsets(anchor, size, geometry.size, viewport);
-            (rows, geometry, menu_origin, selector)
+                Self::heading_menu_offsets(origin, size, geometry.size, viewport);
+            (rows, geometry, menu_origin)
         });
 
         let state = self.selection_toolbar.get_or_insert_default();
-        state.open_menu = open_menu;
         let mut panel = Bounds::new(origin, size);
-        if let Some((_, geometry, menu_origin, _)) = menu.as_ref() {
+        if let Some((_, geometry, menu_origin)) = menu.as_ref() {
             panel = panel.union(&Bounds::new(*menu_origin, geometry.size));
         }
         state.panel_bounds = Some(panel);
 
         let mut toolbar = Self::toolbar_panel(theme, origin, size);
-        if self.is_read_only() {
-            toolbar = toolbar.child(self.ai_toolbar_button(theme, cx));
-        } else {
-            toolbar = toolbar.child(self.heading_button(
-                &strings,
-                theme,
-                open_menu == Some(SelectionToolbarMenu::Paragraph),
-                cx,
-            ));
-            toolbar = toolbar.child(Self::toolbar_separator(theme));
-            for (format, id) in FORMAT_BUTTONS {
-                toolbar = toolbar.child(self.format_button(format, id, &strings, theme, cx));
-            }
-            toolbar = toolbar.child(Self::toolbar_separator(theme));
-            toolbar = toolbar.child(self.link_button(&strings, theme, cx));
-            if ai_enabled {
-                toolbar = toolbar.child(self.ai_toolbar_button(theme, cx));
-            }
-            let clear_enabled = self.clear_format_is_available(cx);
-            toolbar = toolbar.child(self.clear_format_button(&strings, theme, clear_enabled, cx));
+        toolbar = toolbar.child(self.heading_button(
+            &strings,
+            theme,
+            paragraph_menu_open,
+            cx,
+        ));
+        toolbar = toolbar.child(Self::toolbar_separator(theme));
+        for (format, id) in FORMAT_BUTTONS {
+            toolbar = toolbar.child(self.format_button(format, id, &strings, theme, cx));
         }
-        if let Some((rows, geometry, menu_origin, selector)) = menu.as_ref() {
+        toolbar = toolbar.child(Self::toolbar_separator(theme));
+        toolbar = toolbar.child(self.link_button(&strings, theme, cx));
+        let clear_enabled = self.clear_format_is_available(cx);
+        toolbar = toolbar.child(self.clear_format_button(&strings, theme, clear_enabled, cx));
+        if let Some((rows, geometry, menu_origin)) = menu.as_ref() {
             toolbar = toolbar.child(self.toolbar_menu_panel(
                 theme,
                 &strings,
                 rows,
                 geometry.size.width,
                 *menu_origin - origin,
-                selector,
+                "editor-toolbar-heading-menu",
                 cx,
             ));
         }
         Some(toolbar.into_any_element())
-    }
-
-    fn ai_toolbar_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Button {
-        let label = cx
-            .global::<crate::i18n::I18nManager>()
-            .strings()
-            .ai_assistant
-            .clone();
-        Button::new("toolbar-ai")
-            .ghost()
-            .small()
-            .compact()
-            .size(px(BUTTON_SIZE))
-            .px(px(0.0))
-            .text_size(px(11.0))
-            .text_color(theme.colors.dialog_title)
-            .rounded(px(4.0))
-            .debug_selector(|| "toolbar-ai".into())
-            .accessibility_label(label.clone())
-            .tooltip(label)
-            .child("AI")
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|editor, _, _, cx| {
-                if let Some(state) = editor.selection_toolbar.as_mut() {
-                    state.open_menu = if state.open_menu == Some(SelectionToolbarMenu::Ai) {
-                        None
-                    } else {
-                        Some(SelectionToolbarMenu::Ai)
-                    };
-                    cx.notify();
-                }
-            }))
     }
 
     fn toolbar_panel(theme: &Theme, origin: Point<Pixels>, size: Size<Pixels>) -> Stateful<Div> {
@@ -462,11 +388,7 @@ impl Editor {
                 let Some(state) = editor.selection_toolbar.as_mut() else {
                     return;
                 };
-                state.open_menu = if state.open_menu == Some(SelectionToolbarMenu::Paragraph) {
-                    None
-                } else {
-                    Some(SelectionToolbarMenu::Paragraph)
-                };
+                state.paragraph_menu_open = !state.paragraph_menu_open;
                 cx.notify();
             }))
             .into_any_element()
@@ -751,10 +673,8 @@ impl Editor {
                         None,
                     );
                     if *enabled {
-                        row.on_click(cx.listener(move |editor, _event, window, cx| {
-                            if let DocumentMenuCommand::Ai(action) = command {
-                                editor.open_ai_assistant(action, window, cx);
-                            } else if let Some(target) = command.as_block_target() {
+                        row.on_click(cx.listener(move |editor, _event, _, cx| {
+                            if let Some(target) = command.as_block_target() {
                                 editor.run_selection_toolbar_command(
                                     SelectionToolbarCommand::Paragraph(target),
                                     cx,
@@ -800,7 +720,7 @@ impl Editor {
         let closed = self
             .selection_toolbar
             .as_mut()
-            .is_some_and(|state| state.open_menu.take().is_some());
+            .is_some_and(|state| std::mem::take(&mut state.paragraph_menu_open));
         if closed {
             cx.notify();
         }

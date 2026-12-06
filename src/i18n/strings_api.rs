@@ -163,7 +163,6 @@ impl I18nStrings {
             preferences_system_font: "系统字体".into(),
             preferences_nav_shortcuts: "快捷键".into(),
             preferences_nav_image: "图片".into(),
-            preferences_nav_ai: "AI（Beta）".into(),
             preferences_nav_status_bar: "状态栏".into(),
             preferences_nav_window: "窗口".into(),
             preferences_window_zoom: "界面缩放".into(),
@@ -499,131 +498,6 @@ impl I18nStrings {
         strings.preferences_image_paste_copy_to_assets_folder = "复制图片到 ./assets 文件夹".into();
         strings.preferences_image_paste_copy_to_named_assets_folder =
             "复制图片到 ./${filename}.assets 文件夹".into();
-        strings.ai_assistant = "AI 助手".into();
-        strings.ai_sidebar = "AI 侧边栏".into();
-        strings.preferences_ai_add_connection = "新增连接".into();
-        strings.preferences_ai_protocol = "接口协议".into();
-        strings.preferences_ai_enabled = "启用 AI".into();
-        strings.preferences_ai_connections = "连接".into();
-        strings.preferences_ai_instructions = "指令".into();
-        strings.preferences_ai_writing_preferences = "通用写作偏好".into();
-        strings.preferences_ai_restore_instruction = "恢复默认".into();
-        strings.preferences_ai_custom_provider = "自定义服务".into();
-        strings.preferences_ai_advanced = "高级".into();
-        strings.preferences_ai_key_required = "请填写 API Key".into();
-        strings.preferences_ai_model_required = "请填写模型名称".into();
-        strings.preferences_ai_context_invalid = "上下文预算应在 4096 到 2000000 之间".into();
-        strings.preferences_ai_url_invalid = "请填写不含账号密码的 HTTP 或 HTTPS 服务地址".into();
-        strings.preferences_ai_default_connection = "默认连接".into();
-        strings.ai_feature_disabled = "AI 尚未启用".into();
-        strings.ai_error_timeout = "任务超时，已保留完成的内容，可以继续讨论".into();
-        strings.ai_error_stopped = "任务已停止".into();
-        strings.ai_error_length = "回答因长度上限被截断，可以继续生成".into();
-        strings.ai_error_budget = "任务已达到执行预算，可以继续讨论".into();
-        strings.ai_error_model_failed = "模型未能完成请求".into();
-        strings.ai_error_tool_arguments = "模型生成的工具参数不完整，工具没有执行（常见原因是输出被截断）。原始内容：".into();
-        strings.ai_error_no_selection = "请先选择需要处理的文字".into();
-        strings.ai_error_instruction_incomplete = "请输入指令名称和内容".into();
-        strings.ai_error_reference_closed = "引用的未保存文档已关闭".into();
-        strings.ai_error_reference_missing = "引用文档已不存在或超出工作区".into();
-        strings.ai_error_return_to_document = "请回到任务所属文档继续，或重新发起任务".into();
-        strings.ai_error_document_excluded = "当前文档已从 AI 资料中排除".into();
-        strings.ai_error_read_only_accept = "阅读模式下不能应用修改".into();
-        strings.ai_error_owner_closed = "此修改对应的文档已关闭或不在当前窗口，请重新打开后再接受".into();
-        strings.ai_error_settings_readonly = "AI 配置读取失败，已阻止修改写入，请先修复配置文件".into();
-        strings.preferences_ai_conflict = "AI 配置已被其他窗口修改，请关闭本页后重新打开再保存".into();
-        strings.preferences_ai_insecure_http = "该地址使用明文 HTTP 且不是本机服务，API Key 会在网络上暴露".into();
-        strings.ai_panel_translate_default = "简体中文".into();
-        strings.ai_action_expand = "扩写".into();
-        strings.ai_action_explain = "解释".into();
-        strings.ai_panel_send = "发送".into();
-        strings.ai_panel_settings = "设置…".into();
-        strings.ai_panel_model = "切换本次连接".into();
-        strings.ai_panel_accept_all = "全部接受".into();
-        strings.ai_panel_accept_file = "接受".into();
-        strings.ai_panel_reject = "拒绝".into();
-        strings.ai_panel_discard = "丢弃修改".into();
-        strings.ai_panel_reload = "重新加载".into();
-        strings.ai_panel_disabled = "已禁用".into();
-        strings.ai_panel_instructions = "自定义指令".into();
-        strings.ai_panel_exclusions = "排除的文件或目录（逗号分隔）".into();
-        strings.ai_panel_save = "保存".into();
-        strings.ai_panel_history = "历史任务".into();
-        strings.ai_history_empty = "暂无历史记录".into();
-        strings.ai_history_conversations = "对话".into();
-        strings.ai_history_rename = "重命名对话".into();
-        strings.ai_history_export = "导出为 Markdown".into();
-        strings.ai_history_cleanup = "清理未置顶的旧对话".into();
-        strings.ai_history_total = "共 {count} 条 · {size}".into();
-        strings.ai_history_quick_commands = "快捷指令".into();
-        strings.ai_panel_new_chat = "新任务".into();
-        strings.ai_panel_copy = "复制".into();
-        strings.ai_panel_latest = "最新消息".into();
-        strings.ai_diagram_preview = "预览图表".into();
-        strings.ai_sources_empty = "暂无引用来源".into();
-        strings.ai_source_line = "第 {line} 行".into();
-        strings.ai_panel_sources = "来源".into();
-        strings.ai_panel_enable_skill = "启用任务说明".into();
-        strings.ai_panel_use_skill = "使用".into();
-        strings.ai_skills_empty = "暂无任务说明".into();
-        strings.ai_skills_scope_user = "个人".into();
-        strings.ai_skills_scope_workspace = "工作区".into();
-        strings.ai_panel_skills = "任务说明".into();
-        strings.ai_panel_save_instruction = "保存指令".into();
-        strings.ai_panel_instruction_name = "指令名称".into();
-        strings.ai_panel_instruction_body = "指令内容".into();
-        strings.ai_panel_target_language = "译为".into();
-        strings.ai_panel_context_budget = "上下文预算".into();
-        strings.ai_review_title = "修改审阅".into();
-        strings.ai_panel_dock = "移至侧栏".into();
-        strings.ai_panel_dock_unavailable = "拓宽窗口以停靠".into();
-        strings.ai_panel_float = "浮动窗口".into();
-        strings.ai_panel_collapse = "收起到右下角".into();
-        strings.ai_panel_open = "打开 AI 助手".into();
-        strings.ai_task_details = "任务详情".into();
-        strings.ai_task_return = "返回正文".into();
-        strings.ai_task_scope_document = "当前文档".into();
-        strings.ai_task_done = "完成".into();
-        strings.ai_panel_ask = "用 AI 处理…".into();
-        strings.ai_panel_back = "返回".into();
-        strings.ai_panel_delete_conversation = "删除对话".into();
-        strings.ai_panel_pin = "置顶对话".into();
-        strings.ai_panel_delete_instruction = "删除指令".into();
-        strings.ai_panel_more = "更多 AI…".into();
-        strings.ai_panel_add_context = "添加资料".into();
-        strings.ai_panel_add_image = "添加图片".into();
-        strings.ai_panel_accept_edit = "接受此处".into();
-        strings.ai_panel_files_scope = "只查阅所选资料与当前文档".into();
-        strings.ai_panel_send_preview = "本轮可能发送的内容".into();
-        strings.ai_activity_read = "读取文档".into();
-        strings.ai_activity_search = "检索资料".into();
-        strings.ai_activity_outline = "查看大纲".into();
-        strings.ai_activity_list = "查找文档".into();
-        strings.ai_activity_edit = "准备修改建议".into();
-        strings.ai_activity_new = "准备新文档".into();
-        strings.ai_activity_skill = "读取任务说明".into();
-        strings.ai_action_polish = "润色".into();
-        strings.ai_action_translate = "翻译…".into();
-        strings.ai_action_summarize = "摘要".into();
-        strings.ai_custom_placeholder = "询问或描述修改…".into();
-        strings.ai_panel_retry = "重试".into();
-        strings.ai_panel_continue = "继续生成".into();
-        strings.ai_panel_stop = "停止".into();
-        strings.ai_panel_running = "生成中…".into();
-        strings.ai_tool_trace = "工具调用".into();
-        strings.ai_thinking_title = "思考过程".into();
-        strings.preferences_ai_show_thinking = "显示模型的思考过程".into();
-        strings.ai_tool_running = "运行中".into();
-        strings.ai_tool_failed = "失败".into();
-        strings.preferences_ai_api_base_url = "API 地址".into();
-        strings.preferences_ai_api_key = "API 密钥".into();
-        strings.preferences_ai_model = "模型".into();
-        strings.preferences_shortcut_open_ai_assistant = "AI 助手".into();
-        strings.preferences_ai_delete = "删除".into();
-        strings.preferences_ai_name = "名称".into();
-        strings.preferences_ai_test_connection = "测试连接".into();
-        strings.preferences_ai_test_running = "正在测试…".into();
-        strings.preferences_ai_test_ok = "连接成功".into();
         strings
     }
 
@@ -785,7 +659,6 @@ impl I18nStrings {
             preferences_theme_font: "Follow Theme".into(),
             preferences_system_font: "System Font".into(),
             preferences_nav_image: "Image".into(),
-            preferences_nav_ai: "AI (Beta)".into(),
             preferences_nav_shortcuts: "Shortcuts".into(),
             preferences_nav_window: "Window".into(),
             preferences_window_zoom: "Interface Zoom".into(),
@@ -1119,131 +992,6 @@ impl I18nStrings {
             preferences_status_bar_show_cursor_position: "Cursor Position".into(),
             preferences_status_bar_show_sidebar_toggle: "Sidebar Toggle".into(),
             preferences_status_bar_show_mode_switch: "Mode Switch".into(),
-            ai_assistant: "AI Assistant".into(),
-            ai_sidebar: "AI Sidebar".into(),
-            preferences_ai_add_connection: "Add connection".into(),
-            preferences_ai_protocol: "API protocol".into(),
-            preferences_ai_enabled: "Enable AI".into(),
-            preferences_ai_connections: "Connections".into(),
-            preferences_ai_instructions: "Instructions".into(),
-            preferences_ai_writing_preferences: "Writing preferences".into(),
-            preferences_ai_restore_instruction: "Restore default".into(),
-            preferences_ai_custom_provider: "Custom service".into(),
-            preferences_ai_advanced: "Advanced".into(),
-            preferences_ai_key_required: "Enter an API key".into(),
-            preferences_ai_model_required: "Enter a model name".into(),
-            preferences_ai_context_invalid: "Use a context budget from 4096 to 2000000".into(),
-            preferences_ai_url_invalid: "Enter an HTTP or HTTPS address without embedded credentials".into(),
-            preferences_ai_default_connection: "Default connection".into(),
-            ai_feature_disabled: "AI is disabled".into(),
-            ai_error_timeout: "Task timed out. The completed content is kept; you can continue the discussion.".into(),
-            ai_error_stopped: "Task stopped".into(),
-            ai_error_length: "The response was truncated by the output limit; you can continue generation.".into(),
-            ai_error_budget: "Task reached its execution budget; you can continue the discussion.".into(),
-            ai_error_model_failed: "The model could not complete the request".into(),
-            ai_error_tool_arguments: "The model produced incomplete tool arguments, so the tool did not run (the output was probably truncated). Raw arguments: ".into(),
-            ai_error_no_selection: "Select some text first".into(),
-            ai_error_instruction_incomplete: "Enter both an instruction name and content".into(),
-            ai_error_reference_closed: "A referenced unsaved document has been closed".into(),
-            ai_error_reference_missing: "A referenced document no longer exists or is outside the workspace".into(),
-            ai_error_return_to_document: "Return to the document this task belongs to, or start a new task".into(),
-            ai_error_document_excluded: "The current document is excluded from AI sources".into(),
-            ai_error_read_only_accept: "Changes cannot be applied in reading mode".into(),
-            ai_error_owner_closed: "The document for this change is closed or not in this window; reopen it before accepting".into(),
-            ai_error_settings_readonly: "AI settings could not be read; saving changes is blocked until the config file is fixed".into(),
-            preferences_ai_conflict: "AI settings were changed in another window; close and reopen this page to save".into(),
-            preferences_ai_insecure_http: "This address uses plaintext HTTP and is not a loopback service; the API key is exposed on the network".into(),
-            ai_panel_translate_default: "English".into(),
-            ai_action_expand: "Expand".into(),
-            ai_action_explain: "Explain".into(),
-            ai_panel_send: "Send".into(),
-            ai_panel_settings: "Settings…".into(),
-            ai_panel_model: "Switch this task’s connection".into(),
-            ai_panel_accept_all: "Accept all".into(),
-            ai_panel_accept_file: "Accept".into(),
-            ai_panel_reject: "Reject".into(),
-            ai_panel_discard: "Discard changes".into(),
-            ai_panel_reload: "Reload".into(),
-            ai_panel_disabled: "Disabled".into(),
-            ai_panel_instructions: "Custom instructions".into(),
-            ai_panel_exclusions: "Excluded files or folders (comma separated)".into(),
-            ai_panel_save: "Save".into(),
-            ai_panel_history: "History".into(),
-            ai_history_empty: "No history yet".into(),
-            ai_history_conversations: "Conversations".into(),
-            ai_history_rename: "Rename conversation".into(),
-            ai_history_export: "Export as Markdown".into(),
-            ai_history_cleanup: "Clean up unpinned old conversations".into(),
-            ai_history_total: "{count} records · {size}".into(),
-            ai_history_quick_commands: "Quick commands".into(),
-            ai_panel_new_chat: "New task".into(),
-            ai_panel_copy: "Copy".into(),
-            ai_panel_latest: "Latest messages".into(),
-            ai_diagram_preview: "Preview diagram".into(),
-            ai_sources_empty: "No sources yet".into(),
-            ai_source_line: "Line {line}".into(),
-            ai_panel_sources: "Sources".into(),
-            ai_panel_enable_skill: "Enable skill".into(),
-            ai_panel_use_skill: "Use".into(),
-            ai_skills_empty: "No skills available".into(),
-            ai_skills_scope_user: "Personal".into(),
-            ai_skills_scope_workspace: "Workspace".into(),
-            ai_panel_skills: "Skills".into(),
-            ai_panel_save_instruction: "Save instruction".into(),
-            ai_panel_instruction_name: "Instruction name".into(),
-            ai_panel_instruction_body: "Instruction content".into(),
-            ai_panel_target_language: "Translate to".into(),
-            ai_panel_context_budget: "Context budget".into(),
-            ai_review_title: "Review changes".into(),
-            ai_panel_dock: "Move to sidebar".into(),
-            ai_panel_dock_unavailable: "Widen the window to dock".into(),
-            ai_panel_float: "Float window".into(),
-            ai_panel_collapse: "Minimize to corner".into(),
-            ai_panel_open: "Open AI assistant".into(),
-            ai_task_details: "Task details".into(),
-            ai_task_return: "Back to document".into(),
-            ai_task_scope_document: "Current document".into(),
-            ai_task_done: "Done".into(),
-            ai_panel_ask: "Work with AI…".into(),
-            ai_panel_back: "Back".into(),
-            ai_panel_delete_conversation: "Delete conversation".into(),
-            ai_panel_pin: "Pin conversation".into(),
-            ai_panel_delete_instruction: "Delete instruction".into(),
-            ai_panel_more: "More AI…".into(),
-            ai_panel_add_context: "Add context".into(),
-            ai_panel_add_image: "Add image".into(),
-            ai_panel_accept_edit: "Accept change".into(),
-            ai_panel_files_scope: "Use selected sources and the current document".into(),
-            ai_panel_send_preview: "What this request may send".into(),
-            ai_activity_read: "Reading documents".into(),
-            ai_activity_search: "Searching notes".into(),
-            ai_activity_outline: "Reading outline".into(),
-            ai_activity_list: "Finding documents".into(),
-            ai_activity_edit: "Preparing changes".into(),
-            ai_activity_new: "Drafting document".into(),
-            ai_activity_skill: "Reading skill".into(),
-            ai_action_polish: "Improve writing".into(),
-            ai_action_translate: "Translate…".into(),
-            ai_action_summarize: "Summarize".into(),
-            ai_custom_placeholder: "Ask or describe a change…".into(),
-            ai_panel_retry: "Retry".into(),
-            ai_panel_continue: "Continue".into(),
-            ai_panel_stop: "Stop".into(),
-            ai_panel_running: "Generating…".into(),
-            ai_tool_trace: "Tool calls".into(),
-            ai_thinking_title: "Thinking".into(),
-            preferences_ai_show_thinking: "Show model thinking".into(),
-            ai_tool_running: "Running".into(),
-            ai_tool_failed: "Failed".into(),
-            preferences_shortcut_open_ai_assistant: "AI Assistant".into(),
-            preferences_ai_delete: "Delete".into(),
-            preferences_ai_name: "Name".into(),
-            preferences_ai_test_connection: "Test connection".into(),
-            preferences_ai_test_running: "Testing…".into(),
-            preferences_ai_test_ok: "Works".into(),
-            preferences_ai_api_base_url: "API base URL".into(),
-            preferences_ai_api_key: "API key".into(),
-            preferences_ai_model: "Model".into(),
         }
     }
 

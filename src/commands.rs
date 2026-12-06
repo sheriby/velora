@@ -15,7 +15,7 @@ use gpui::Action;
 #[cfg(target_os = "macos")]
 use crate::components::CreateDesktopShortcut;
 use crate::components::{
-    OpenAiAssistant, ToggleAiSidebar, BoldSelection, ClearFormatSelection, CloseWindow, CodeSelection, CopyAsMarkdown, CopyAsPlainText,
+    BoldSelection, ClearFormatSelection, CloseWindow, CodeSelection, CopyAsMarkdown, CopyAsPlainText,
     SplitEditorLeft, SplitEditorRight, SplitEditorUp, SplitEditorDown,
     CloseTab, ExportHtml, ExportPdf, ExportPng, FileHistory, FindInDocument, FindNextMatch,
     FindPreviousMatch, FormatDocument, HighlightSelection, ItalicSelection, LinkSelection,
@@ -59,10 +59,6 @@ pub(crate) struct CommandSpec {
 }
 
 impl CommandSpec {
-    pub(crate) fn requires_ai(&self) -> bool {
-        self.id == "open_ai_assistant" || self.id.starts_with("ai_")
-    }
-
     pub(crate) fn requires_writable_document(&self) -> bool {
         self.writable_only
     }
@@ -108,13 +104,6 @@ macro_rules! command {
 static COMMANDS: &[CommandSpec] = &[
     // 应用菜单；Windows 的设置和更新入口放在汉堡菜单一级，退出放在文件菜单末尾。
     command!("preferences", App, menu_preferences, OpenPreferences),
-    command!("open_ai_assistant", View, ai_assistant, OpenAiAssistant),
-    command!("ai_sidebar", View, ai_sidebar, ToggleAiSidebar),
-    CommandSpec { id: "ai_polish", menu: CommandMenu::Edit, separator_before: false, writable_only: false, label: |strings| format!("AI {}", strings.ai_action_polish), action: || Box::new(crate::components::AiPolish) },
-    CommandSpec { id: "ai_translate", menu: CommandMenu::Edit, separator_before: false, writable_only: false, label: |strings| format!("AI {}", strings.ai_action_translate), action: || Box::new(crate::components::AiTranslate) },
-    CommandSpec { id: "ai_summarize", menu: CommandMenu::Edit, separator_before: false, writable_only: false, label: |strings| format!("AI {}", strings.ai_action_summarize), action: || Box::new(crate::components::AiSummarize) },
-    CommandSpec { id: "ai_explain", menu: CommandMenu::Edit, separator_before: false, writable_only: false, label: |strings| format!("AI {}", strings.ai_action_explain), action: || Box::new(crate::components::AiExplain) },
-    CommandSpec { id: "ai_expand", menu: CommandMenu::Edit, separator_before: false, writable_only: false, label: |strings| format!("AI {}", strings.ai_action_expand), action: || Box::new(crate::components::AiExpand) },
 
     command!("check_updates", App, menu_check_updates, CheckForUpdates),
     #[cfg(target_os = "macos")]
@@ -334,6 +323,18 @@ mod tests {
     use crate::i18n::I18nManager;
 
     #[test]
+    fn command_registry_and_keybindings_exclude_obsolete_ai_actions() {
+        assert!(super::commands().iter().all(|command| {
+            command.id != "open_ai_assistant" && !command.id.starts_with("ai_")
+        }));
+        let old_bindings = std::collections::BTreeMap::from([
+            ("open_ai_assistant".into(), vec!["cmd-j".into()]),
+            ("ai_sidebar".into(), vec!["cmd-shift-j".into()]),
+        ]);
+        assert!(crate::components::normalize_shortcut_config(&old_bindings).is_empty());
+    }
+
+    #[test]
     fn registry_ids_are_unique_and_labels_resolve() {
         let mut ids = HashSet::new();
         let strings = I18nManager::default().strings().clone();
@@ -372,8 +373,6 @@ mod tests {
         assert_eq!(
             view_ids,
             vec![
-                "open_ai_assistant",
-                "ai_sidebar",
                 "split_editor_left", "split_editor_right", "split_editor_up", "split_editor_down",
                 "toggle_sidebar",
                 "toggle_fullscreen",
@@ -411,7 +410,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             edit_ids,
-            vec!["ai_polish", "ai_translate", "ai_summarize", "ai_explain", "ai_expand", "select_document", "paste_as_plain_text", "copy_as_markdown", "copy_as_plain_text"]
+            vec!["select_document", "paste_as_plain_text", "copy_as_markdown", "copy_as_plain_text"]
         );
 
         let format_ids = super::commands_for(CommandMenu::Format)

@@ -1126,7 +1126,7 @@
         assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890");
         assert!(
             text.contains("proxy_url = \"http://127.0.0.1:7890\""),
-            "代理地址要落盘给 AI 与更新检查共用"
+            "代理地址要落盘供网络请求使用"
         );
 
         let text =
@@ -2187,36 +2187,7 @@ async fn hidden_markdown_markers_preferences_save_and_apply(cx: &mut TestAppCont
     cx.on_quit(move || std::fs::remove_dir_all(root).expect("清理配置"));
 }
 
-#[gpui::test]
-fn ai_preferences_page_edits_and_saves_the_same_connection_file(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("velora-ai-preferences-{}", uuid::Uuid::new_v4()));
-    let _config = crate::config::override_test_config_root(&root);
-    init_preferences_test_app(cx);
-    crate::config::load_or_create_app_preferences().unwrap();
-    let mut settings = crate::ai::settings::AiSettings::default(); settings.enabled = true;
-    let path = crate::ai::settings::settings_path().unwrap();
-    settings.set_endpoint(crate::ai::settings::Endpoint { id: "local".into(), name: "本地模型".into(), base_url: "http://localhost:11434/v1".into(), model: "old-model".into(), api_key: "test-api-key".into(), ..Default::default() }).unwrap(); settings.save_at(&path).unwrap();
-    let handle = cx.update(|cx| open_preferences_window_with_size(cx, AppPreferences::default(), default_theme_options(), "偏好设置".into(), gpui::size(px(1000.0), px(1200.0))));
-    let mut window_cx = gpui::VisualTestContext::from_window(handle.into(), cx);
-    window_cx.update(|window, cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let nav = window_cx.debug_bounds("preferences-nav-ai").expect("偏好设置必须有 AI 页面");
-    window_cx.simulate_click(nav.center(), gpui::Modifiers::none());
-    window_cx.update(|window, cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let field = window_cx.debug_bounds("preferences-ai-model").expect("模型名称输入框");
-    window_cx.simulate_click(field.center(), gpui::Modifiers::none());
-    window_cx.simulate_keystrokes(if cfg!(target_os="macos") {"cmd-a"} else {"ctrl-a"});
-    window_cx.simulate_input("new-model");
-    window_cx.update(|window, cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let save = window_cx.debug_bounds("preferences-save").unwrap();
-    window_cx.simulate_click(save.center(), gpui::Modifiers::none());
-    window_cx.run_until_parked();
-    let saved = crate::ai::settings::AiSettings::load_at(&path).unwrap();
-    assert_eq!(saved.endpoints[0].model, "new-model");
-    assert_eq!(saved.endpoints[0].api_key, "test-api-key");
-    cx.on_quit(move || std::fs::remove_dir_all(root).unwrap());
-}
-
-/// 网络代理：AI 页那个输入框要出现在页面上，保存后落盘，并进入运行时设置。
+/// 网络代理：文件页的输入框要出现在页面上，保存后落盘，并进入运行时设置。
 #[gpui::test]
 fn network_proxy_field_saves_to_the_preferences_file(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("velora-proxy-prefs-{}", uuid::Uuid::new_v4()));
@@ -2224,30 +2195,38 @@ fn network_proxy_field_saves_to_the_preferences_file(cx: &mut TestAppContext) {
     init_preferences_test_app(cx);
     crate::config::load_or_create_app_preferences().unwrap();
     let handle = cx.update(|cx| {
-        open_preferences_window_with_size(
+        open_preferences_window_with_state(
             cx,
             AppPreferences::default(),
             default_theme_options(),
             "偏好设置".into(),
-            gpui::size(px(1000.0), px(1200.0)),
         )
     });
     let mut window_cx = gpui::VisualTestContext::from_window(handle.into(), cx);
     window_cx.update(|window, cx| window.draw(cx).clear(cx));
     window_cx.run_until_parked();
-    let nav = window_cx
-        .debug_bounds("preferences-nav-ai")
-        .expect("偏好设置必须有 AI 页面");
-    window_cx.simulate_click(nav.center(), gpui::Modifiers::none());
+    assert!(window_cx.debug_bounds("preferences-nav-ai").is_none());
+    handle
+        .update(cx, |preferences, _, cx| {
+            let maximum = preferences.page_scroll.max_offset();
+            preferences.page_scroll.set_offset(gpui::point(px(0.0), -maximum.y));
+            cx.notify();
+        })
+        .unwrap();
     window_cx.update(|window, cx| window.draw(cx).clear(cx));
     window_cx.run_until_parked();
+    let page = window_cx.debug_bounds("preferences-page-scroll").unwrap();
     let field = window_cx
         .debug_bounds("preferences-network-proxy")
-        .expect("AI 页要有网络代理输入框");
+        .expect("文件页要有网络代理输入框");
+    assert!(page.contains(&field.center()), "{field:?} 应进入可见区域 {page:?}");
     window_cx.simulate_click(field.center(), gpui::Modifiers::none());
     window_cx.simulate_input("http://127.0.0.1:7890");
     window_cx.update(|window, cx| window.draw(cx).clear(cx));
     window_cx.run_until_parked();
+    handle.read_with(cx, |preferences, _| {
+        assert_eq!(preferences.proxy_url, "http://127.0.0.1:7890", "代理输入应进入草稿");
+    }).unwrap();
     let save = window_cx.debug_bounds("preferences-save").unwrap();
     window_cx.simulate_click(save.center(), gpui::Modifiers::none());
     window_cx.run_until_parked();
@@ -2265,186 +2244,6 @@ fn network_proxy_field_saves_to_the_preferences_file(cx: &mut TestAppContext) {
     cx.on_quit(move || {
         let _ = std::fs::remove_dir_all(root);
     });
-}
-
-#[gpui::test]
-fn ai_preferences_invalid_input_preserves_configuration_and_cancel_discards_the_draft(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("velora-ai-preferences-invalid-{}", uuid::Uuid::new_v4()));
-    let _config = crate::config::override_test_config_root(&root);
-    init_preferences_test_app(cx); crate::config::load_or_create_app_preferences().unwrap();
-    let path = crate::ai::settings::settings_path().unwrap();
-    let mut settings = crate::ai::settings::AiSettings::default(); settings.enabled = true;
-    settings.set_endpoint(crate::ai::settings::Endpoint { id:"local".into(), name:"local".into(), base_url:"http://localhost:11434/v1".into(), model:"model".into(), api_key:"test-key".into(), ..Default::default() }).unwrap(); settings.save_at(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
-    let handle = cx.update(|cx| open_preferences_window_with_size(cx, AppPreferences::default(), default_theme_options(), "偏好设置".into(), gpui::size(px(1000.0), px(1200.0))));
-    let mut window_cx = gpui::VisualTestContext::from_window(handle.into(), cx);
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let nav = window_cx.debug_bounds("preferences-nav-ai").unwrap(); window_cx.simulate_click(nav.center(),gpui::Modifiers::none());
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let advanced = window_cx.debug_bounds("preferences-ai-advanced").unwrap(); window_cx.simulate_click(advanced.center(), gpui::Modifiers::none());
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let field = window_cx.debug_bounds("preferences-ai-context").unwrap(); window_cx.simulate_click(field.center(),gpui::Modifiers::none());
-    window_cx.simulate_keystrokes(if cfg!(target_os="macos") {"cmd-a"} else {"ctrl-a"}); window_cx.simulate_input("invalid");
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let save = window_cx.debug_bounds("preferences-save").unwrap(); window_cx.simulate_click(save.center(),gpui::Modifiers::none());
-    handle.update(cx, |preferences,_,_| assert!(preferences.save_error.is_some())).unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    handle.update(cx, |preferences,window,cx| preferences.cancel(&gpui::ClickEvent::default(),window,cx)).unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    cx.on_quit(move || std::fs::remove_dir_all(root).unwrap());
-}
-
-#[gpui::test]
-fn ai_preferences_can_choose_a_default_clear_a_key_and_delete_a_connection(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("velora-ai-preferences-manage-{}", uuid::Uuid::new_v4()));
-    let _config = crate::config::override_test_config_root(&root);
-    init_preferences_test_app(cx); crate::config::load_or_create_app_preferences().unwrap();
-    let path = crate::ai::settings::settings_path().unwrap();
-    let mut settings = crate::ai::settings::AiSettings::default(); settings.enabled = true;
-    for id in ["one","two"] { settings.set_endpoint(crate::ai::settings::Endpoint { id:id.into(),name:id.into(),base_url:"http://localhost:11434/v1".into(),model:"model".into(),api_key:"test-key".into(),..Default::default() }).unwrap(); } settings.save_at(&path).unwrap();
-    let handle = cx.update(|cx| open_preferences_window_with_size(cx, AppPreferences::default(), default_theme_options(), "偏好设置".into(), gpui::size(px(1000.0),px(1500.0))));
-    let mut window_cx = gpui::VisualTestContext::from_window(handle.into(),cx);
-    for selector in ["preferences-nav-ai", "preferences-ai-connection-menu", "preferences-ai-connection-1"] {
-        window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-        let control = window_cx.debug_bounds(selector).unwrap(); window_cx.simulate_click(control.center(),gpui::Modifiers::none());
-    }
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let key = window_cx.debug_bounds("preferences-ai-key").unwrap(); window_cx.simulate_click(key.center(),gpui::Modifiers::none());
-    window_cx.simulate_keystrokes(if cfg!(target_os="macos") {"cmd-a backspace"} else {"ctrl-a backspace"});
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let save = window_cx.debug_bounds("preferences-save").unwrap(); window_cx.simulate_click(save.center(),gpui::Modifiers::none());
-    let saved = crate::ai::settings::AiSettings::load_at(&path).unwrap();
-    assert_eq!(saved.default_endpoint,"two"); assert_eq!(saved.endpoints[1].api_key, "");
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    // 「显示思考过程」开关加高页面：先把目标控件滚进可视范围再点击。
-    let page = window_cx.debug_bounds("preferences-page-scroll").unwrap();
-    if let Some(bottom) = window_cx.debug_bounds("preferences-ai-advanced").map(|bounds| bounds.bottom()) {
-        let overflow = bottom - page.bottom() + gpui::px(24.0);
-        if overflow > gpui::px(0.0) {
-            handle.update(cx, |preferences, _, cx| {
-                let offset = preferences.page_scroll.offset();
-                preferences.page_scroll.set_offset(gpui::point(offset.x, offset.y - overflow));
-                cx.notify();
-            }).unwrap();
-            window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-        }
-    }
-    let advanced = window_cx.debug_bounds("preferences-ai-advanced").unwrap(); window_cx.simulate_click(advanced.center(), gpui::Modifiers::none());
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let page = window_cx.debug_bounds("preferences-page-scroll").unwrap();
-    if let Some(bottom) = window_cx.debug_bounds("preferences-ai-delete").map(|bounds| bounds.bottom()) {
-        let overflow = bottom - page.bottom() + gpui::px(24.0);
-        if overflow > gpui::px(0.0) {
-            handle.update(cx, |preferences, _, cx| {
-                let offset = preferences.page_scroll.offset();
-                preferences.page_scroll.set_offset(gpui::point(offset.x, offset.y - overflow));
-                cx.notify();
-            }).unwrap();
-            window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-        }
-    }
-    let delete = window_cx.debug_bounds("preferences-ai-delete").unwrap(); window_cx.simulate_click(delete.center(),gpui::Modifiers::none());
-    window_cx.update(|window,cx| window.draw(cx).clear(cx)); window_cx.run_until_parked();
-    let save = window_cx.debug_bounds("preferences-save").unwrap(); window_cx.simulate_click(save.center(),gpui::Modifiers::none());
-    let saved = crate::ai::settings::AiSettings::load_at(&path).unwrap();
-    assert_eq!(saved.endpoints.len(),1); assert_eq!(saved.default_endpoint,"one");
-    cx.on_quit(move || std::fs::remove_dir_all(root).unwrap());
-}
-
-#[gpui::test]
-fn ai_preferences_foreign_writes_conflict_instead_of_overwriting(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("velora-ai-preferences-conflict-{}", uuid::Uuid::new_v4()));
-    let _config = crate::config::override_test_config_root(&root);
-    init_preferences_test_app(cx);
-    crate::config::load_or_create_app_preferences().unwrap();
-    let mut settings = crate::ai::settings::AiSettings::default();
-    settings.enabled = true;
-    settings.set_endpoint(crate::ai::settings::Endpoint { id: "local".into(), name: "本地模型".into(), base_url: "http://localhost:11434/v1".into(), model: "old-model".into(), api_key: "test-api-key".into(), ..Default::default() }).unwrap();
-    let path = crate::ai::settings::settings_path().unwrap();
-    settings.save_at(&path).unwrap();
-    let handle = cx.update(|cx| open_preferences_window_with_size(cx, AppPreferences::default(), default_theme_options(), "偏好设置".into(), gpui::size(px(1000.0), px(1200.0))));
-    let mut window_cx = gpui::VisualTestContext::from_window(handle.into(), cx);
-    window_cx.update(|window, cx| window.draw(cx).clear(cx));
-    window_cx.run_until_parked();
-    let nav = window_cx.debug_bounds("preferences-nav-ai").unwrap();
-    window_cx.simulate_click(nav.center(), gpui::Modifiers::none());
-    window_cx.update(|window, cx| window.draw(cx).clear(cx));
-    window_cx.run_until_parked();
-    let field = window_cx.debug_bounds("preferences-ai-model").unwrap();
-    window_cx.simulate_click(field.center(), gpui::Modifiers::none());
-    window_cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
-    window_cx.simulate_input("edited-model");
-    window_cx.update(|window, cx| window.draw(cx).clear(cx));
-    window_cx.run_until_parked();
-    // 持有草稿期间，别的窗口（助手面板/另一偏好窗）写入了同一文件。
-    let mut foreign = crate::ai::settings::AiSettings::load_at(&path).unwrap();
-    foreign.endpoints[0].model = "foreign-model".into();
-    foreign.save_at(&path).unwrap();
-    let save = window_cx.debug_bounds("preferences-save").unwrap();
-    window_cx.simulate_click(save.center(), gpui::Modifiers::none());
-    window_cx.run_until_parked();
-    handle
-        .update(cx, |preferences, _, _| {
-            assert!(
-                preferences
-                    .save_error
-                    .as_deref()
-                    .is_some_and(|error| error.contains("another window")),
-                "应报冲突：{:?}",
-                preferences.save_error
-            );
-        })
-        .unwrap();
-    assert_eq!(
-        crate::ai::settings::AiSettings::load_at(&path).unwrap().endpoints[0].model,
-        "foreign-model",
-        "冲突时不得用陈旧快照覆盖别的窗口刚写入的配置"
-    );
-    cx.on_quit(move || std::fs::remove_dir_all(root).unwrap());
-}
-
-#[gpui::test]
-fn preferences_save_still_persists_main_settings_when_the_ai_page_fails(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("velora-ai-preferences-unblocked-{}", uuid::Uuid::new_v4()));
-    let _config = crate::config::override_test_config_root(&root);
-    init_preferences_test_app(cx);
-    crate::config::load_or_create_app_preferences().unwrap();
-    let mut settings = crate::ai::settings::AiSettings::default();
-    settings.enabled = true;
-    settings.set_endpoint(crate::ai::settings::Endpoint { id: "local".into(), name: "local".into(), base_url: "http://localhost:11434/v1".into(), model: "model".into(), api_key: "test-key".into(), ..Default::default() }).unwrap();
-    settings.save_at(&crate::ai::settings::settings_path().unwrap()).unwrap();
-    let handle = cx.update(|cx| open_preferences_window_with_size(cx, AppPreferences::default(), default_theme_options(), "偏好设置".into(), gpui::size(px(1000.0), px(1200.0))));
-    let mut window_cx = gpui::VisualTestContext::from_window(handle.into(), cx);
-    window_cx.update(|window, cx| window.draw(cx).clear(cx));
-    window_cx.run_until_parked();
-    let nav = window_cx.debug_bounds("preferences-nav-ai").unwrap();
-    window_cx.simulate_click(nav.center(), gpui::Modifiers::none());
-    window_cx.update(|window, cx| window.draw(cx).clear(cx));
-    window_cx.run_until_parked();
-    let advanced = window_cx.debug_bounds("preferences-ai-advanced").unwrap();
-    window_cx.simulate_click(advanced.center(), gpui::Modifiers::none());
-    window_cx.update(|window, cx| window.draw(cx).clear(cx));
-    window_cx.run_until_parked();
-    let field = window_cx.debug_bounds("preferences-ai-context").unwrap();
-    window_cx.simulate_click(field.center(), gpui::Modifiers::none());
-    window_cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
-    window_cx.simulate_input("invalid");
-    // 同时改一项与 AI 无关的主偏好。
-    handle.update(cx, |preferences, _, _| preferences.smart_punctuation = true).unwrap();
-    let save = window_cx.debug_bounds("preferences-save").unwrap();
-    window_cx.simulate_click(save.center(), gpui::Modifiers::none());
-    window_cx.run_until_parked();
-    handle
-        .update(cx, |preferences, _, _| {
-            assert!(preferences.save_error.is_some(), "AI 草稿无效应报错展示");
-        })
-        .unwrap();
-    let persisted = crate::config::load_or_create_app_preferences().unwrap();
-    assert!(
-        persisted.smart_punctuation,
-        "AI 页失败不应阻断其余偏好落盘"
-    );
-    cx.on_quit(move || std::fs::remove_dir_all(root).unwrap());
 }
 
 #[test]

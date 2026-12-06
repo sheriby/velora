@@ -693,8 +693,6 @@ impl EditorSettings {
             .map(|p| p.smart_punctuation)
             .unwrap_or(false);
         Self::set_global(cx, show_table_headers, smart_punctuation, &status_bar);
-        // AI provider 用的是第三方库自己的 HTTP 客户端，只认环境变量；这一处把
-        // 偏好里的代理落到进程环境，与自建客户端的显式代理是同一份设置。
     }
 
     fn set_global(
@@ -1049,9 +1047,7 @@ impl EditorSettings {
             .unwrap_or(800)
     }
 
-    /// Template body for new Markdown files, with `{date}` expanded to the
-    /// local date (YYYY-MM-DD).
-    /// 保存代理设置：落盘、更新运行时镜像，并把新值应用到环境变量与图片客户端。
+    /// 保存代理地址，更新运行时的网络代理和图片客户端。
     pub(crate) fn set_proxy_url(cx: &mut App, url: String) -> anyhow::Result<()> {
         let url = url.trim().to_string();
         crate::config::update_app_preferences(|preferences| preferences.proxy_url = url.clone())?;
@@ -1067,6 +1063,7 @@ impl EditorSettings {
             .unwrap_or_default()
     }
 
+    /// 新 Markdown 文件的模板，`{date}` 展开为本地日期。
     pub(crate) fn new_file_template() -> String {
         let template = read_app_preferences()
             .map(|preferences| preferences.new_file_template)
@@ -1326,7 +1323,6 @@ pub(crate) use render::{open_preferences_window_with_size, open_preferences_wind
 pub(crate) use window::{PreferencesNav, PreferencesWindow};
 
 mod controls;
-mod pages_ai;
 mod pages_general;
 mod pages_shortcuts_window;
 mod persistence;

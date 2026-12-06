@@ -1371,7 +1371,6 @@ async fn the_table_insert_dialog_is_a_real_modal(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn the_main_panel_rows_draw_their_icons_inside_the_measured_box(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
-    cx.update(|cx| crate::ai::settings::AiFeature::set_enabled(cx, true));
     let (editor, cx) = cx
         .add_window_view(|_window, cx| Editor::from_markdown(cx, TWO_PARAGRAPHS.to_string(), None));
     redraw(cx);
@@ -1398,7 +1397,7 @@ async fn the_main_panel_rows_draw_their_icons_inside_the_measured_box(cx: &mut T
         .collect::<Vec<_>>();
     assert_eq!(
         specs.iter().map(|(name, ..)| *name).collect::<Vec<_>>(),
-        MAIN_ROWS.into_iter().chain(["ai"]).collect::<Vec<_>>(),
+        MAIN_ROWS.to_vec(),
         "主面板的行序与行名清单对不上"
     );
 

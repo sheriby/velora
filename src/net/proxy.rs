@@ -59,11 +59,13 @@ mod tests {
         let root = std::env::temp_dir().join(format!("velora-proxy-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let _config = crate::config::override_test_config_root(&root);
-        crate::config::update_app_preferences(|preferences| {
-            preferences.proxy_url = "http://127.0.0.1:7890".into();
-        })
-        .expect("写入代理设置");
-        assert!(reqwest_proxy_from_disk().is_some(), "有代理时该给出代理");
+        for address in ["http://127.0.0.1:7890", "socks5://127.0.0.1:1080"] {
+            crate::config::update_app_preferences(|preferences| {
+                preferences.proxy_url = address.into();
+            })
+            .expect("写入代理设置");
+            assert!(reqwest_proxy_from_disk().is_some(), "应支持代理地址 {address}");
+        }
 
         crate::config::update_app_preferences(|preferences| {
             preferences.proxy_url = "   ".into();

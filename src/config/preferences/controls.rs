@@ -190,27 +190,6 @@ impl PreferencesWindow {
             )
     }
 
-    pub(super) fn sync_choice_options(
-        &mut self,
-        id: &'static str,
-        mut choices: Vec<PreferenceChoice>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(control) = self.controls.choices.get_mut(id) else {
-            return;
-        };
-        PreferenceChoice::include_current(&mut choices, id, &control.value);
-        if control.choices == choices {
-            return;
-        }
-        control.choices = choices.clone();
-        control.state.update(cx, |state, cx| {
-            state.set_items(SearchableVec::new(choices), window, cx);
-            state.set_selected_value(&control.value, window, cx);
-        });
-    }
-
     pub(super) fn number_field(
         &mut self,
         id: &'static str,

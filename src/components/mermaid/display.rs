@@ -1,4 +1,4 @@
-//! 正文、预览及 AI 面板订阅同一份后台布局。请求完成后按各视图当前源码取图。
+//! 正文和预览订阅同一份后台布局。请求完成后按各视图当前源码取图。
 
 use super::{MermaidSource, MermaidSvgRender, mermaid_cache_key, render_mermaid_svg_for_theme};
 use gpui::{App, AppContext, EntityId, Global, SharedString};

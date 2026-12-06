@@ -129,13 +129,6 @@ impl PreferencesWindow {
             ShortcutCommand::FindInDocument => {
                 strings.preferences_shortcut_find_in_document.clone()
             }
-            ShortcutCommand::OpenAiAssistant => strings.preferences_shortcut_open_ai_assistant.clone(),
-            ShortcutCommand::ToggleAiSidebar => strings.ai_sidebar.clone(),
-            ShortcutCommand::AiPolish => format!("AI {}", strings.ai_action_polish),
-            ShortcutCommand::AiTranslate => format!("AI {}", strings.ai_action_translate),
-            ShortcutCommand::AiSummarize => format!("AI {}", strings.ai_action_summarize),
-            ShortcutCommand::AiExplain => format!("AI {}", strings.ai_action_explain),
-            ShortcutCommand::AiExpand => format!("AI {}", strings.ai_action_expand),
             ShortcutCommand::FindNextMatch => strings.preferences_shortcut_find_next_match.clone(),
             ShortcutCommand::FindPreviousMatch => {
                 strings.preferences_shortcut_find_previous_match.clone()

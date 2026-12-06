@@ -23,7 +23,6 @@ use futures::{StreamExt, channel::mpsc};
 use gpui::*;
 
 mod app_identity;
-mod ai;
 #[cfg(test)]
 mod test_support;
 mod app_menu;
@@ -306,9 +305,6 @@ impl AssetSource for VeloraAssets {
             "icon/workspace/image.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
                 "../assets/icon/workspace/image.svg"
             )))),
-            "icon/editor/ai.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
-                "../assets/icon/editor/ai.svg"
-            )))),
             "icon/editor/paragraph.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
                 "../assets/icon/editor/paragraph.svg"
             )))),
@@ -501,11 +497,7 @@ fn main() {
         I18nManager::init_with_language_id(cx, &preferences.default_language_id);
         ThemeManager::init_with_theme_id(cx, &preferences.default_theme_id);
         config::EditorSettings::init(cx, preferences.show_table_headers);
-        ai::settings::AiFeature::init(cx);
         log_startup_phase(startup_start, "i18n/theme/settings ready");
-        // AI 会话的销毁路径在后台线程落盘；退出前等它们写完，别丢最后一轮状态。
-        cx.on_app_quit(|_| async move { ai::session::flush_pending_saves() })
-            .detach();
         net::install_http_client(cx);
         init_editor(cx, &preferences.keybindings);
         log_startup_phase(startup_start, "editor installed");

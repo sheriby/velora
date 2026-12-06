@@ -31,17 +31,6 @@ impl Editor {
         })
     }
 
-    /// 这篇文档现在是否开着标签（含当前这篇）。未命名文档的伪路径不在盘上，
-    /// 只能靠这里认，否则会被当成「原文档已不在」。
-    pub(crate) fn is_workspace_document_open(&self, path: &Path) -> bool {
-        self.active_document_path().is_some_and(|active| active == path)
-            || self
-                .workspace
-                .open_documents
-                .iter()
-                .any(|tab| tab.path == path)
-    }
-
     pub(crate) fn finish_pending_tab_close(
         &mut self,
         window: &mut Window,
@@ -556,8 +545,7 @@ impl Editor {
         path: &Path,
         _cx: &App,
     ) -> Option<(String, bool)> {
-        // AI 接受路径存的是规范化路径，标签与当前文档可能是原始写法；
-        // 与 1072 行的标签查找同一条 canonical_path 判据，不做字符串直等。
+        // 标签和当前文档的路径写法可能不同，按规范化路径比较。
         let target = crate::file_url::canonical_path(path);
         if self
             .file_path
@@ -759,7 +747,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.leave_ai_review_for_document_navigation(cx);
         if let Some(group) = self.active_split_editor() {
             let handle = window.window_handle();
             cx.defer(move |cx| {

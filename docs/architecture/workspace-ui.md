@@ -79,7 +79,7 @@
 
 ## 5. 侧栏三面板
 
-外壳 `render_workspace_panel`：**收起时直接返回 None——大纲在收起时一帧都不算**（`[TOC]` 的读者在自己需要的那一帧调 `sync_workspace_outline`）。开着则每帧同步树、大纲、标签与懒扫层。左列导航使用 Kit `Button` 和 Lucide 图标，文件、搜索、大纲各有本地化名称、选中与切换语义；宽度取统一的 `WORKSPACE_ACTIVITY_WIDTH`，随界面 rem 缩放。已开在该页再点 = 收起。收起时通过 `refocus_workspace_content` 把导航或面板控件的焦点交回当前正文；若显示 AI 审阅则定位审阅正文，分屏先延后交给宿主再选择可见文档（否则按键派发回退根节点，见 §9 的派发机制）。宽度按视口扣除活动栏后 clamp，按工作区落盘。
+外壳 `render_workspace_panel`：**收起时直接返回 None——大纲在收起时一帧都不算**（`[TOC]` 的读者在自己需要的那一帧调 `sync_workspace_outline`）。开着则每帧同步树、大纲、标签与懒扫层。左列导航使用 Kit `Button` 和 Lucide 图标，文件、搜索、大纲各有本地化名称、选中与切换语义；宽度取统一的 `WORKSPACE_ACTIVITY_WIDTH`，随界面 rem 缩放。已开在该页再点 = 收起。收起时通过 `refocus_workspace_content` 把导航或面板控件的焦点交回当前正文。分屏先延后交给宿主再选择可见文档（否则按键派发回退根节点，见 §9 的派发机制）。宽度按视口扣除活动栏后 clamp，按工作区落盘。
 
 `sidebar.rs:render_workspace_layout` 用 Kit `ResizablePanelGroup` 分配面板与正文，`render_workspace_panel` 只渲染内容。普通窗口与分屏由实际持有工作区状态的编辑器组调用同一布局；`WorkspacePanelLayout` 保留 Kit 尺寸实体、焦点句柄与订阅，用户调整完成后才更新宽度偏好及会话。几何或外部偏好变化时重新绑定尺寸状态，保留焦点及内容实体，避免把文件树宽度按容器比例缩放，或在渲染期回传偏好形成循环。分隔条的键盘及可访问语义共用 `ui/resize.rs:PanelResizeHandle`，指针、命中带、外观和尺寸约束继续由 Kit 负责。
 
@@ -135,7 +135,7 @@ Kit 0.7.3 `TitleBar::on_close_window` 仅 Linux 生效，因此这里组合标�
 
 ## 8. 事件路由（三层，时序从前到后）
 
-1. **`cx.intercept_keystrokes`**（`render/paint.rs` 注册，先于 keymap 解析）：Kit 焦点范围激活时让位；其余依次问 AI 审阅 → Mermaid 预览 → 文件历史 → wikilink 补全 → LaTeX 补全，谁消费谁 stop_propagation。正文待办焦点也不得覆盖 Kit 的焦点范围。
+1. **`cx.intercept_keystrokes`**（`render/paint.rs` 注册，先于 keymap 解析）：Kit 焦点范围激活时让位；其余依次问 Mermaid 预览 → 文件历史 → wikilink 补全 → LaTeX 补全，谁消费谁 stop_propagation。正文待办焦点也不得覆盖 Kit 的焦点范围。
 2. **窗口根 capture**：`events.rs:on_editor_key_down_capture`——只管两件事：shift+方向/Home/End 清"搜索跳转选区"、裸 Tab 在表格格/列表项/段落/代码块上转成缩进命令。
 3. **焦点派发**：keymap 动作按焦点链走。正文块各有自己的 FocusHandle 与 InputHandler；侧栏树焦点在树滚动容器上；树内改名、搜索、⌘P 与 ⇧⌘P 的文本、选区、IME 和输入撤销由各自 Kit 输入实体处理；只有公式草稿继续经过 Editor 的 `impl EntityInputHandler`（`workspace/input_handler.rs`），按 `active_overlay_input` 检查公式焦点，并在这一层换算 UTF-16 ↔ UTF-8。
 

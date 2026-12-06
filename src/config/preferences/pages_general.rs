@@ -1,3 +1,6 @@
+use gpui_kit::component::form::Field;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+
 use super::controls::PreferenceChoice;
 use super::*;
 
@@ -322,6 +325,34 @@ impl PreferencesWindow {
             cx,
             |this, value| this.include_prereleases = value,
         );
+        if self.proxy_input.is_none() {
+            let address = self.proxy_url.clone();
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(address));
+            let subscription = cx.subscribe(&input, |preferences, source, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    preferences.proxy_url = source.read(cx).value().to_string();
+                    cx.notify();
+                }
+            });
+            self.proxy_input = Some(input);
+            self.proxy_input_subscription = Some(subscription);
+        }
+        let proxy = self.proxy_input.as_ref().map(|input| {
+            let label = strings.preferences_network_proxy.clone();
+            Field::new()
+                .label(label.clone())
+                .description(strings.preferences_network_proxy_hint.clone())
+                .child(
+                    div()
+                        .w_full()
+                        .debug_selector(|| "preferences-network-proxy".into())
+                        .child(
+                            Input::new(input)
+                                .id("preferences-network-proxy")
+                                .aria_label(label),
+                        ),
+                )
+        });
         div()
             .w_full()
             .flex()
@@ -415,6 +446,14 @@ impl PreferencesWindow {
                     theme,
                     window,
                     rems(3.0),
+                ),
+                Self::preference_group(
+                    "preferences-network-group",
+                    String::new(),
+                    proxy.into_iter().collect(),
+                    theme,
+                    window,
+                    PREFERENCE_CHOICE_WIDTH,
                 ),
                 Self::preference_group(
                     "preferences-updates-group",

@@ -2372,8 +2372,7 @@ async fn clicking_in_the_gap_after_a_paragraph_places_the_caret_at_its_end(
     });
 }
 
-/// 松列表条目之间的行缝同样不能落空（README「AI 文档助手」两个条目之间
-/// 条目之间的空白）：按下应把光标映射到上一条目的块尾。
+/// 松列表条目之间的空白也要响应点击，把光标映射到上一条目的块尾。
 #[gpui::test]
 async fn clicking_in_the_gap_between_list_items_places_the_caret(cx: &mut TestAppContext) {
     use gpui::MouseButton;

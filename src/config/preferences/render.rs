@@ -27,8 +27,6 @@ impl Render for PreferencesWindow {
         let d = &theme.dimensions;
         let t = &theme.typography;
         self.controls.sync_locale(cx.global::<I18nManager>().current_language_id());
-        self.apply_ai_preferences_focus(window, cx);
-        self.refresh_ai_preferences_dirty(cx);
         let can_save = self.has_unsaved_changes() && !self.controls.has_invalid_number();
         let window_title =
             SharedString::from(format!("Velora - {}", strings.preferences_window_title));
@@ -40,13 +38,12 @@ impl Render for PreferencesWindow {
                 PreferencesNav::File => strings.preferences_nav_file.clone(),
                 PreferencesNav::Theme => strings.preferences_nav_theme.clone(),
                 PreferencesNav::Image => strings.preferences_nav_image.clone(),
-                PreferencesNav::Ai => strings.preferences_nav_ai.clone(),
                 PreferencesNav::Shortcuts => strings.preferences_nav_shortcuts.clone(),
                 PreferencesNav::StatusBar => strings.preferences_nav_status_bar.clone(),
                 PreferencesNav::Window => strings.preferences_nav_window.clone(),
             };
 
-            let nav_items: [(&'static str, String, IconName, bool, fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>)); 7] = [
+            let nav_items: [(&'static str, String, IconName, bool, fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>)); 6] = [
                 (
                     "preferences-nav-file",
                     strings.preferences_nav_file.clone(),
@@ -67,13 +64,6 @@ impl Render for PreferencesWindow {
                     IconName::Image,
                     self.nav == PreferencesNav::Image,
                     Self::set_nav_image,
-                ),
-                (
-                    "preferences-nav-ai",
-                    strings.preferences_nav_ai.clone(),
-                    IconName::Sparkles,
-                    self.nav == PreferencesNav::Ai,
-                    Self::set_nav_ai,
                 ),
                 (
                     "preferences-nav-shortcuts",
@@ -130,7 +120,6 @@ impl Render for PreferencesWindow {
                     PreferencesNav::File => self.render_startup_page(&theme, &strings, window, cx),
                     PreferencesNav::Theme => self.render_theme_page(&theme, &strings, window, cx),
                     PreferencesNav::Image => self.render_image_page(&theme, &strings, window, cx),
-                    PreferencesNav::Ai => self.render_ai_page(&theme, &strings, window, cx),
                     PreferencesNav::Shortcuts => self.render_shortcuts_page(&theme, &strings, window, cx),
                     PreferencesNav::StatusBar => self.render_status_bar_page(&theme, &strings, window, cx),
                     PreferencesNav::Window => self.render_window_page(&theme, &strings, window, cx),

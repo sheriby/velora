@@ -188,7 +188,7 @@ async fn palette_stays_within_a_short_window(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("up");
     redraw(cx);
-    let count = commands().iter().filter(|spec| !spec.requires_ai()).count();
+    let count = commands().len();
     cx.update(|window, _| {
         use gpui_kit::test::TestWindowExt as _;
         let item = window.find(gpui_kit::component::IndexPath::new(count - 1));
@@ -237,7 +237,6 @@ async fn command_palette_panel_floats_top_centered_over_the_document(cx: &mut Te
 fn registry_index(id: &str) -> usize {
     commands()
         .iter()
-        .filter(|spec| !spec.requires_ai())
         .position(|spec| spec.id == id)
         .unwrap_or_else(|| panic!("命令注册表里没有 {id}"))
 }
@@ -467,7 +466,7 @@ async fn command_palette_selection_wraps_within_entries(cx: &mut TestAppContext)
     open_palette(&editor, cx);
 
     // 空查询时面板列的就是注册表顺序（registry_index 同一判据）。
-    let count = commands().iter().filter(|spec| !spec.requires_ai()).count();
+    let count = commands().len();
     assert!(count > 1, "前置：面板条目多于一条");
 
     // 连按 Down 越过末条：环绕回起点侧，落点可精确推演为 (count+3) % count。
@@ -552,7 +551,7 @@ async fn quick_open_and_command_palette_close_each_other(cx: &mut TestAppContext
     });
 }
 
-/// 命令面板每帧都会取过滤后的命令清单：查询与 AI 可用性没变时应复用缓存，
+/// 命令面板每帧都会取过滤后的命令清单：查询没变时应复用缓存，
 /// 不再逐帧重新本地化文案、构造 boxed action 并过滤一遍。
 #[gpui::test]
 async fn command_palette_reuses_filtered_entries_between_frames(cx: &mut TestAppContext) {

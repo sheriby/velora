@@ -53,10 +53,7 @@ code-highlight-config = [
 ]
 
 [dependencies]
-async-trait = "0.1"
-yoagent = "=0.25.7"
 similar = "2.7"
-tokio-util = "0.7"
 sha2 = "0.11"
 data-encoding = "2"
 encoding_rs = "0.8"
@@ -78,8 +75,6 @@ grep-matcher = "0.1.9"
 # 的过滤规则逐条一致。传递依赖（globset / walkdir / same-file / crossbeam-deque /
 # bstr / log / memchr / regex-automata）已全部在 Cargo.lock 里。
 ignore = "0.4"
-# AI 工具的文件名模式匹配（find_documents），也是 ignore 的传递依赖。
-globset = "0.4"
 notify = "6"
 uuid = "1.23"
 gpui-kit = "=0.7.3"
@@ -119,7 +114,7 @@ merman = { version = "0.9.0", default-features = false, features = [
     "diagram-block", "diagram-packet", "diagram-kanban", "diagram-architecture",
     "diagram-radar", "diagram-treemap", "diagram-xychart",
 ] }
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "default-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "default-tls", "http2", "socks", "system-proxy"] }
 sys-locale = "0.3"
 sysinfo = { version = "0.31.4", default-features = false, features = ["system"] }
 tree-sitter = { version = "0.26.9", optional = true }
@@ -233,7 +228,6 @@ serde_json = { opt-level = 3 }
 opt-level = 1
 
 [patch.crates-io]
-yoagent = { path = "vendor/yoagent" }
 block = { path = "vendor/block" }
 gpui-pre = { path = "vendor/gpui/crates/gpui" }
 gpui-pre-macos = { path = "vendor/gpui/crates/gpui_macos" }
