@@ -20,6 +20,7 @@ pub(super) use crate::components::{
     NewDocument, NewWindow, OpenCommandPalette, OpenFile, OpenFolder, OpenPreferences, OpenRecentFile, PrintDocument,
     FormatDocument, QuitApplication, SaveDocument,
     FileHistory,
+    GitReview,
     SaveDocumentAs,
     SelectLanguage, SelectTheme, ShowAbout, ToggleFocusMode, ToggleFullscreen,
     ToggleSidebar, ToggleTypewriterMode, ToggleVimMode, ToggleViewMode, UninstallCliTool, ZoomIn, ZoomOut,
@@ -907,6 +908,8 @@ pub(crate) fn editor_menu_handler(action: &dyn Action) -> Option<EditorMenuHandl
         Some(|editor, _, cx| { editor.format_document(cx); })
     } else if action.as_any().is::<FileHistory>() {
         Some(|editor, _, cx| editor.open_file_history(cx))
+    } else if action.as_any().is::<GitReview>() {
+        Some(|editor, window, cx| editor.open_git_review(window, cx))
     } else {
         None
     }

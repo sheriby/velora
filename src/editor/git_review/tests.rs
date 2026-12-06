@@ -1,0 +1,466 @@
+use super::{Comparison, RepositoryHistory, read_markdown_versions};
+use gpui_kit::component::diff::DiffFile;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+struct RepositoryFixture(PathBuf);
+
+impl RepositoryFixture {
+    fn new() -> Option<Self> {
+        if Command::new("git")
+            .arg("--version")
+            .output()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            eprintln!("当前环境没有 Git，跳过真实仓库用例");
+            return None;
+        }
+
+        let root = std::env::temp_dir().join(format!("velora-git-review-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let fixture = Self(root);
+        fixture.git(&["init", "-b", "main"]);
+        fixture.git(&["config", "user.name", "Velora Test"]);
+        fixture.git(&["config", "user.email", "velora@example.invalid"]);
+        fixture.git(&["config", "commit.gpgsign", "false"]);
+        fixture.git(&["config", "core.hooksPath", ".git/test-hooks"]);
+        fixture.git(&["config", "core.autocrlf", "false"]);
+        Some(fixture)
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn write(&self, path: &str, content: &str) {
+        let target = self.0.join(path);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(target, content).unwrap();
+    }
+
+    fn root(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for RepositoryFixture {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn git_review_reads_commit_index_and_disk_without_changing_them() {
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    let path = "docs/审阅 a.md";
+    repository.write(path, "# 初稿\n");
+    repository.git(&["add", "--", path]);
+    repository.git(&["commit", "-m", "第一笔提交"]);
+    repository.write(path, "# 已暂存\n");
+    repository.git(&["add", "--", path]);
+    repository.write(path, "# 未暂存\n");
+    let before = repository.git(&["status", "--porcelain=v2"]);
+
+    let root = RepositoryHistory::discover(&repository.root().join("docs")).unwrap();
+    let history = RepositoryHistory::load(&root, 100).unwrap();
+    assert_eq!(history.commits.len(), 1);
+    let commit = &history.commits[0];
+    assert_eq!(commit.subject, "第一笔提交");
+    assert!(!commit.date.is_empty());
+    let commit_selection = Comparison::Commit(commit.id.clone());
+    let committed = RepositoryHistory::patch(&root, &commit_selection).unwrap();
+    let staged = RepositoryHistory::patch(&root, &Comparison::Staged).unwrap();
+    let unstaged = RepositoryHistory::patch(&root, &Comparison::Unstaged).unwrap();
+    assert!(committed.contains("+# 初稿"));
+    assert!(staged.contains("-# 初稿") && staged.contains("+# 已暂存"));
+    assert!(unstaged.contains("-# 已暂存") && unstaged.contains("+# 未暂存"));
+    for (selection, patch, before, after) in [
+        (commit_selection, committed, "", "# 初稿\n"),
+        (Comparison::Staged, staged, "# 初稿\n", "# 已暂存\n"),
+        (Comparison::Unstaged, unstaged, "# 已暂存\n", "# 未暂存\n"),
+    ] {
+        let files = DiffFile::parse(&patch).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path().as_ref(), path);
+        assert_eq!(files[0].additions(), 1);
+        let (left, right, _) = read_markdown_versions(&root, &selection, &files[0]).unwrap();
+        assert_eq!((left.as_str(), right.as_str()), (before, after));
+    }
+    assert_eq!(repository.git(&["status", "--porcelain=v2"]), before);
+    assert_eq!(
+        fs::read_to_string(repository.root().join(path)).unwrap(),
+        "# 未暂存\n"
+    );
+}
+
+#[gpui::test]
+fn git_review_switches_content_and_layout_independently(cx: &mut gpui::TestAppContext) {
+    use crate::editor::{
+        Editor,
+        tests::common::{init_editor_test_app, redraw},
+    };
+    use gpui::{Modifiers, VisualTestContext, px, size};
+    use gpui_kit::component::ActiveTheme as _;
+
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.write("README.md", "# 标题\n\n旧内容\n");
+    repository.write("Z.lock", "version = 1\n");
+    repository.git(&["add", "--", "README.md", "Z.lock"]);
+    repository.git(&["commit", "-m", "初稿"]);
+    repository.write("README.md", "# 标题\n\n新内容\n");
+    repository.write("Z.lock", "version = 2\n");
+    init_editor_test_app(cx);
+    let window = cx.open_window(size(px(1040.0), px(700.0)), |_, cx| {
+        Editor::from_markdown(cx, String::new(), None)
+    });
+    let mut view = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut view);
+    assert!(view.debug_bounds("activity-git").is_none());
+    window
+        .update(cx, |editor, window, cx| {
+            editor.set_workspace_root(repository.root().to_path_buf(), cx);
+            window.activate_window();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    redraw(&mut view);
+    let git = view
+        .debug_bounds("activity-git")
+        .expect("识别仓库后应显示 Git 导航");
+    view.simulate_click(git.center(), Modifiers::none());
+    view.run_until_parked();
+    redraw(&mut view);
+    assert_eq!(cx.windows().len(), 1, "Git 审阅应留在当前工作区");
+    assert!(view.debug_bounds("git-review-sidebar").is_some());
+    assert!(view.debug_bounds("git-review-source-body").is_some());
+    assert!(view.debug_bounds("git-review-before").is_none());
+    let click = |view: &mut VisualTestContext, selector| {
+        let bounds = view.debug_bounds(selector).expect(selector);
+        view.simulate_click(bounds.center(), Modifiers::none());
+        view.run_until_parked();
+        redraw(view);
+    };
+
+    click(&mut view, "git-review-split");
+    let source = view
+        .debug_bounds("git-review-source-body")
+        .expect("并排源码");
+    view.update(|window, cx| {
+        let quads = window.painted_quads();
+        let source = source.scale(window.scale_factor());
+        let changed_row = |color: gpui::Hsla| {
+            quads
+                .iter()
+                .find(|quad| {
+                    quad.bounds.intersects(&source)
+                        && quad.background.as_solid() == Some(color.opacity(0.12))
+                })
+                .expect("源码变更底色")
+                .bounds
+        };
+        let before = changed_row(cx.theme().danger);
+        let after = changed_row(cx.theme().success);
+        assert_eq!(before.top(), after.top(), "删行与增行应在同一行并排");
+        assert!(before.right() <= after.left(), "旧版源码应在新版左侧");
+    });
+    assert!(view.debug_bounds("git-review-before").is_some());
+    assert!(view.debug_bounds("git-review-after").is_some());
+
+    click(&mut view, "git-review-rendered");
+    assert!(view.debug_bounds("git-review-rendered-body").is_some());
+    assert!(view.debug_bounds("git-review-before").is_some());
+
+    click(&mut view, "git-file-Unstaged-Z.lock");
+    assert!(view.debug_bounds("git-review-source-body").is_some());
+    assert!(view.debug_bounds("git-review-rendered").is_none());
+    assert!(view.debug_bounds("git-review-before").is_some());
+
+    click(&mut view, "git-review-unified");
+    assert!(view.debug_bounds("git-review-source-body").is_some());
+    assert!(view.debug_bounds("git-review-before").is_none());
+    click(&mut view, "git-file-Unstaged-README.md");
+    assert!(view.debug_bounds("git-review-inline-body").is_some());
+    assert!(view.debug_bounds("git-review-before").is_none());
+    click(&mut view, "git-review-source");
+    assert!(view.debug_bounds("git-review-source-body").is_some());
+    assert!(view.debug_bounds("git-review-before").is_none());
+}
+
+#[test]
+fn git_review_lists_no_commits_before_the_first_commit() {
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.write("README.md", "# 新文档\n");
+    repository.git(&["add", "--", "README.md"]);
+    let history = RepositoryHistory::load(repository.root(), 100).unwrap();
+    assert!(history.commits.is_empty());
+    assert!(
+        RepositoryHistory::patch(repository.root(), &Comparison::Staged)
+            .unwrap()
+            .contains("+# 新文档")
+    );
+}
+
+#[gpui::test]
+fn git_review_marks_collapsed_folders_with_changed_descendants(cx: &mut gpui::TestAppContext) {
+    use crate::editor::{
+        Editor,
+        tests::common::{init_editor_test_app, redraw},
+        workspace::{file_node_id, stable_node_hash},
+    };
+    use gpui::{VisualTestContext, px, size, test::TestWindowExt as _};
+
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.write("docs/deep/notes.md", "# 旧正文\n");
+    repository.write("unchanged/notes.md", "# 未修改\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "初稿"]);
+    repository.write("docs/deep/notes.md", "# 新正文\n");
+    repository.write("docs/deep/draft.md", "# 草稿\n");
+    repository.write("new/deep/draft.md", "# 草稿\n");
+    let root = RepositoryHistory::discover(repository.root()).unwrap();
+    let folder_hash = |directory| stable_node_hash(&file_node_id(&root.join(directory)));
+
+    init_editor_test_app(cx);
+    let window = cx.open_window(size(px(1040.0), px(700.0)), |_, cx| {
+        Editor::from_markdown(cx, String::new(), None)
+    });
+    window
+        .update(cx, |editor, window, cx| {
+            editor.set_workspace_root(root.clone(), cx);
+            window.activate_window();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut view = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut view);
+    let dot =
+        Box::leak(format!("workspace-git-directory-{}-M", folder_hash("docs")).into_boxed_str());
+    assert!(
+        view.debug_bounds(dot).is_none(),
+        "目录行右侧不应绘制 Git 圆点"
+    );
+    view.update(|window, _| {
+        assert_eq!(
+            window.find(("workspace-node", folder_hash("docs"))).label(),
+            Some("docs, M")
+        );
+        assert_eq!(
+            window.find(("workspace-node", folder_hash("new"))).label(),
+            Some("new, U")
+        );
+        assert_eq!(
+            window
+                .find(("workspace-node", folder_hash("unchanged")))
+                .label(),
+            Some("unchanged")
+        );
+    });
+
+    window
+        .update(cx, |editor, _, cx| {
+            editor.toggle_workspace_node(&file_node_id(&root.join("docs")), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    redraw(&mut view);
+    view.update(|window, _| {
+        assert_eq!(
+            window
+                .find(("workspace-node", folder_hash("docs/deep")))
+                .label(),
+            Some("deep, M")
+        );
+    });
+}
+
+#[gpui::test]
+fn git_review_source_layout_keeps_controls_and_history_readable(cx: &mut gpui::TestAppContext) {
+    use crate::editor::{
+        Editor,
+        tests::common::{init_editor_test_app, redraw},
+    };
+    use gpui::{Modifiers, VisualTestContext, px, size};
+    use gpui_kit::component::ActiveTheme as _;
+
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.write("Cargo.lock", "[dependencies]\nversion = \"1\"\n");
+    repository.write("docs/releases/notes.md", "# Notes\n");
+    repository.git(&["add", "."]);
+    repository.git(&[
+        "commit",
+        "--date=2026-12-04T09:00:00+08:00",
+        "-m",
+        "Initial documentation and dependencies",
+    ]);
+    repository.write("Cargo.lock", "[dependencies]\nversion = \"2\"\n");
+    repository.write("docs/releases/notes.md", "# Updated notes\n");
+    repository.git(&["add", "."]);
+    repository.git(&[
+        "commit",
+        "--date=2026-12-04T10:00:00+08:00",
+        "-m",
+        "Update dependency versions and explain the changes",
+    ]);
+    repository.write("Cargo.lock", "[dependencies]\nversion = \"3\"\n");
+    repository.write("untracked.md", "# Draft\n");
+
+    init_editor_test_app(cx);
+    let window = cx.open_window(size(px(1040.0), px(700.0)), |_, cx| {
+        Editor::from_markdown(cx, String::new(), None)
+    });
+    window
+        .update(cx, |editor, window, cx| {
+            editor.set_workspace_root(repository.root().to_path_buf(), cx);
+            window.activate_window();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut view = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut view);
+    assert!(
+        view.debug_bounds("workspace-git-status-M").is_some(),
+        "文件树应标记已修改的文件"
+    );
+    assert!(
+        view.debug_bounds("workspace-git-status-U").is_some(),
+        "文件树应标记未跟踪的文件"
+    );
+    let click = |view: &mut VisualTestContext, selector| {
+        redraw(view);
+        let target = view.debug_bounds(selector).expect(selector);
+        view.simulate_click(target.center(), Modifiers::none());
+        view.run_until_parked();
+        redraw(view);
+    };
+    click(&mut view, "activity-git");
+    let source = view
+        .debug_bounds("git-review-source-body")
+        .expect("源码区域");
+    let sidebar = view.debug_bounds("git-review-sidebar").expect("Git 侧栏");
+    assert!(
+        source.left() - sidebar.right() <= px(2.0),
+        "源码应从编辑区边界开始"
+    );
+    view.update(|window, cx| {
+        let source = source.scale(window.scale_factor());
+        let quads = window.painted_quads();
+        for (label, tint) in [("新增", cx.theme().success), ("删除", cx.theme().danger)] {
+            let tints = quads.iter().filter_map(|quad| {
+                let color = quad.background.as_solid()?;
+                (source.intersects(&quad.bounds) && color == tint.opacity(color.a / tint.a))
+                    .then_some((quad.bounds, color.a))
+            });
+            let (row, row_alpha) = tints
+                .clone()
+                .find(|(bounds, _)| bounds.size.width >= source.size.width * 0.9)
+                .unwrap_or_else(|| panic!("{label}的源码行应铺满底色"));
+            assert!(
+                tints
+                    .filter(|(bounds, _)| bounds.size.width < row.size.width)
+                    .any(|(bounds, alpha)| bounds.intersects(&row) && alpha > row_alpha),
+                "{label}的行内改动应叠加更深的局部底色"
+            );
+        }
+    });
+    assert!(
+        view.debug_bounds("git-review-rendered").is_none(),
+        "Cargo.lock 只显示可用的源码视图"
+    );
+    let close = view.debug_bounds("git-review-close").unwrap();
+    let next = view.debug_bounds("git-review-next").unwrap();
+    assert_eq!(
+        close.center().y,
+        next.center().y,
+        "审阅命令应在同一条工具栏"
+    );
+
+    click(&mut view, "git-review-history");
+    let history = view
+        .debug_bounds("git-review-history-list")
+        .expect("提交列表");
+    let files = view
+        .debug_bounds("git-review-history-files")
+        .expect("独立的文件列表");
+    let subject = view
+        .debug_bounds("git-review-selected-subject")
+        .expect("提交标题");
+    let date = view
+        .debug_bounds("git-history-day-2026-12-04")
+        .expect("按天分组的日期");
+    assert!(
+        history.bottom() <= files.top(),
+        "长文件列表不能挤进提交列表"
+    );
+    let short_history_limit = view.update(|window, _| window.rem_size() * 6.0);
+    assert!(
+        history.size.height <= short_history_limit,
+        "只有两笔提交时列表应按内容收紧"
+    );
+    assert!(
+        date.bottom() <= subject.top(),
+        "同一天的日期应显示在提交列表上方"
+    );
+    assert!(
+        view.debug_bounds("git-review-selected-metadata").is_none(),
+        "提交行不重复日期和哈希"
+    );
+    let directory = view
+        .debug_bounds("git-review-file-directory")
+        .expect("所属目录");
+    let name = view
+        .debug_bounds("git-review-file-name-docs/releases/notes.md")
+        .expect("文件名");
+    assert!(directory.left() >= name.right(), "目录应跟在文件名右侧");
+    assert!(
+        (directory.center().y - name.center().y).abs() <= px(2.0),
+        "目录和文件名应在同一行"
+    );
+    let older = repository.git(&["rev-parse", "HEAD^1"]).trim().to_owned();
+    window
+        .update(cx, |editor, _, cx| {
+            let strings = cx.global::<crate::i18n::I18nManager>().strings_arc();
+            let current = editor
+                .git_review_scope(&strings)
+                .expect("当前提交的文件仍在审阅中");
+            editor.choose_git_commit(older.clone(), cx);
+            assert_eq!(
+                editor.git_review_scope(&strings),
+                Some(current),
+                "读取期间保留当前文件和提交"
+            );
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |editor, _, cx| {
+            assert!(
+                editor
+                    .git_review_scope(cx.global::<crate::i18n::I18nManager>().strings())
+                    .is_some_and(|scope| scope.ends_with(&older[..8]))
+            );
+        })
+        .unwrap();
+}

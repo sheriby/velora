@@ -32,6 +32,7 @@ More screenshots: [Workspace and tabs](assets/screenshots/workspace.png) · [Spl
 ### Workspace & knowledge
 
 - **Folder = workspace** — the file tree creates and renames files and folders with inline input, duplicates, copies / pastes and deletes (to the system Trash); sort order (name, modification time or type) is set in Settings; right-click reveals a file in the system file manager or copies its absolute / relative path; hover shows its size and modification time.
+- **Read-only Git review** — with Git available on your `PATH`, open a repository folder and select the Git icon in the sidebar. Browse commit history and staged or unstaged changes. Text files support source diffs, and Markdown also supports rendered diffs. Both views offer unified and side-by-side layouts. The file tree highlights changed files and their parent folders.
 - **Split panes & editor groups** — combine side-by-side and stacked panes in nested layouts; drag a tab or a file from the tree to create a split. Each group scrolls independently, and multiple views of the same file stay in sync.
 - **Global search** matches file names *and* contents, with workspace-wide replace; file bodies are decoded the same way documents are (UTF-8 first, GB18030 fallback).
 - **Image preview** — JPG, PNG, WebP, ICO and other images open from the file tree, Open File, quick switcher, recent files or a startup argument as read-only previews that scale to fit the window, with dimensions in the status bar; images never enter the text buffer or save path.

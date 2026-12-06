@@ -18,7 +18,7 @@ use crate::components::{
     BoldSelection, ClearFormatSelection, CloseWindow, CodeSelection, CopyAsMarkdown, CopyAsPlainText,
     SplitEditorLeft, SplitEditorRight, SplitEditorUp, SplitEditorDown,
     CloseTab, ExportHtml, ExportPdf, ExportPng, FileHistory, FindInDocument, FindNextMatch,
-    FindPreviousMatch, FormatDocument, HighlightSelection, ItalicSelection, LinkSelection,
+    FindPreviousMatch, FormatDocument, GitReview, HighlightSelection, ItalicSelection, LinkSelection,
     NewDocument, NewWindow, OpenCommandPalette, OpenFile, OpenFolder, OpenPreferences, PasteAsPlainText,
     PrintDocument, QuitApplication, SaveDocument, SaveDocumentAs, SelectDocument, ShowAbout,
     CheckForUpdates, StrikethroughSelection, SubscriptSelection, SuperscriptSelection,
@@ -119,6 +119,7 @@ static COMMANDS: &[CommandSpec] = &[
     command!(sep "save", File, menu_save, SaveDocument),
     command!("save_as", File, menu_save_as, SaveDocumentAs),
     command!("file_history", File, menu_file_history, FileHistory),
+    command!("git_review", File, menu_git_review, GitReview),
     command!(write sep "format_document", File, menu_format_document, FormatDocument),
     // 下面两组只进命令面板、不进系统菜单栏：动作在右键菜单与选中工具栏里点得到，
     // 面板补的是「搜得到」这一条。id 与键位表里同一条命令的 id 一致。

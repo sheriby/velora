@@ -136,6 +136,11 @@ pub(crate) fn start_watching(editor: &mut Editor, root: &Path, cx: &mut gpui::Co
                     if rescan && editor.workspace_root_path() == Some(watch_root.as_path()) {
                         editor.on_workspace_watch_rescan(cx);
                     }
+                    if (rescan || !changed.is_empty())
+                        && editor.workspace_root_path() == Some(watch_root.as_path())
+                    {
+                        editor.schedule_git_status_refresh(cx);
+                    }
                 })
                 .is_ok()
             });

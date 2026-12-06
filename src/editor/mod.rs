@@ -68,6 +68,7 @@ mod quick_open;
 mod watcher;
 pub(crate) mod workspace;
 mod file_history;
+mod git_review;
 pub(crate) mod workspace_index;
 
 use self::workspace::WorkspaceState;
@@ -405,6 +406,7 @@ pub struct Editor {
     
     /// 文件历史浮层（保存版本浏览/恢复）。
     file_history_overlay: Option<file_history::FileHistoryOverlay>,
+    git_review: git_review::GitReview,
     /// 切换工作区后，下一帧（拿得到 `&mut Window` 时）要打开的标签页。
     pending_workspace_tab_activation: Option<PathBuf>,
     /// Optional informational dialog shown from the Help menu.
@@ -1114,6 +1116,7 @@ impl Editor {
             formula_editor: None,
             pending_formula_editor: None,
             file_history_overlay: None,
+            git_review: git_review::GitReview::default(),
             pending_workspace_tab_activation: None,
             info_dialog: None,
             unsupported_preview_path: None,

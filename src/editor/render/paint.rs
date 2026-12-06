@@ -857,7 +857,7 @@ impl Render for Editor {
             content_area
         };
 
-        let content_area = content_area.into_any_element();
+        let content_area = self.render_git_document(cx).unwrap_or_else(|| content_area.into_any_element());
         // 浮层叠在正文上而不是顶替它：以前这里直接把 content_area 换成浮层，
         // 背后的文档整块消失（⌘P / ⇧⌘P 一开就是一块灰板）。
         let content_area = if self.quick_open.is_some() {
@@ -899,7 +899,9 @@ impl Render for Editor {
         };
         // A tab whose file the text editor can't preview replaces the whole
         // content area with a centered notice, VS Code style.
-        let content_area = if self.show_welcome {
+        let content_area = if self.git_review_is_active() {
+            content_area
+        } else if self.show_welcome {
             self.render_welcome_page(&theme, &strings, window, cx)
         } else if self.image_preview.is_some()
             && self.quick_open.is_none()
@@ -1042,6 +1044,7 @@ impl Render for Editor {
             .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::ToggleReadingMode>))
             .on_action(cx.listener(Self::on_registered_menu_action::<FormatDocument>))
             .on_action(cx.listener(Self::on_registered_menu_action::<FileHistory>))
+            .on_action(cx.listener(Self::on_registered_menu_action::<crate::components::GitReview>))
             .capture_action(cx.listener(Self::on_cursor_motion_capture::<MoveLeft>))
             .capture_action(cx.listener(Self::on_cursor_motion_capture::<MoveRight>))
             .capture_action(cx.listener(Self::on_cursor_motion_capture::<WordMoveLeft>))

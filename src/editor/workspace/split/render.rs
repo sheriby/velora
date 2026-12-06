@@ -72,6 +72,7 @@ impl Editor {
             div().into_any_element()
         };
         let main = active.update(cx, |editor, cx| {
+            let document = editor.render_git_document(cx).unwrap_or(document);
             editor.render_workspace_layout(document, sidebar, workspace_width, window, cx)
         });
         let menus = self.window_menus(cx).filter(|menus| !menus.is_empty());
@@ -171,6 +172,7 @@ impl Editor {
             .on_action(cx.listener(Self::forward_split_action::<OpenCommandPalette>))
             .on_action(cx.listener(Self::forward_split_action::<SelectTabIndex>))
             .on_action(cx.listener(Self::forward_split_action::<FileHistory>))
+            .on_action(cx.listener(Self::forward_split_action::<crate::components::GitReview>))
             .on_action(cx.listener(Self::forward_split_action::<FormatDocument>))
             .on_action(cx.listener(Self::forward_split_action::<Undo>))
             .on_action(cx.listener(Self::forward_split_action::<Redo>));

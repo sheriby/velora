@@ -265,6 +265,7 @@ impl Editor {
     /// 工作区根就绪后启动文件监听；同一根不重复启动（
     /// 隐含根：只打开单个文件时也要监听，否则外部修改不会重载）。
     pub(crate) fn ensure_workspace_watcher(&mut self, cx: &mut Context<Self>) {
+        self.sync_git_repository(cx);
         let Some(root) = self.workspace.root.clone() else {
             return;
         };

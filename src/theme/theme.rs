@@ -61,6 +61,31 @@ impl FontWeightDef {
 pub(crate) const MARK_BG_DARK: u32 = 0xffd60a66;
 pub(crate) const MARK_BG_LIGHT: u32 = 0xffe066b8;
 
+pub(crate) struct GitDecorationColors {
+    pub(crate) modified: Hsla,
+    pub(crate) added: Hsla,
+    pub(crate) untracked: Hsla,
+    pub(crate) deleted: Hsla,
+}
+
+impl Theme {
+    pub(crate) fn git_decoration_colors(&self) -> GitDecorationColors {
+        // 文件名是小字号文字。沿用 VS Code 的琥珀与绿色，暗色删除用较亮的珊瑚红。
+        let [modified, added, untracked, deleted] = if self.is_dark() {
+            [0xe2c08d, 0x90c19a, 0x73c991, 0xf69f90]
+        } else {
+            [0x895503, 0x4c6e0a, 0x007100, 0xad0707]
+        };
+        let color = |hex| gpui::rgb(hex).into();
+        GitDecorationColors {
+            modified: color(modified),
+            added: color(added),
+            untracked: color(untracked),
+            deleted: color(deleted),
+        }
+    }
+}
+
 /// All configurable colors for the editor UI.
 #[derive(Debug, Clone, Serialize)]
 pub struct ThemeColors {

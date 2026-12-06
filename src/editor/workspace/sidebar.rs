@@ -67,7 +67,7 @@ impl Editor {
         self.refocus_workspace_content(window, cx);
     }
 
-    fn refocus_workspace_content(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn refocus_workspace_content(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(parent) = self.split_parent.clone() {
             // 分屏命令可能仍在宿主的更新栈内，先退出当前事件再更新宿主。
             window.defer(cx, move |window, cx| {
@@ -259,7 +259,8 @@ impl Editor {
             .clone();
         let strings = cx.global::<I18nManager>().strings_arc();
         let button = |id: &'static str, icon, label: &str, tab, cx: &mut Context<Self>| {
-            let selected = self.workspace.is_open && self.workspace.active_tab == tab;
+            let selected = !self.git_review_is_active()
+                && self.workspace.is_open && self.workspace.active_tab == tab;
             Button::new(id)
                 .debug_selector(move || id.to_owned())
                 .ghost()
@@ -269,7 +270,9 @@ impl Editor {
                 .accessibility_label(label.to_owned())
                 .tooltip(label.to_owned())
                 .on_click(cx.listener(move |editor, _, window, cx| {
-                    if editor.workspace.is_open && editor.workspace.active_tab == tab {
+                    let was_reviewing = editor.git_review_is_active();
+                    editor.close_git_review(window, cx);
+                    if !was_reviewing && editor.workspace.is_open && editor.workspace.active_tab == tab {
                         editor.workspace.is_open = false;
                         editor.refocus_workspace_content(window, cx);
                         editor.persist_session(cx);
@@ -318,6 +321,7 @@ impl Editor {
                 WorkspaceTab::Outline,
                 cx,
             ))
+            .children(self.git_activity_button(cx))
             .into_any_element()
     }
 }

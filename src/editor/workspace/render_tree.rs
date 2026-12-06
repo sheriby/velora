@@ -377,6 +377,11 @@ impl Editor {
                 .flex_none()
                 .child(icon)
         });
+        let is_directory = node.kind_dir();
+        let git_mark = (!matches!(node.kind, WorkspaceTreeKind::Heading { .. }))
+            .then(|| self.git_tree_mark(tree_node_path(node), is_directory))
+            .flatten();
+        let git_color = git_mark.map(|status| status.color(&theme.git_decoration_colors()));
         let content = div()
             .flex()
             .items_center()
@@ -418,7 +423,27 @@ impl Editor {
                                 })
                         },
                     )
+                    .when_some(git_color, |label, color| label.text_color(color))
                     .child(node.label.clone()),
+            )
+            .when_some(
+                git_mark.zip(git_color).filter(|_| !is_directory),
+                |row, (status, color)| {
+                    row.child(
+                        div()
+                            .debug_selector(move || {
+                                format!("workspace-git-status-{}", status.glyph())
+                            })
+                            .ml_2()
+                            .w_4()
+                            .flex_none()
+                            .text_center()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(color)
+                            .child(status.glyph()),
+                    )
+                },
             );
         let click_kind = node.kind.clone();
         let click_id = node.id.clone();
@@ -429,7 +454,9 @@ impl Editor {
             .role(Role::TreeItem)
             .aria_level(depth + 1)
             .aria_selected(selected)
-            .accessibility_label(node.label.clone())
+            .accessibility_label(git_mark.map_or_else(|| node.label.clone(), |status| {
+                format!("{}, {}", node.label, status.glyph()).into()
+            }))
             .when(expandable, |row| row.aria_expanded(expanded))
             .selected(selected)
             .h(px(Self::workspace_node_height(theme)))

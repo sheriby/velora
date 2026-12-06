@@ -756,6 +756,7 @@ impl Editor {
             });
             return;
         }
+        self.close_git_review(window, cx);
         let untitled = untitled_document_id(&path).is_some();
         if self.active_document_path() == Some(&path) {
             // 已是当前文档：双击树节点要把已打开的预览标签升级为固定。

@@ -27,6 +27,21 @@ mod tests {
     }
 
     #[test]
+    fn git_file_marks_keep_contrast_against_builtin_sidebar_and_selection() {
+        for theme in [Theme::light_theme(), Theme::forest_theme(), Theme::paper_theme(), Theme::default_theme(), Theme::midnight_theme(), Theme::ink_theme()] {
+            let palette = theme.git_decoration_colors();
+            for color in [palette.modified, palette.added, palette.untracked, palette.deleted] {
+                let foreground = luminance(color);
+                for background in [theme.colors.dialog_secondary_button_bg, theme.colors.selection] {
+                    let background = luminance(background);
+                    let contrast = (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05);
+                    assert!(contrast >= 4.5, "{} 的 Git 状态对比度为 {contrast:.2}", theme.name);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn builtin_interface_text_is_softer_than_document_text_and_keeps_contrast() {
         for theme in [
             Theme::light_theme(),

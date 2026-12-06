@@ -137,89 +137,100 @@ impl Editor {
 
         let mut right_items: Vec<AnyElement> = Vec::new();
 
-        // vim 模式指示：开着一律显示当前模式（vim 使用者靠它确认落点）。
-        if self.vim_enabled {
-            right_items.push(
-                div()
-                    .id("status-bar-vim-mode")
-                    .debug_selector(|| "status-bar-vim-mode".into())
+        let reviewing = self.git_review_is_active();
+        if reviewing {
+            right_items.extend(self.git_review_scope(strings).map(|scope| {
+                div().debug_selector(|| "status-bar-git-scope".into())
                     .text_size(px(d.status_bar_text_size))
                     .text_color(c.status_bar_text_dim)
-                    .child(self.vim_mode_label())
-                    .into_any_element(),
-            );
-        }
+                    .child(scope)
+                    .into_any_element()
+            }));
+        } else {
+            // vim 模式指示：开着一律显示当前模式（vim 使用者靠它确认落点）。
+            if self.vim_enabled {
+                right_items.push(
+                    div()
+                        .id("status-bar-vim-mode")
+                        .debug_selector(|| "status-bar-vim-mode".into())
+                        .text_size(px(d.status_bar_text_size))
+                        .text_color(c.status_bar_text_dim)
+                        .child(self.vim_mode_label())
+                        .into_any_element(),
+                );
+            }
 
-        if prefs.show_cursor_position && self.view_mode == super::ViewMode::Source {
-            right_items.push(render_cursor(
-                self.compute_source_cursor_position(cx),
-                theme,
-            ));
-        }
+            if prefs.show_cursor_position && self.view_mode == super::ViewMode::Source {
+                right_items.push(render_cursor(
+                    self.compute_source_cursor_position(cx),
+                    theme,
+                ));
+            }
 
-        if let Some(preview) = &self.image_preview {
-            if let Some(image) = &preview.image {
-                let size = image.size(0);
+            if let Some(preview) = &self.image_preview {
+                if let Some(image) = &preview.image {
+                    let size = image.size(0);
+                    right_items.push(
+                        div()
+                            .text_size(px(d.status_bar_text_size))
+                            .text_color(c.status_bar_text_dim)
+                            .child(format!("{} × {}", size.width.0, size.height.0))
+                            .into_any_element(),
+                    );
+                }
+            } else if let Some(lines) = self.active_code_line_count() {
                 right_items.push(
                     div()
                         .text_size(px(d.status_bar_text_size))
                         .text_color(c.status_bar_text_dim)
-                        .child(format!("{} × {}", size.width.0, size.height.0))
+                        .child(format!("{lines} {}", strings.status_bar_code_line_count_suffix))
+                        .into_any_element(),
+                );
+            } else if prefs.show_word_count {
+                let total_count = self.cached_total_word_count(cx);
+                // 只算选中文本的词数：这里每帧都会跑，不能走 O(整篇) 的 markdown 序列化。
+                let selection_count = self.selected_visible_text(cx).as_deref().map(count_words);
+                right_items.push(render_word_count(
+                    selection_count,
+                    total_count,
+                    theme,
+                    strings,
+                ));
+            }
+
+            if self.long_source_block_hint(cx) {
+                right_items.push(
+                    div()
+                        .id("status-long-block-hint")
+                        .text_size(px(d.status_bar_text_size))
+                        .text_color(c.status_bar_text_dim)
+                        .child(strings.status_bar_long_block_source.clone())
                         .into_any_element(),
                 );
             }
-        } else if let Some(lines) = self.active_code_line_count() {
-            right_items.push(
-                div()
-                    .text_size(px(d.status_bar_text_size))
-                    .text_color(c.status_bar_text_dim)
-                    .child(format!("{lines} {}", strings.status_bar_code_line_count_suffix))
-                    .into_any_element(),
-            );
-        } else if prefs.show_word_count {
-            let total_count = self.cached_total_word_count(cx);
-            // 只算选中文本的词数：这里每帧都会跑，不能走 O(整篇) 的 markdown 序列化。
-            let selection_count = self.selected_visible_text(cx).as_deref().map(count_words);
-            right_items.push(render_word_count(
-                selection_count,
-                total_count,
-                theme,
-                strings,
-            ));
-        }
 
-        if self.long_source_block_hint(cx) {
-            right_items.push(
-                div()
-                    .id("status-long-block-hint")
-                    .text_size(px(d.status_bar_text_size))
-                    .text_color(c.status_bar_text_dim)
-                    .child(strings.status_bar_long_block_source.clone())
-                    .into_any_element(),
-            );
-        }
+            for button in &prefs.custom_buttons {
+                right_items.push(render_custom_button(button, cx));
+            }
 
-        for button in &prefs.custom_buttons {
-            right_items.push(render_custom_button(button, cx));
+            let mut mode_controls = div()
+                .id("status-bar-mode-controls")
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_0p5()
+                .child(self.render_reading_mode_toggle(theme, strings, cx));
+            if !(self.code_document
+                || self.source_mode_fallback_required
+                || self.image_preview.is_some())
+            {
+                mode_controls = mode_controls.child(self.render_view_mode_toggle(theme, strings, cx));
+            }
+            right_items.push(mode_controls.into_any_element());
         }
-
-        let mut mode_controls = div()
-            .id("status-bar-mode-controls")
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_0p5()
-            .child(self.render_reading_mode_toggle(theme, strings, cx));
-        if !(self.code_document
-            || self.source_mode_fallback_required
-            || self.image_preview.is_some())
-        {
-            mode_controls = mode_controls.child(self.render_view_mode_toggle(theme, strings, cx));
-        }
-        right_items.push(mode_controls.into_any_element());
 
         // 面包屑：工作区根 → 当前文档相对路径（roadmap E8）。点击在树中定位。
-        let breadcrumb = self.render_breadcrumb(theme, cx);
+        let breadcrumb = (!reviewing).then(|| self.render_breadcrumb(theme, cx));
 
         let bar = div()
             .id("status-bar")
@@ -237,7 +248,7 @@ impl Editor {
                             .items_center()
                             .min_w_0()
                             .gap(rems(d.status_bar_item_gap / 16.0))
-                            .child(breadcrumb)
+                            .children(breadcrumb)
                             .child(
                                 div()
                                     .flex()

@@ -89,6 +89,7 @@ actions!(
         NoRecentFiles,
         SaveDocumentAs,
         FileHistory,
+        GitReview,
         ExportHtml,
         ExportPdf,
         ExportPng,

@@ -17,6 +17,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.sync_git_repository(cx);
         if !self.workspace.is_open {
             // 面板收起时不再在这里重算文档大纲：它曾经的读者是正文里的块级 `[TOC]`，
             // 而现在 `[TOC]` 在自己需要的那一帧直接要一份清单（见
@@ -25,6 +26,9 @@ impl Editor {
             return None;
         }
 
+        if let Some(panel) = self.render_git_sidebar(window, cx) {
+            return Some(panel);
+        }
         self.sync_workspace_models(cx);
         let editor = cx.entity().downgrade();
         let tree_focus = self
