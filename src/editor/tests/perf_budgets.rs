@@ -10,6 +10,74 @@
 use super::common::*;
 
 #[gpui::test]
+#[ignore = "墙钟预算闸门：手动测量快速打开的逐键开销"]
+fn quick_open_large_workspace_probe(cx: &mut TestAppContext) {
+    use crate::editor::quick_open::probe::LAST;
+
+    init_editor_test_app(cx);
+    let root = temp_fixture_dir().join(format!("quick-open-{}", uuid::Uuid::new_v4()));
+    for directory_index in 0..256 {
+        let directory = root.join(format!("project-{directory_index:03}"));
+        fs::create_dir_all(&directory).expect("创建工作区目录");
+        for file_index in 0..256 {
+            let (stem, suffix) = match file_index % 8 {
+                0 => ("report", "md"),
+                1 => ("reference", "rs"),
+                2 => ("render", "rs"),
+                3 => ("README", "md"),
+                4 => ("会议报告", "md"),
+                5 => ("design-notes", "md"),
+                6 => ("artwork", "png"),
+                _ => ("vendor", "bin"),
+            };
+            fs::write(directory.join(format!("{stem}-{file_index:03}.{suffix}")), b"")
+                .expect("创建工作区文件");
+        }
+    }
+    cx.on_quit({ let root = root.clone(); move || fs::remove_dir_all(root).expect("清理工作区夹具") });
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.set_workspace_root(root.clone(), cx);
+        editor.toggle_quick_open(window, cx);
+    });
+    view.run_until_parked();
+    redraw(view);
+    assert!(!editor.read_with(view, |editor, _| editor.quick_open.as_ref().expect("快速打开").results.is_empty()));
+    let mut samples = std::collections::BTreeMap::<String, Vec<_>>::new();
+    for _ in 0..7 {
+        for input in [["r", "e", "p"], ["报", "告", "z"]] {
+            view.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-a backspace" } else { "ctrl-a backspace" });
+            let mut query = String::new();
+            for character in input {
+                query.push_str(character);
+                let started = Instant::now();
+                view.simulate_input(character);
+                let pass = LAST.get();
+                assert_eq!(editor.read_with(view, |editor, _| editor.quick_open.as_ref().expect("快速打开").query.clone()), query);
+                samples.entry(query.clone()).or_default().push((pass, started.elapsed()));
+            }
+        }
+    }
+    fn median(mut values: Vec<Duration>) -> Duration {
+        values.sort_unstable();
+        values[values.len() / 2]
+    }
+    for (query, samples) in samples {
+        let (pass, _) = samples[0];
+        if query == "r" {
+            eprintln!("Quick Open 首键准备 {:?}，输入处理 {:?}", pass.prepare, samples[0].1);
+        }
+        eprintln!(
+            "Quick Open {query:?} 候选 {} 命中 {}，过滤 {:?}，排名 {:?}，输入处理 {:?}",
+            pass.candidates, pass.matched,
+            median(samples.iter().map(|(pass, _)| pass.filter).collect()),
+            median(samples.iter().map(|(pass, _)| pass.rank).collect()),
+            median(samples.iter().map(|(_, duration)| *duration).collect()),
+        );
+    }
+}
+
+#[gpui::test]
 async fn typing_does_not_rescan_status_bar_statistics_every_key(cx: &mut TestAppContext) {
     // P2：状态栏整篇字数与「超长块」提示都是整篇扫描，旧实现按 document_revision
     // 缓存 → 每个按键扫一遍（1 MiB 整篇分词 29ms，10 MiB 约 300ms）。改成静默

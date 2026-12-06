@@ -1,6 +1,7 @@
 //! Quick file switcher (⌘P / roadmap E1): fuzzy-match workspace file names
 //! and open the selection in the current window.
 
+use std::collections::BinaryHeap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,6 +18,107 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     tooltip::Tooltip,
 };
+
+#[cfg(test)]
+pub(super) mod probe {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    #[derive(Clone, Copy, Debug, Default)]
+    pub(crate) struct Pass {
+        pub(crate) prepare: Duration,
+        pub(crate) filter: Duration,
+        pub(crate) rank: Duration,
+        pub(crate) candidates: usize,
+        pub(crate) matched: usize,
+    }
+
+    thread_local! {
+        pub(crate) static LAST: Cell<Pass> = Cell::new(Pass::default());
+    }
+}
+
+const QUICK_OPEN_RESULT_LIMIT: usize = 12;
+
+struct QuickOpenCandidate {
+    file_index: usize,
+    name: Box<str>,
+}
+
+pub(in crate::editor) struct QuickOpenSearch {
+    candidates: Vec<QuickOpenCandidate>,
+    query: String,
+    matches: Vec<(usize, usize)>,
+}
+
+impl QuickOpenSearch {
+    fn new<'a>(paths: impl Iterator<Item = (usize, &'a PathBuf)>) -> Self {
+        let candidates = paths.map(|(file_index, path)| QuickOpenCandidate {
+            file_index,
+            name: path.file_name()
+                .map(|name| name.to_string_lossy().to_lowercase())
+                .unwrap_or_default()
+                .into_boxed_str(),
+        }).collect();
+        Self { candidates, query: String::new(), matches: Vec::new() }
+    }
+
+    fn top_files(&mut self, query: &str) -> Vec<usize> {
+        #[cfg(test)]
+        let filter_started = std::time::Instant::now();
+        let candidates = &self.candidates;
+        let match_at = |index| {
+            let candidate: &QuickOpenCandidate = candidates.get(index)?;
+            fuzzy_first_match_index(&candidate.name, query)
+        };
+        // 续写子序列只能缩小命中集合。退格、在中途改字和更换文件名单都要回到完整候选。
+        let narrows = !self.query.is_empty() && query.starts_with(self.query.as_str());
+        #[cfg(test)]
+        let visited = if narrows { self.matches.len() } else { candidates.len() };
+        if narrows {
+            self.matches.retain_mut(|(index, position)| {
+                if let Some(first) = match_at(*index) {
+                    *position = first;
+                    true
+                } else {
+                    false
+                }
+            });
+        } else {
+            self.matches.clear();
+            self.matches.extend((0..candidates.len())
+                .filter_map(|index| match_at(index).map(|position| (index, position))));
+        }
+        self.query.clear();
+        self.query.push_str(query);
+        #[cfg(test)]
+        let (filter, rank_started) = (filter_started.elapsed(), std::time::Instant::now());
+
+        // 堆顶是当前最差的一条。路径名单中的原始顺序打破同名同分的平局。
+        let mut top = BinaryHeap::with_capacity(QUICK_OPEN_RESULT_LIMIT);
+        for &(index, position) in &self.matches {
+            let Some(candidate) = candidates.get(index) else { continue; };
+            let ranked = (quick_open_rank(&candidate.name, query, position), candidate.file_index);
+            if top.len() < QUICK_OPEN_RESULT_LIMIT {
+                top.push(ranked);
+            } else if let Some(mut worst) = top.peek_mut()
+                && ranked < *worst
+            {
+                *worst = ranked;
+            }
+        }
+        let results = top.into_sorted_vec().into_iter().map(|(_, index)| index).collect();
+        #[cfg(test)]
+        probe::LAST.set(probe::Pass {
+            filter,
+            rank: rank_started.elapsed(),
+            candidates: visited,
+            matched: self.matches.len(),
+            ..Default::default()
+        });
+        results
+    }
+}
 
 /// Overlay state for the quick switcher. `None` while closed.
 pub(in crate::editor) struct QuickOpenState {
@@ -317,28 +419,30 @@ impl Editor {
             .as_ref()
             .map(|state| state.query.trim().to_lowercase())
             .unwrap_or_default();
-        // 只读过滤：10k 文件的名单逐键克隆一次是纯分配，克隆只该发生在
-        // 进入结果的那十几条上。
-        let mut files: Vec<&PathBuf> = self
-            .workspace_openable_file_refs()
-            .filter(|path| {
-                if query.is_empty() {
-                    return true;
-                }
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                fuzzy_contains(&name, &query)
-            })
-            .collect();
-        if !query.is_empty() {
-            files.sort_by_cached_key(|path| quick_open_rank(path, &query));
-        }
-        files.truncate(12);
-        // 只读借用到此为止：进入结果的这十几条才克隆。
-        let files: Vec<PathBuf> = files.into_iter().cloned().collect();
-        let files = files;
+        let files = if query.is_empty() {
+            self.workspace_openable_file_refs()
+                .take(QUICK_OPEN_RESULT_LIMIT)
+                .map(|(_, path)| path.clone())
+                .collect()
+        } else {
+            #[cfg(test)]
+            let started = std::time::Instant::now();
+            if self.workspace.quick_open_search.is_none() {
+                self.workspace.quick_open_search = Some(QuickOpenSearch::new(self.workspace_openable_file_refs()));
+            }
+            #[cfg(test)]
+            let prepare = started.elapsed();
+            let indices = self.workspace.quick_open_search.as_mut()
+                .map(|search| search.top_files(&query))
+                .unwrap_or_default();
+            #[cfg(test)]
+            {
+                let mut pass = probe::LAST.get();
+                pass.prepare = prepare;
+                probe::LAST.set(pass);
+            }
+            indices.into_iter().filter_map(|index| self.workspace_file_at(index).cloned()).collect()
+        };
         if let Some(state) = self.quick_open.as_mut() {
             state.results = files;
             state.selected = state.selected.min(state.results.len().saturating_sub(1));
@@ -393,16 +497,11 @@ impl Editor {
     }
 }
 
-/// Case-insensitive in-order subsequence containment.
 /// 快速切换候选的排序键：前缀命中 > 词边界命中 > 子串命中 > 仅模糊命中；
 /// 同层看首命中位置、再短名优先，最后按名字保稳定。
-fn quick_open_rank(path: &std::path::Path, query: &str) -> (u8, usize, usize, String) {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+fn quick_open_rank<'a>(name: &'a str, query: &str, first_match: usize) -> (u8, usize, usize, &'a str) {
     let length = name.len();
-    let (tier, position) = if query.is_empty() || name.starts_with(query) {
+    let (tier, position) = if name.starts_with(query) {
         (0, 0)
     } else if let Some(position) = name.find(query) {
         let word_boundary = position > 0
@@ -412,56 +511,38 @@ fn quick_open_rank(path: &std::path::Path, query: &str) -> (u8, usize, usize, St
                 .is_some_and(|ch| !ch.is_alphanumeric());
         ((if word_boundary { 1 } else { 2 }), position)
     } else {
-        (3, fuzzy_first_match_index(&name, query).unwrap_or(usize::MAX))
+        (3, first_match)
     };
     (tier, position, length, name)
 }
 
-/// 模糊子序列命中的首字符下标；不匹配时 `None`。
+/// 文件名和查询已转为小写；只需匹配子序列并记录其首字符的位置。
 fn fuzzy_first_match_index(name: &str, query: &str) -> Option<usize> {
     let mut candidates = name.char_indices();
     let mut first = None;
     for query_char in query.chars() {
         let (index, _) = candidates
             .by_ref()
-            .find(|(_, candidate)| candidate.to_lowercase().eq(query_char.to_lowercase()))?;
+            .find(|(_, candidate)| *candidate == query_char)?;
         first.get_or_insert(index);
     }
     first
 }
 
-fn fuzzy_contains(name: &str, query: &str) -> bool {
-    let mut candidates = name.chars();
-    for query_char in query.chars() {
-        let mut matched = false;
-        for candidate in candidates.by_ref() {
-            if candidate.to_lowercase().eq(query_char.to_lowercase()) {
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            return false;
-        }
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests {
-    use super::fuzzy_contains;
+    use super::{QuickOpenSearch, fuzzy_first_match_index, quick_open_rank};
+    use std::path::PathBuf;
 
     #[test]
     fn quick_open_ranking_prefers_prefix_and_word_boundaries() {
-        use super::quick_open_rank;
-        use std::path::Path;
         let mut names = vec![
             "xsettings.rs",
             "asset_setters.rs",
             "settings.rs",
             "my_settings.rs",
         ];
-        names.sort_by_cached_key(|name| quick_open_rank(Path::new(name), "sett"));
+        names.sort_by_key(|name| quick_open_rank(name, "sett", 0));
         assert_eq!(
             names,
             vec!["settings.rs", "my_settings.rs", "asset_setters.rs", "xsettings.rs"],
@@ -470,10 +551,19 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_contains_matches_in_order_case_insensitively() {
-        assert!(fuzzy_contains("main.rs", "mrs"));
-        assert!(fuzzy_contains("main.rs", "MAIN"));
-        assert!(!fuzzy_contains("main.rs", "msr"));
-        assert!(!fuzzy_contains("main.rs", "xyz"));
+    fn fuzzy_matches_in_order_after_normalizing_names_and_queries() {
+        assert_eq!(fuzzy_first_match_index(&"Main.RS".to_lowercase(), "mrs"), Some(0));
+        assert_eq!(fuzzy_first_match_index("main.rs", "msr"), None);
+        assert_eq!(fuzzy_first_match_index("会议报告.md", "报告"), Some(6));
+        assert_eq!(fuzzy_first_match_index("main.rs", "xyz"), None);
+    }
+
+    #[test]
+    fn quick_open_top_results_keep_stable_ties_and_consider_late_matches() {
+        let mut paths: Vec<_> = (0..20).map(|index| PathBuf::from(format!("folder-{index:02}/my-report.md"))).collect();
+        paths.push(PathBuf::from("last/report.md"));
+        let mut search = QuickOpenSearch::new(paths.iter().enumerate());
+        let expected: Vec<_> = std::iter::once(20).chain(0..11).collect();
+        assert_eq!(search.top_files("rep"), expected);
     }
 }

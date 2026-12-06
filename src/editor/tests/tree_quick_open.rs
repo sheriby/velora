@@ -1,6 +1,46 @@
 use super::common::*;
 
 #[gpui::test]
+fn quick_open_query_extension_reuses_candidates_until_the_file_list_changes(cx: &mut TestAppContext) {
+    use crate::editor::quick_open::probe::LAST;
+
+    init_editor_test_app(cx);
+    let root = temp_fixture_dir().join(format!("quick-open-narrow-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).expect("创建工作区");
+    let root = crate::file_url::canonical_path(&root);
+    cx.on_quit({ let root = root.clone(); move || fs::remove_dir_all(root).expect("清理工作区") });
+    for name in ["render.rs", "report.md", "runbook.md", "meeting.md", "scope.txt", "会议报告.md", "pixel.png", "omit.bin"] {
+        fs::write(root.join(name), b"").expect("创建工作区文件");
+    }
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.set_workspace_root(root.clone(), cx);
+        editor.toggle_quick_open(window, cx);
+    });
+    view.run_until_parked();
+    redraw(view);
+    let results = |view: &mut VisualTestContext| editor.read_with(view, |editor, _| {
+        editor.quick_open.as_ref().expect("快速打开").results.clone()
+    });
+    view.simulate_input("r");
+    assert_eq!(results(view), [root.join("render.rs"), root.join("report.md"), root.join("runbook.md")]);
+    let eligible_after_r = LAST.get().matched;
+    view.simulate_input("e");
+    assert_eq!(results(view), [root.join("render.rs"), root.join("report.md")]);
+    assert_eq!(LAST.get().candidates, eligible_after_r, "续写只检查前一次的命中");
+    view.simulate_keystrokes("backspace");
+    assert_eq!(results(view), [root.join("render.rs"), root.join("report.md"), root.join("runbook.md")]);
+
+    view.simulate_input("e");
+    let old = root.join("scope.txt");
+    let new = root.join("re-x.txt");
+    fs::rename(&old, &new).expect("同一批移除旧路径并加入新路径");
+    editor.update(view, |editor, cx| editor.refresh_workspace_paths(&[old, new.clone()], cx));
+    view.run_until_parked();
+    assert_eq!(results(view), [new, root.join("render.rs"), root.join("report.md")]);
+}
+
+#[gpui::test]
 async fn quick_open_edits_at_the_caret_and_undo_stays_in_the_query(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
     let (editor, cx) =

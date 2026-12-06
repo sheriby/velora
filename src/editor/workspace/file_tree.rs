@@ -202,7 +202,7 @@ fn apply_workspace_file_update(files: &mut Vec<PathBuf>, update: &WorkspacePathU
 pub(super) fn apply_workspace_file_updates(
     files: &mut Vec<PathBuf>,
     updates: &[WorkspacePathUpdate],
-) {
+) -> bool {
     let mut ranges: Vec<_> = updates
         .iter()
         .map(|update| workspace_file_range(files, &update.path))
@@ -212,7 +212,7 @@ pub(super) fn apply_workspace_file_updates(
         .zip(updates)
         .all(|(range, update)| files.get(range.clone()) == Some(update.files.as_slice()))
     {
-        return;
+        return false;
     }
     let mut additions = Vec::new();
     for update in updates {
@@ -248,6 +248,7 @@ pub(super) fn apply_workspace_file_updates(
     }
     files.extend(existing);
     files.extend(additions);
+    true
 }
 
 /// 首次只读根目录；即使只有三层，临时目录也可能包含数十万条目。

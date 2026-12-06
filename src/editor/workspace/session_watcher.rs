@@ -427,8 +427,8 @@ impl Editor {
                         Err(error) => editor.workspace.file_error = Some(error.to_string()),
                     }
                 }
-                if update_index {
-                    apply_workspace_file_updates(&mut editor.workspace.files_on_disk, &changes);
+                if update_index && apply_workspace_file_updates(&mut editor.workspace.files_on_disk, &changes) {
+                    editor.workspace.quick_open_search = None;
                 }
                 let mut changed_parents = HashSet::new();
                 for update in changes {

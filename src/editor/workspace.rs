@@ -497,6 +497,7 @@ pub(super) struct WorkspaceState {
     /// 在后台走盘填好（`spawn_workspace_files_walk`），不再从侧栏那棵树
     /// 收集——树只加载展开过的层，拿它当名单会让范围随展开状态漂移。
     files_on_disk: Vec<PathBuf>,
+    pub(super) quick_open_search: Option<super::quick_open::QuickOpenSearch>,
     /// 名单已经填好的根；`None` 表示尚未请求或仍在走盘。
     files_on_disk_root: Option<PathBuf>,
     /// 正在走盘的根：同一个根不重复发起。
@@ -585,6 +586,7 @@ impl Default for WorkspaceState {
             tree_scan_root: None,
             dir_scan_tasks: HashMap::new(),
             files_on_disk: Vec::new(),
+            quick_open_search: None,
             files_on_disk_root: None,
             files_on_disk_walk_root: None,
             files_on_disk_task: None,

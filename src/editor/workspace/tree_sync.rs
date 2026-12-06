@@ -539,6 +539,7 @@ impl Editor {
         self.workspace.files_on_disk_walk_root = None;
         self.workspace.files_on_disk_root = None;
         self.workspace.files_on_disk.clear();
+        self.workspace.quick_open_search = None;
         self.workspace.paths_refresh_task = None;
         self.workspace.tree_refresh_task = None;
         self.workspace.pending_changed_paths.clear();
@@ -611,6 +612,7 @@ impl Editor {
         // 「名单在路上」，不会把旧结果当成「没有文件」清掉。
         self.workspace.files_on_disk_root = None;
         self.workspace.files_on_disk.clear();
+        self.workspace.quick_open_search = None;
         self.workspace.files_on_disk_walk_root = Some(root.clone());
         #[cfg(test)]
         { self.workspace.files_walk_count += 1; }
@@ -630,6 +632,7 @@ impl Editor {
                         editor.workspace.files_on_disk_walk_root = None;
                         editor.workspace.files_on_disk_root = Some(root.clone());
                         editor.workspace.files_on_disk = files;
+                        editor.workspace.quick_open_search = None;
                         if skipped > 0 {
                             // 名单是搜索/替换/快速切换的唯一输入：读不了的条目要报
                             // 出来，否则用户只会以为「搜不到 = 没有」。

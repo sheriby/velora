@@ -609,14 +609,17 @@ impl Editor {
         self.text_files_on_disk()
     }
 
-    /// 可打开文件的只读视图：快速切换每敲一个字符过滤一遍，逐条克隆整份
-    /// 名单是 10k 文件级的分配，只应克隆进入结果的那十几条。
-    pub(crate) fn workspace_openable_file_refs(&self) -> impl Iterator<Item = &PathBuf> {
-        self.workspace.files_on_disk.iter().filter(|path| {
+    /// 快速切换用名单下标定位路径，并按原始名单顺序处理同分结果。
+    pub(in crate::editor) fn workspace_openable_file_refs(&self) -> impl Iterator<Item = (usize, &PathBuf)> {
+        self.workspace.files_on_disk.iter().enumerate().filter(|(_, path)| {
             is_markdown_file(path)
                 || is_code_file(path)
                 || crate::components::Block::has_supported_image_extension(path)
         })
+    }
+
+    pub(in crate::editor) fn workspace_file_at(&self, index: usize) -> Option<&PathBuf> {
+        self.workspace.files_on_disk.get(index)
     }
 
     /// 工作区里可作替换目标 / 双链候选的文本文件（Markdown + 代码）。
