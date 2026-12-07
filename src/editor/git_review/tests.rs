@@ -461,7 +461,11 @@ fn git_review_marks_collapsed_folders_with_changed_descendants(cx: &mut gpui::Te
     repository.write("docs/deep/draft.md", "# 草稿\n");
     repository.write("new/deep/draft.md", "# 草稿\n");
     let root = RepositoryHistory::discover(repository.root()).unwrap();
-    let folder_hash = |directory| stable_node_hash(&file_node_id(&root.join(directory)));
+    // Git 在 Windows 上返回的斜杠写法可能与文件树不同，直接哈希会找不到同一目录。
+    let folder_id = |directory: &str| {
+        file_node_id(&crate::file_url::canonical_path(root.join(directory)))
+    };
+    let folder_hash = |directory| stable_node_hash(&folder_id(directory));
 
     init_editor_test_app(cx);
     let window = cx.open_window(size(px(1040.0), px(700.0)), |_, cx| {
@@ -501,7 +505,7 @@ fn git_review_marks_collapsed_folders_with_changed_descendants(cx: &mut gpui::Te
 
     window
         .update(cx, |editor, _, cx| {
-            editor.toggle_workspace_node(&file_node_id(&root.join("docs")), cx);
+            editor.toggle_workspace_node(&folder_id("docs"), cx);
         })
         .unwrap();
     cx.run_until_parked();
