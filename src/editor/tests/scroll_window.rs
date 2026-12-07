@@ -1600,6 +1600,7 @@ async fn resizing_the_viewport_keeps_a_pending_scroll_restore(cx: &mut TestAppCo
         editor.last_scroll_viewport_size = Some(gpui::size(gpui::px(800.0), gpui::px(600.0)));
         editor.pending_scroll_restore = Some(crate::editor::DocumentView {
             view_mode: crate::editor::ViewMode::Rendered,
+            csv_table_visible: false,
             content_len: 0,
             content_version: 0,
             scroll_y: 120.0,

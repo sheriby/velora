@@ -34,6 +34,7 @@ mod buffer;
 mod clipboard_ops;
 mod close;
 mod context_menu;
+mod csv_preview;
 mod modal;
 mod document;
 pub(crate) mod encoding;
@@ -108,6 +109,9 @@ pub struct Editor {
     /// Keeps ambiguous Markdown extensions in source mode until their syntax is removed.
     source_mode_fallback_required: bool,
     code_document: bool,
+    /// 表格预览与 CSV 编辑共用源码块，切换时保留源码选区和撤销历史。
+    csv_table_visible: bool,
+    csv_preview: Option<csv_preview::CsvPreview>,
     /// Deferred focus target applied during render when a [`Window`] is
     /// available.
     pending_focus: Option<EntityId>,
@@ -631,6 +635,7 @@ pub(crate) struct UndoSelectionSnapshot {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DocumentView {
     view_mode: ViewMode,
+    csv_table_visible: bool,
     content_len: usize,
     content_version: u64,
     /// 存 `f32` 而不是 `Pixels`：`Pixels` 没有 `Debug`，标签要能打印。代价是这一项
@@ -983,6 +988,8 @@ impl Editor {
             vim_settings_subscription: None,
             source_mode_fallback_required,
             code_document: false,
+            csv_table_visible: false,
+            csv_preview: None,
             pending_focus,
             active_entity_id: pending_focus,
             pending_scroll_active_block_into_view: true,
@@ -2412,8 +2419,7 @@ impl Editor {
         cx: &mut Context<Self>,
         snapshot: crate::config::RecoverySnapshot,
     ) -> Self {
-        // Markdown rendering is for .md/.markdown only; every other text file
-        // (code, dotfiles, plain text) restores as monospace source text.
+        // CSV 的表格视图与代码文档共用源码块，恢复后按原文件扩展名启用预览。
         let markdown_file = snapshot
             .source_path
             .as_ref()
@@ -2437,6 +2443,7 @@ impl Editor {
         }
         editor.recovery_id = snapshot.id;
         editor.recovery_source_path = snapshot.source_path;
+        editor.csv_table_visible = editor.is_csv_document();
         editor.is_recovered_document = true;
         editor.document_dirty = true;
         if editor.recovery_source_path.is_none() { editor.register_untitled_document(cx); }

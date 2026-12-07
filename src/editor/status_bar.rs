@@ -138,6 +138,7 @@ impl Editor {
         let mut right_items: Vec<AnyElement> = Vec::new();
 
         let reviewing = self.git_review_is_active();
+        let csv_table = self.csv_table_is_visible();
         if reviewing {
             right_items.extend(self.git_review_scope(strings).map(|scope| {
                 div().debug_selector(|| "status-bar-git-scope".into())
@@ -148,7 +149,7 @@ impl Editor {
             }));
         } else {
             // vim 模式指示：开着一律显示当前模式（vim 使用者靠它确认落点）。
-            if self.vim_enabled {
+            if self.vim_enabled && !csv_table {
                 right_items.push(
                     div()
                         .id("status-bar-vim-mode")
@@ -160,7 +161,8 @@ impl Editor {
                 );
             }
 
-            if prefs.show_cursor_position && self.view_mode == super::ViewMode::Source {
+            if prefs.show_cursor_position && self.view_mode == super::ViewMode::Source && !csv_table
+            {
                 right_items.push(render_cursor(
                     self.compute_source_cursor_position(cx),
                     theme,
@@ -178,7 +180,7 @@ impl Editor {
                             .into_any_element(),
                     );
                 }
-            } else if let Some(lines) = self.active_code_line_count() {
+            } else if !csv_table && let Some(lines) = self.active_code_line_count() {
                 right_items.push(
                     div()
                         .text_size(px(d.status_bar_text_size))
@@ -186,7 +188,7 @@ impl Editor {
                         .child(format!("{lines} {}", strings.status_bar_code_line_count_suffix))
                         .into_any_element(),
                 );
-            } else if prefs.show_word_count {
+            } else if !csv_table && prefs.show_word_count {
                 let total_count = self.cached_total_word_count(cx);
                 // 只算选中文本的词数：这里每帧都会跑，不能走 O(整篇) 的 markdown 序列化。
                 let selection_count = self.selected_visible_text(cx).as_deref().map(count_words);
@@ -198,7 +200,7 @@ impl Editor {
                 ));
             }
 
-            if self.long_source_block_hint(cx) {
+            if !csv_table && self.long_source_block_hint(cx) {
                 right_items.push(
                     div()
                         .id("status-long-block-hint")
@@ -220,9 +222,9 @@ impl Editor {
                 .items_center()
                 .gap_0p5()
                 .child(self.render_reading_mode_toggle(theme, strings, cx));
-            if !(self.code_document
-                || self.source_mode_fallback_required
-                || self.image_preview.is_some())
+            if (!self.code_document || self.is_csv_document())
+                && !self.source_mode_fallback_required
+                && self.image_preview.is_none()
             {
                 mode_controls = mode_controls.child(self.render_view_mode_toggle(theme, strings, cx));
             }
@@ -439,7 +441,7 @@ impl Editor {
         strings: &I18nStrings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let active = self.is_read_only();
+        let active = self.reading_mode.get();
         let label = if active {
             &strings.reading_mode_enabled
         } else {
@@ -472,8 +474,10 @@ impl Editor {
         strings: &I18nStrings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let source = self.view_mode == super::ViewMode::Source;
-        let label = if source {
+        let source = self.view_mode == super::ViewMode::Source && !self.csv_table_is_visible();
+        let label = if source && self.is_csv_document() {
+            &strings.view_mode_switch_to_table
+        } else if source {
             &strings.view_mode_switch_to_rendered
         } else {
             &strings.view_mode_switch_to_source

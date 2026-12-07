@@ -209,6 +209,7 @@ impl Editor {
     }
 
     pub(crate) fn jump_to_document_search_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.set_csv_table_visible(false, cx);
         self.cancel_pending_scroll_restore();
         self.cancel_pending_view_mode_scroll();
         self.outline_clicked_document_identity = None;
@@ -265,6 +266,7 @@ impl Editor {
     }
 
     pub(crate) fn open_document_find(&mut self, cx: &mut Context<Self>) {
+        self.set_csv_table_visible(false, cx);
         // Document search scans blocks, so a partially imported huge document
         // must finish importing first (roadmap G8).
         self.flush_pending_materialization(cx);

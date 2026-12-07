@@ -410,6 +410,12 @@ impl I18nStrings {
             view_mode_switch_to_source: "切换到源码".into(),
             view_mode_rendered: "渲染".into(),
             view_mode_switch_to_rendered: "切换到渲染".into(),
+            view_mode_switch_to_table: "切换到表格".into(),
+            csv_preview_loading: "正在读取表格…".into(),
+            csv_preview_empty: "CSV 文件为空。切换到源码即可添加内容。".into(),
+            csv_preview_error: "无法预览 CSV".into(),
+            csv_cell_edit_error: "无法更新 CSV 单元格".into(),
+            csv_cell_changed: "文件内容已变化。请重新打开该单元格进行编辑。".into(),
             source_mode_fallback_message:
                 "检测到无法安全拆分的 Markdown 扩展语法，已切换到源码模式以保留原文。移除该语法后可切回渲染模式。"
                     .into(),
@@ -935,6 +941,12 @@ impl I18nStrings {
             view_mode_switch_to_source: "Switch to Source".into(),
             view_mode_rendered: "Rendered".into(),
             view_mode_switch_to_rendered: "Switch to Rendered".into(),
+            view_mode_switch_to_table: "Switch to Table".into(),
+            csv_preview_loading: "Loading table…".into(),
+            csv_preview_empty: "This CSV file is empty. Switch to source to add content.".into(),
+            csv_preview_error: "Couldn’t preview CSV".into(),
+            csv_cell_edit_error: "Couldn’t update CSV cell".into(),
+            csv_cell_changed: "The file changed. Reopen the cell to edit it again.".into(),
             source_mode_fallback_message:
                 "This document contains Markdown extension syntax that cannot be isolated safely, so it stays in source mode to preserve the original text. Remove that syntax to switch back to rendered mode."
                     .into(),

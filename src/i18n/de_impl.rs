@@ -894,6 +894,14 @@ impl I18nStringsDe {
             view_mode_switch_to_rendered: self
                 .view_mode_switch_to_rendered
                 .unwrap_or(defaults.view_mode_switch_to_rendered),
+            view_mode_switch_to_table: self
+                .view_mode_switch_to_table
+                .unwrap_or(defaults.view_mode_switch_to_table),
+            csv_preview_loading: self.csv_preview_loading.unwrap_or(defaults.csv_preview_loading),
+            csv_preview_empty: self.csv_preview_empty.unwrap_or(defaults.csv_preview_empty),
+            csv_preview_error: self.csv_preview_error.unwrap_or(defaults.csv_preview_error),
+            csv_cell_edit_error: self.csv_cell_edit_error.unwrap_or(defaults.csv_cell_edit_error),
+            csv_cell_changed: self.csv_cell_changed.unwrap_or(defaults.csv_cell_changed),
             source_mode_fallback_message: self
                 .source_mode_fallback_message
                 .unwrap_or(defaults.source_mode_fallback_message),

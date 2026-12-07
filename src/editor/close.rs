@@ -170,6 +170,10 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.commit_csv_cell(cx);
+        for group in self.split_groups() {
+            group.update(cx, |editor, cx| editor.commit_csv_cell(cx));
+        }
         self.collect_split_tabs(cx);
         if !self.document_dirty && !self.has_dirty_workspace_documents() && !self.has_dirty_split_documents(cx) {
             // 平台自己发起的关闭（macOS 红灯）不经过任何应用内关闭入口，

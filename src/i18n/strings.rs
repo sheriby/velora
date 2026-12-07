@@ -578,6 +578,12 @@ pub struct I18nStrings {
     pub view_mode_rendered: String,
     /// Hover label shown when source mode can switch to rendered mode.
     pub view_mode_switch_to_rendered: String,
+    pub view_mode_switch_to_table: String,
+    pub csv_preview_loading: String,
+    pub csv_preview_empty: String,
+    pub csv_preview_error: String,
+    pub csv_cell_edit_error: String,
+    pub csv_cell_changed: String,
     /// Explains why a document with ambiguous extensions stays in source mode.
     pub source_mode_fallback_message: String,
     /// 文本右键菜单：切换源码模式的菜单项标签。

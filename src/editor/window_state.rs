@@ -439,6 +439,10 @@ impl Editor {
     }
 
     pub(crate) fn toggle_view_mode_from_ui(&mut self, cx: &mut Context<Self>) {
+        if self.is_csv_document() {
+            self.set_csv_table_visible(!self.csv_table_visible, cx);
+            return;
+        }
         if self.code_tab_active() {
             return;
         }
@@ -461,10 +465,15 @@ impl Editor {
             });
             return;
         }
+        let groups = self.split_groups();
+        self.commit_csv_cell(cx);
+        for group in &groups {
+            group.update(cx, |editor, cx| editor.commit_csv_cell(cx));
+        }
         self.finish_ime_composition(cx);
         self.dismiss_contextual_overlays(cx);
         self.reading_mode.set(!self.reading_mode.get());
-        for group in self.split_groups() {
+        for group in groups {
             group.update(cx, |editor, cx| {
                 editor.finish_ime_composition(cx);
                 editor.dismiss_contextual_overlays(cx);
@@ -475,7 +484,7 @@ impl Editor {
     }
 
     pub(crate) fn is_read_only(&self) -> bool {
-        self.reading_mode.get()
+        self.reading_mode.get() || self.csv_table_is_visible()
     }
 
     pub(crate) fn toggle_typewriter_mode(&mut self, cx: &mut Context<Self>) {
@@ -605,12 +614,16 @@ impl Editor {
     /// 再取第二遍，全文哈希本来就只该在这份文本上算一次。
     pub(crate) fn capture_document_view(&self, content: &str, cx: &App) -> DocumentView {
         if let Some(view) = &self.pending_scroll_restore {
-            return view.clone();
+            return DocumentView {
+                csv_table_visible: self.csv_table_is_visible(),
+                ..view.clone()
+            };
         }
         self.document_view_captures.set(self.document_view_captures.get() + 1);
         let scroll_y = f32::from(self.scroll_handle.offset().y);
         DocumentView {
             view_mode: self.view_mode,
+            csv_table_visible: self.csv_table_is_visible(),
             content_len: content.len(),
             content_version: persistence::file_content_version_normalized(content),
             scroll_y,
@@ -1313,6 +1326,7 @@ impl Editor {
     }
 
     pub(crate) fn request_save_document(&mut self, cx: &mut Context<Self>) {
+        self.commit_csv_cell(cx);
         if !self.pending_save {
             self.pending_save = true;
             cx.notify();
@@ -1320,6 +1334,7 @@ impl Editor {
     }
 
     pub(crate) fn request_save_document_as(&mut self, cx: &mut Context<Self>) {
+        self.commit_csv_cell(cx);
         if !self.pending_save_as {
             self.pending_save_as = true;
             cx.notify();

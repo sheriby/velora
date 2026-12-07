@@ -280,6 +280,7 @@ pub(crate) struct ShortcutDefinition {
 }
 
 const BLOCK_CONTEXT: Option<&str> = Some("BlockEditor");
+pub(crate) const CSV_TABLE_CONTEXT: &str = "CsvTable";
 const SELECT_ALL_ID: &str = "select_all";
 const SELECT_DOCUMENT_ID: &str = "select_document";
 const LEGACY_SELECT_ALL_IDS: &[&str] = &[
@@ -1255,6 +1256,11 @@ pub(crate) fn resolved_keybindings(config: &BTreeMap<String, Vec<String>>) -> Ve
                 keys.iter()
                     .map(|key| KeyBinding::new(key, gpui::NoAction {}, Some("BlockControl"))),
             );
+        }
+        if matches!(definition.command, ShortcutCommand::Undo | ShortcutCommand::Redo) {
+            bindings.extend(keys.iter().map(|key| {
+                key_binding_for(definition.command, key, Some(CSV_TABLE_CONTEXT))
+            }));
         }
     }
     bindings.push(KeyBinding::new(

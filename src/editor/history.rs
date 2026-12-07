@@ -1274,7 +1274,7 @@ impl Editor {
     }
 
     pub(super) fn undo_document(&mut self, cx: &mut Context<Self>) {
-        if self.is_read_only() {
+        if self.reading_mode.get() {
             return;
         }
 
@@ -1311,7 +1311,7 @@ impl Editor {
     }
 
     pub(super) fn redo_document(&mut self, cx: &mut Context<Self>) {
-        if self.is_read_only() {
+        if self.reading_mode.get() {
             return;
         }
 

@@ -271,6 +271,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.image_preview = None;
+        self.csv_preview = None;
         self.pending_materialization_task = None;
         self.restored_row_start = None;
         // `Restore` 那份现场由调用方在换内容之前记好，这里只负责在块树重建之后交还。
@@ -302,6 +303,9 @@ impl Editor {
         self.reset_buffer_for_text(&normalized, preserve_file_shape);
         let is_code = code_language.is_some();
         self.code_document = is_code;
+        self.csv_table_visible = is_code
+            && file_path.as_deref().is_some_and(super::csv_preview::is_csv_path)
+            && restored_view.as_ref().is_none_or(|view| view.csv_table_visible);
         let markdown_input = (!is_code).then(|| {
             let lines = std::sync::Arc::new(Self::split_markdown_lines(&normalized));
             let lookahead = std::sync::Arc::new(super::document::MarkdownLookahead::new(&lines));

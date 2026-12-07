@@ -22,7 +22,8 @@ impl Render for Editor {
                     }
                     let keystroke = &event.keystroke;
                     let _ = editor.update(cx, |editor, cx| {
-                        let mut consumed = editor.mermaid_preview_key_down(keystroke, window, cx);
+                        let mut consumed = editor.csv_edit_key_down(keystroke, window, cx);
+                        consumed = consumed || editor.mermaid_preview_key_down(keystroke, window, cx);
                         consumed = consumed || editor.file_history_key_down(keystroke, cx);
                         if !consumed {
                             consumed = editor.wikilink_completion_key_down(keystroke, cx);
@@ -77,9 +78,14 @@ impl Render for Editor {
         {
             binding.table_block.update(cx, |_, cx| cx.notify());
         }
-        if self.split_active { self.apply_pending_focus(window, cx); }
-        else { self.pending_focus = None; }
-        self.apply_pending_scroll_into_view(window, cx);
+        if !self.split_active {
+            self.pending_focus = None;
+        } else if !self.csv_table_is_visible() {
+            self.apply_pending_focus(window, cx);
+        }
+        if !self.csv_table_is_visible() {
+            self.apply_pending_scroll_into_view(window, cx);
+        }
         // 命令行浮层的失焦收起：它只由 Enter/Esc 清除过，点了正文之后
         // 还挂在底部并继续吃键。
         self.vim_close_cmdline_if_blurred(window, cx);
@@ -115,6 +121,7 @@ impl Render for Editor {
         };
         let strings = cx.global::<I18nManager>().strings_arc();
         if self.split_parent.is_none() { self.sync_window_title(window, &strings); }
+        let csv_table = self.csv_table_is_visible();
 
         let d = &theme.dimensions;
         let editor_padding = d.editor_padding;
@@ -339,7 +346,7 @@ impl Render for Editor {
             }
         }
 
-        if self.apply_pending_scroll_restore() {
+        if !csv_table && self.apply_pending_scroll_restore() {
             current_scroll_y = (-f32::from(self.scroll_handle.offset().y)).max(0.0);
             // 首帧的窗口必须覆盖保存的落点，滚动上限由新标签的布局决定。
             max_scroll_y = max_scroll_y.max(current_scroll_y);
@@ -453,7 +460,7 @@ impl Render for Editor {
 
         // 冷启动续挂：行高仍被低估时一帧铺不满视口，立刻排下一帧继续补，
         // 而不是把整屏 spacer 留给读者、等到下一次输入才补上。
-        if render_window.needs_fill {
+        if !csv_table && render_window.needs_fill {
             if self.cold_fill_frames < COLD_FILL_MAX_FRAMES {
                 self.cold_fill_frames += 1;
                 self.schedule_followup_frame(cx);
@@ -692,41 +699,43 @@ impl Render for Editor {
             rows.push(build_row_element(row));
         };
 
-        let mut island_child = None;
-        if let Some(island) = island.filter(|_| island_before_run) {
-            push_spacer(&mut block_rows, spacer_before(island.row, island.lead_h, 0));
-            island_child = Some((island.row, block_rows.len()));
-            take_row(&mut block_rows, island.row);
+        if csv_table {
+            self.prev_mounted_run = None;
+        } else {
+            let mut island_child = None;
+            if let Some(island) = island.filter(|_| island_before_run) {
+                push_spacer(&mut block_rows, spacer_before(island.row, island.lead_h, 0));
+                island_child = Some((island.row, block_rows.len()));
+                take_row(&mut block_rows, island.row);
+            }
+            push_spacer(
+                &mut block_rows,
+                spacer_before(render_window.run_start, render_window.top_h, island.filter(|_| island_before_run).map_or(0, |island| island.row + 1)),
+            );
+            let run_child_base = block_rows.len();
+            for row in render_window.run_start..render_window.run_end {
+                take_row(&mut block_rows, row);
+            }
+            if let Some(island) = island.filter(|_| !island_before_run) {
+                push_spacer(&mut block_rows, spacer_before(island.row, island.lead_h, render_window.run_end));
+                island_child = Some((island.row, block_rows.len()));
+                take_row(&mut block_rows, island.row);
+            }
+            let first_trailing_row = island.filter(|_| !island_before_run).map_or(render_window.run_end, |island| island.row + 1);
+            push_spacer(&mut block_rows, render_window.bottom_h + row_top_gaps.get(first_trailing_row).copied().unwrap_or(0.0));
+            // 下一帧先核对挂载数，才能按子元素下标把行高读回缓存。
+            self.prev_mounted_run = Some(MountedRun {
+                row_start: render_window.run_start,
+                row_end: render_window.run_end,
+                child_base: run_child_base,
+                child_count: block_rows.len(),
+                focus_island: island_child,
+                document_identity: self.buffer.identity(),
+                plan_version: (rendered_row_plan.row_meta_version, rendered_row_plan.fold_version,
+                    rendered_row_plan.toc_version, rendered_row_plan.visible_len, rendered_row_plan.rendered_mode),
+            });
+            self.refresh_mounted_search_highlights(cx);
         }
-        push_spacer(
-            &mut block_rows,
-            spacer_before(render_window.run_start, render_window.top_h, island.filter(|_| island_before_run).map_or(0, |island| island.row + 1)),
-        );
-        let run_child_base = block_rows.len();
-        for row in render_window.run_start..render_window.run_end {
-            take_row(&mut block_rows, row);
-        }
-        if let Some(island) = island.filter(|_| !island_before_run) {
-            push_spacer(&mut block_rows, spacer_before(island.row, island.lead_h, render_window.run_end));
-            island_child = Some((island.row, block_rows.len()));
-            take_row(&mut block_rows, island.row);
-        }
-        let first_trailing_row = island.filter(|_| !island_before_run).map_or(render_window.run_end, |island| island.row + 1);
-        push_spacer(&mut block_rows, render_window.bottom_h + row_top_gaps.get(first_trailing_row).copied().unwrap_or(0.0));
-        // Next frame reads the run's footprints back at these child indices, and
-        // re-checks `child_count` before trusting them.
-        self.prev_mounted_run = Some(MountedRun {
-            row_start: render_window.run_start,
-            row_end: render_window.run_end,
-            child_base: run_child_base,
-            child_count: block_rows.len(),
-            focus_island: island_child,
-            document_identity: self.buffer.identity(),
-            plan_version: (rendered_row_plan.row_meta_version, rendered_row_plan.fold_version,
-                rendered_row_plan.toc_version, rendered_row_plan.visible_len, rendered_row_plan.rendered_mode),
-        });
-
-        self.refresh_mounted_search_highlights(cx);
 
         let scroll_content = div()
             .id("editor-scroll-inner")
@@ -857,7 +866,13 @@ impl Render for Editor {
             content_area
         };
 
-        let content_area = self.render_git_document(cx).unwrap_or_else(|| content_area.into_any_element());
+        let content_area = if let Some(review) = self.render_git_document(cx) {
+            review
+        } else if csv_table {
+            self.render_csv_table(&strings, window, cx)
+        } else {
+            content_area.into_any_element()
+        };
         // 浮层叠在正文上而不是顶替它：以前这里直接把 content_area 换成浮层，
         // 背后的文档整块消失（⌘P / ⇧⌘P 一开就是一块灰板）。
         let content_area = if self.quick_open.is_some() {

@@ -772,6 +772,7 @@ impl Editor {
             }
             return;
         }
+        self.commit_csv_cell(cx);
         // Sniff the content, not the extension: dotfiles like .gitignore have
         // no extension but are text, while a .md full of NUL bytes is not
         // renderable. Non-text files still become the active tab; the content
@@ -928,8 +929,7 @@ impl Editor {
             self.workspace.selected = Some(WorkspaceSelection::File(path.clone()));
             self.reveal_path_in_tree(&path);
         }
-        // Markdown rendering is for .md/.markdown only; every other text file
-        // (code, dotfiles, plain text) opens as monospace source text.
+        // CSV 与普通文本共用源码导入入口，表格在正文区从缓冲区投影。
         if image_file {
             self.replace_document_from_markdown(String::new(), Some(path.clone()), cx);
             self.load_image_file_preview(path.clone(), cx);
@@ -1102,6 +1102,9 @@ impl Editor {
     ) {
         if paths.is_empty() {
             return;
+        }
+        if self.active_document_path().is_some_and(|path| paths.contains(path)) {
+            self.commit_csv_cell(cx);
         }
         // Capture the live editor content into its tab before deciding what is
         // dirty, so closing the active document sees up-to-date state.

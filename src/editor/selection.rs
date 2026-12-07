@@ -93,6 +93,10 @@ impl Editor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.csv_table_is_visible() {
+            cx.propagate();
+            return;
+        }
         if let Some(text) = self.table_text_selection_text(cx) {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             cx.stop_propagation();

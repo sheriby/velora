@@ -59,7 +59,7 @@ fn same_name_fixtures_never_share_a_path() {
     assert_eq!(paths.len(), 1000, "同名夹具算出了重复路径：并发用例会互相覆盖");
 }
 
-pub(super) fn temp_export_path(test_name: &str, extension: &str) -> PathBuf {
+pub(in crate::editor) fn temp_export_path(test_name: &str, extension: &str) -> PathBuf {
     let mut path = temp_markdown_path(test_name);
     path.set_extension(extension);
     path

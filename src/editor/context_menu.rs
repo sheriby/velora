@@ -554,6 +554,10 @@ impl Editor {
             self.dismiss_contextual_overlays(cx);
             return;
         }
+        if self.cancel_csv_edit(window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         // Esc 是瞬态浮层（正文菜单、表格插入对话框）最主要的退出口，归还焦点
         // 只在拿得到 window 的路径上做，这里是其中之一。
         self.restore_transient_overlay_focus(window, cx);
