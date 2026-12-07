@@ -122,6 +122,7 @@ pub(crate) const I18N_STRING_KEYS: &[&str] = &[
     "add_language_config_prompt",
     "add_theme_config_prompt",
     "open_failed_title",
+    "open_html_in_browser",
     "recent_file_missing_title",
     "recent_file_missing_message_template",
     "save_failed_title",

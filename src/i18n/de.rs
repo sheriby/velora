@@ -125,6 +125,7 @@ pub(crate) struct I18nStringsDe {
     pub(crate) add_language_config_prompt: Option<String>,
     pub(crate) add_theme_config_prompt: Option<String>,
     pub(crate) open_failed_title: Option<String>,
+    pub(crate) open_html_in_browser: Option<String>,
     pub(crate) recent_file_missing_title: Option<String>,
     pub(crate) recent_file_missing_message_template: Option<String>,
     pub(crate) save_failed_title: Option<String>,

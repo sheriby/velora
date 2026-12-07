@@ -141,6 +141,7 @@ impl I18nStrings {
             add_language_config_prompt: "选择语言配置文件".into(),
             add_theme_config_prompt: "选择主题配置文件".into(),
             open_failed_title: "打开失败".into(),
+            open_html_in_browser: "在浏览器中打开".into(),
             recent_file_missing_title: "最近文件不存在".into(),
             recent_file_missing_message_template: "此最近文件已经不存在，已从记录中移除：\n{path}"
                 .into(),
@@ -659,6 +660,7 @@ impl I18nStrings {
             add_language_config_prompt: "Choose Language Config".into(),
             add_theme_config_prompt: "Choose Theme Config".into(),
             open_failed_title: "Open Failed".into(),
+            open_html_in_browser: "Open in Browser".into(),
             recent_file_missing_title: "Recent File Missing".into(),
             recent_file_missing_message_template:
                 "This recent file no longer exists and has been removed:\n{path}".into(),

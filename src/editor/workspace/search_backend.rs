@@ -553,12 +553,12 @@ pub(crate) fn is_likely_text_file(path: &Path) -> bool {
 
 pub(crate) fn is_code_file(path: &Path) -> bool {
     const CODE_EXTENSIONS: &[&str] = &[
-        "c", "cc", "cpp", "cs", "css", "go", "h", "hpp", "html", "java", "js", "json", "jsx", "kt",
+        "c", "cc", "cpp", "cs", "css", "go", "h", "hpp", "java", "js", "json", "jsx", "kt",
         "php", "py", "rb", "rs", "sh", "sql", "swift", "toml", "ts", "tsx", "xml", "yaml", "yml",
         "zsh", "txt", "csv", "log", "ini", "conf", "lock",
     ];
 
-    path.extension().is_some_and(|extension| {
+    crate::file_url::is_html_document(path) || path.extension().is_some_and(|extension| {
         let extension = extension.to_string_lossy();
         CODE_EXTENSIONS
             .iter()

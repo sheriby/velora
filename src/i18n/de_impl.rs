@@ -251,6 +251,9 @@ impl I18nStringsDe {
                 .add_theme_config_prompt
                 .unwrap_or(defaults.add_theme_config_prompt),
             open_failed_title: self.open_failed_title.unwrap_or(defaults.open_failed_title),
+            open_html_in_browser: self
+                .open_html_in_browser
+                .unwrap_or(defaults.open_html_in_browser),
             recent_file_missing_title: self
                 .recent_file_missing_title
                 .unwrap_or(defaults.recent_file_missing_title),

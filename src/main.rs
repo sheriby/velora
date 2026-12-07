@@ -343,6 +343,9 @@ impl AssetSource for VeloraAssets {
             "icon/editor/toggle-source.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
                 "../assets/icon/editor/toggle-source.svg"
             )))),
+            "icon/editor/browser.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
+                "../assets/icon/editor/browser.svg"
+            )))),
             "icon/velora.png" => Ok(Some(Cow::Borrowed(include_bytes!(
                 "../assets/icon/velora.png"
             )))),

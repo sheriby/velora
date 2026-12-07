@@ -91,6 +91,7 @@ toml = "1"
 chromiumoxide = { version = "0.9.1", default-features = false, features = ["bytes"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 url = "2"
+webbrowser = "1.2.8"
 pulldown-cmark = "0.13"
 html5ever = "0.38"
 markup5ever_rcdom = "0.38"

@@ -15,6 +15,12 @@ pub(crate) fn is_markdown_document(path: &Path) -> bool {
     })
 }
 
+pub(crate) fn is_html_document(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm")
+    })
+}
+
 /// Parses a local file URL into a path.
 ///
 /// GPUI's macOS `on_open_urls` callback provides `file://` URLs, while tests

@@ -6,6 +6,10 @@ use super::render::RowHeightIndex;
 pub(crate) use crate::export::html::heading_line_for_anchor;
 use crate::file_url::{percent_decode_or_raw, resolve_local_link_path, split_link_anchor};
 use crate::components::markdown::link::EXTERNAL_LINK_SCHEMES;
+use gpui_kit::component::{
+    Icon,
+    button::{Button, ButtonVariants as _},
+};
 
 /// P4b：stride 大多未知时的单帧最大预挂载行数。上限只削视口上下的余量，
 /// 视口自身必须始终有挂载行覆盖。
@@ -1446,6 +1450,79 @@ impl Editor {
                     cx,
                 );
             }
+        }
+    }
+
+    pub(super) fn render_html_browser_button(
+        &self,
+        strings: &crate::i18n::I18nStrings,
+        background: Hsla,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let path = self.file_path.as_deref()?;
+        if !self.split_active
+            || !crate::file_url::is_html_document(path)
+            || self.git_review_is_active()
+            || self.unsupported_preview_path.is_some()
+        {
+            return None;
+        }
+
+        let path = path.to_path_buf();
+        let label = &strings.open_html_in_browser;
+        Some(
+            div()
+                .absolute()
+                .top_4()
+                .right_8()
+                .block_mouse_except_scroll()
+                .child(
+                    Button::new("open-html-in-browser")
+                        .debug_selector(|| "open-html-in-browser".into())
+                        .ghost()
+                        .rounded_full()
+                        .bg(background)
+                        .icon(Icon::empty().path("icon/editor/browser.svg"))
+                        .accessibility_label(label.clone())
+                        .tooltip(label.clone())
+                        .on_click(cx.listener(move |editor, event: &ClickEvent, _, cx| {
+                            if event.standard_click() {
+                                editor.open_html_in_browser(&path, cx);
+                            }
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn open_html_in_browser(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let failure_title = cx
+            .global::<crate::i18n::I18nManager>()
+            .strings()
+            .open_failed_title
+            .clone();
+        let path = crate::file_url::strip_verbatim_prefix(path);
+        let Ok(url) = url::Url::from_file_path(&path) else {
+            self.show_message_modal(failure_title, path.display().to_string(), cx);
+            return;
+        };
+
+        #[cfg(test)]
+        cx.open_url(url.as_str());
+
+        #[cfg(not(test))]
+        {
+            // 文件 URL 的默认关联可能是编辑器，须显式交给默认浏览器。
+            let task = cx.background_spawn(async move { webbrowser::open(url.as_str()) });
+            cx.spawn(async move |editor, cx| {
+                if let Err(error) = task.await {
+                    editor.update(cx, |editor, cx| {
+                        editor.show_message_modal(failure_title, error.to_string(), cx);
+                    })?;
+                }
+                anyhow::Ok(())
+            })
+            .detach_and_log_err(cx);
         }
     }
 

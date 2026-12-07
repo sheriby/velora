@@ -1,6 +1,66 @@
 use super::common::*;
 
 #[gpui::test]
+fn html_document_button_opens_the_active_file_in_the_browser(cx: &mut TestAppContext) {
+    use gpui::MouseButton;
+
+    init_editor_test_app(cx);
+    let html_path = temp_export_path("本地预览 #demo", "HTML");
+    let markdown_path = temp_export_path("返回正文", "md");
+    fs::write(&html_path, "<!doctype html><title>本地预览</title>").expect("写入 HTML 夹具");
+    fs::write(&markdown_path, "# 返回正文\n").expect("写入 Markdown 夹具");
+    let cleanup = [html_path.clone(), markdown_path.clone()];
+    cx.on_quit(move || {
+        for path in cleanup {
+            fs::remove_file(path).expect("删除测试夹具");
+        }
+    });
+    let (editor, cx) = cx.add_window_view(|window, cx| {
+        window.activate_window();
+        Editor::from_markdown(cx, String::new(), None)
+    });
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(html_path.clone(), window, cx);
+    });
+    redraw(cx);
+    let browser_button = cx
+        .debug_bounds("open-html-in-browser")
+        .expect("HTML 标签右上角应显示浏览器按钮");
+    let editor_viewport = cx
+        .debug_bounds("editor-scroll")
+        .expect("HTML 源码编辑区");
+    assert!(
+        browser_button.top() >= editor_viewport.top()
+            && browser_button.center().y - editor_viewport.top() <= px(48.0),
+        "浏览器按钮应位于编辑区内的顶部，按钮 {browser_button:?}，编辑区 {editor_viewport:?}"
+    );
+    assert!(
+        browser_button.right() <= editor_viewport.right()
+            && editor_viewport.right() - browser_button.center().x <= px(64.0),
+        "浏览器按钮应贴近编辑区右侧"
+    );
+    cx.simulate_mouse_down(browser_button.center(), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(browser_button.center(), MouseButton::Left, Modifiers::none());
+    redraw(cx);
+
+    let opened = url::Url::parse(&cx.opened_url().expect("点击应发出打开请求"))
+        .expect("打开请求应包含有效的文件 URL");
+    assert_eq!(opened.fragment(), None);
+    assert_eq!(
+        opened.to_file_path().expect("文件 URL 应指向本地路径"),
+        crate::file_url::strip_verbatim_prefix(&html_path)
+    );
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(markdown_path.clone(), window, cx);
+    });
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("open-html-in-browser").is_none(),
+        "切到 Markdown 标签应收起按钮"
+    );
+}
+
+#[gpui::test]
 async fn kit_window_overlays_dismiss_and_keep_native_menu_routing(cx: &mut TestAppContext) {
     use gpui_kit::component::WindowExt as _;
 

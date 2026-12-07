@@ -871,7 +871,9 @@ impl Render for Editor {
         } else if csv_table {
             self.render_csv_table(&strings, window, cx)
         } else {
-            content_area.into_any_element()
+            content_area
+                .children(self.render_html_browser_button(&strings, theme.colors.editor_background, cx))
+                .into_any_element()
         };
         // 浮层叠在正文上而不是顶替它：以前这里直接把 content_area 换成浮层，
         // 背后的文档整块消失（⌘P / ⇧⌘P 一开就是一块灰板）。

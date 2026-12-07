@@ -191,6 +191,7 @@ pub struct I18nStrings {
     pub add_theme_config_prompt: String,
     /// Title of the open-file failure prompt.
     pub open_failed_title: String,
+    pub open_html_in_browser: String,
     /// Title shown when a recent file path no longer exists.
     pub recent_file_missing_title: String,
     /// Message template for missing recent files. Supports `{path}`.
