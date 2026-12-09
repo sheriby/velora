@@ -2275,13 +2275,17 @@ fn split_shell_keeps_the_configured_interface_font_geometry(cx: &mut TestAppCont
     for _ in 0..3 {
         redraw(&mut visual);
     }
-    let before = visual
-        .debug_bounds("window-titlebar-drag-filler")
-        .expect("普通窗口标题栏");
-    assert!(
-        before.size.height >= gpui::px(47.0),
-        "夹具必须使用放大的界面字号"
-    );
+    let chrome_row = if cfg!(target_os = "linux") {
+        "document-tabs-fallback"
+    } else {
+        "window-titlebar-drag-filler"
+    };
+    let before = visual.debug_bounds(chrome_row).expect("普通窗口的标签行");
+    if cfg!(target_os = "linux") {
+        assert_eq!(before.size.height, gpui::px(36.0), "系统标题栏下的标签行");
+    } else {
+        assert!(before.size.height >= gpui::px(47.0), "夹具必须使用放大的界面字号");
+    }
     handle
         .update(&mut visual, |editor, window, cx| {
             editor.split_active_document(SplitDirection::Right, window, cx)
@@ -2290,9 +2294,7 @@ fn split_shell_keeps_the_configured_interface_font_geometry(cx: &mut TestAppCont
     for _ in 0..4 {
         redraw(&mut visual);
     }
-    let after = visual
-        .debug_bounds("window-titlebar-drag-filler")
-        .expect("分屏标题栏");
+    let after = visual.debug_bounds(chrome_row).expect("分屏窗口的标签行");
     let reading = visual
         .debug_bounds("status-bar-reading-mode")
         .expect("状态栏阅读按钮");

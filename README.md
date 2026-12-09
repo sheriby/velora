@@ -112,14 +112,18 @@ cargo run /path/to/workspace    # open a folder as a workspace
 cargo test
 ```
 
+To build the experimental Linux version on Ubuntu 24.04 x86_64, install the system dependencies with `bash scripts/install-linux-build-deps.sh`.
+
 ## 📦 Release packages
 
 - **macOS** — open the DMG for your chip and drag Velora to Applications. A PKG installer is also available. To build locally, run `scripts/package-macos.sh` to produce `dist/velora.app`, `dist/velora-<version>.dmg`, and `dist/velora-<version>.pkg`. The packages are unsigned and unnotarized.
 - **Windows** — extract the portable ZIP and run `velora.exe` directly. To update the portable edition, extract the new ZIP. To build the ZIP and NSIS installer, run `./scripts/package-windows.ps1` in PowerShell 7 on Windows x64 with the Rust MSVC toolchain, Visual Studio C++ Build Tools, the Windows SDK, and NSIS installed.
 
-GitHub Releases displays the SHA-256 digest next to each package. Compare it with the output of `shasum -a 256 "filename"` on macOS or `Get-FileHash -LiteralPath "filename" -Algorithm SHA256` on Windows.
+- **Linux x86_64 (experimental)** — extract `velora-<version>-linux-x64-experimental.tar.gz` and run `./velora`. Packages are built on Ubuntu 24.04; try it on Ubuntu 24.04 or a newer compatible distribution with X11 or Wayland and a working Vulkan driver (Mesa software rendering also works). On Ubuntu, install `libfontconfig1 libfreetype6 libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers`. The file chooser requires an XDG portal for your desktop. Expect possible bugs. In-app updates and file association aren't supported on Linux yet; update by extracting a new package from Releases. Run `bash scripts/package-linux.sh` to package locally.
 
-After installation, you can set Velora as the default app for `.md` and `.markdown` files.
+GitHub Releases displays the SHA-256 digest next to each package. Compare it with the output of `shasum -a 256 "filename"` on macOS or `Get-FileHash -LiteralPath "filename" -Algorithm SHA256` on Windows, or `sha256sum "filename"` on Linux.
+
+After installation on macOS or Windows, you can set Velora as the default app for `.md` and `.markdown` files.
 
 - **macOS** — select a file in Finder, open **Get Info**, and choose Velora under **Open with**. Click **Change All** to apply the choice to that file type. To add a desktop shortcut, choose **Velora → Create Desktop Shortcut**.
 - **Windows** — open **Settings → Apps → Default apps**, search for Velora, and select the file extension. To add a desktop shortcut, select **创建桌面快捷方式** (Create Desktop Shortcut) in the installer.

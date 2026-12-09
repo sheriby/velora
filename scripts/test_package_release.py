@@ -6,6 +6,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import unittest
@@ -93,6 +94,44 @@ class PackageReleaseTest(unittest.TestCase):
                 self.assertEqual(metadata["CFBundleShortVersionString"], "1.2.3")
             finally:
                 subprocess.run(["hdiutil", "detach", mount], check=True, capture_output=True)
+
+    @unittest.skipUnless(sys.platform == "linux" and os.uname().machine == "x86_64", "Linux x64 打包夹具")
+    def test_linux_archive_preserves_executable_and_notices(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("scripts", "target/release", "tools"):
+                (root / name).mkdir(parents=True)
+            packaging_script = ROOT / "scripts/package-linux.sh"
+            self.assertTrue(packaging_script.is_file(), "Linux 出包入口缺失")
+            shutil.copy(packaging_script, root / "scripts")
+            shutil.copy(ROOT / "LICENSE-APACHE", root)
+            (root / "Cargo.toml").write_text('version = "1.2.3"\n', encoding="utf-8")
+            binary = root / "target/release/velora"
+            shutil.copy(sys.executable, binary)
+            fake_cargo = root / "tools/cargo"
+            fake_cargo.write_text('#!/bin/sh\ntest "$1" = build\n', encoding="utf-8")
+            fake_cargo.chmod(0o755)
+            (root / "scripts/package-provenance.py").write_text(
+                'from pathlib import Path\nimport sys\n'
+                'root = Path(sys.argv[2])\n'
+                '(root / "BUILD-INPUTS.json").write_text("{}")\n'
+                '(root / "THIRD-PARTY.txt").write_text("notices")\n', encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["bash", "scripts/package-linux.sh"], cwd=root, capture_output=True, text=True,
+                env={**os.environ, "PATH": f'{root / "tools"}{os.pathsep}{os.environ["PATH"]}',
+                     "VELORA_PACKAGE_OUTPUT_DIR": str(root / "dist"),
+                     "CARGO_TARGET_DIR": str(root / "target")},
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            package_name = "velora-1.2.3-linux-x64-experimental"
+            with tarfile.open(root / "dist" / f"{package_name}.tar.gz") as archive:
+                files = {member.name: member for member in archive.getmembers() if member.isfile()}
+                self.assertCountEqual(files, [
+                    f"{package_name}/{name}" for name in
+                    ("velora", "BUILD-INPUTS.json", "THIRD-PARTY.txt", "LICENSE-APACHE")
+                ])
+                self.assertTrue(files[f"{package_name}/velora"].mode & 0o111)
 
     def test_release_uploads_only_platform_packages(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")

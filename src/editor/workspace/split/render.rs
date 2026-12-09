@@ -105,6 +105,7 @@ impl Editor {
         if let Some(tabs) = group_tabs {
             root = root.child(
                 div()
+                    .debug_selector(|| "document-tabs-fallback".into())
                     .absolute()
                     .top_0()
                     .left_0()

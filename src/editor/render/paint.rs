@@ -1002,6 +1002,7 @@ impl Render for Editor {
             .children(column_tabs.map(|tabs| {
                 div()
                     .id("document-tabs-fallback")
+                    .debug_selector(|| "document-tabs-fallback".into())
                     .w_full()
                     .h(px(36.0))
                     .flex_shrink_0()
