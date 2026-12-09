@@ -1176,6 +1176,7 @@ impl Editor {
     }
 }
 
+pub(super) mod annotation;
 mod overlays;
 mod menu_render;
 mod paint;

@@ -92,8 +92,8 @@ pub struct Editor {
     /// vim 会话（模式/寄存器/标记/宏）。`vim_enabled` 为假时所有路径直通。
     vim: vim::VimState,
     vim_enabled: bool,
-    /// 偏好里 vim 开关变化时同步各编辑器（ToggleVimMode/偏好页共用）。
-    vim_settings_subscription: Option<gpui::Subscription>,
+    editor_settings_subscription: Option<gpui::Subscription>,
+    critic_markup: bool,
     document: DocumentTree,
     /// 文档文本的**唯一事实源**：块树是它上面的一份投影，保存写的是它。
     buffer: buffer::TextBuffer,
@@ -985,7 +985,8 @@ impl Editor {
                 ..Default::default()
             },
             vim_enabled,
-            vim_settings_subscription: None,
+            editor_settings_subscription: None,
+            critic_markup: crate::config::EditorSettings::critic_markup(cx),
             source_mode_fallback_required,
             code_document: false,
             csv_table_visible: false,

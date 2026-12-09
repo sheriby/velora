@@ -101,7 +101,18 @@ impl Block {
     }
 
     pub(crate) fn current_to_clean_range(&self, range: Range<usize>) -> Range<usize> {
-        self.current_to_clean_offset(range.start)..self.current_to_clean_offset(range.end)
+        let start = self.current_to_clean_offset(range.start);
+        let mut end = self.current_to_clean_offset(range.end);
+        if !range.is_empty() && let Some(projection) = &self.projection {
+            // 选到气泡的锚点为止时，正文选区不吞掉停在同一显示位置的批注内容。
+            if let Some(annotation) = projection.segments.iter().find(|segment| {
+                segment.kind == ExpandedInlineSegmentKind::HiddenAnnotation
+                    && segment.display_range.start == range.end
+            }) {
+                end = annotation.clean_range.start.max(start);
+            }
+        }
+        start..end
     }
 
     pub(crate) fn current_to_clean_offset(&self, offset: usize) -> usize {

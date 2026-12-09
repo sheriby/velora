@@ -12,7 +12,7 @@ pub(super) use std::fs;
 pub(super) use std::path::Path;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 pub(super) use base64::{Engine as _, engine::general_purpose};
@@ -24,7 +24,9 @@ pub(super) use pulldown_cmark::{
 use crate::components::markdown::image::{
     ImageResolvedSource, path_writing_is_absolute, resolve_image_source,
 };
-use crate::components::markdown::inline::{is_single_inline_dollar, looks_like_currency_between};
+use crate::components::markdown::inline::{
+    AnnotationGroupId, CriticMarkupKind, is_single_inline_dollar, looks_like_currency_between,
+};
 use crate::components::BlockKind;
 pub(super) use crate::components::{
     display_math_font_size, inline_math_font_size, is_mermaid_info_string, parse_display_math_source,
@@ -37,7 +39,7 @@ pub(super) use crate::theme::{FontWeightDef, Theme};
 /// Builds a full HTML document with embedded theme CSS.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn render_html(markdown: &str, theme: &Theme, title: &str) -> String {
-    render_html_with_base_dir(markdown, theme, title, None)
+    render_html_with_base_dir(markdown, theme, title, None, false)
 }
 
 /// Builds export HTML and resolves local Markdown image paths relative to the source document.
@@ -46,12 +48,14 @@ pub(crate) fn render_html_with_base_dir(
     theme: &Theme,
     title: &str,
     base_dir: Option<&Path>,
+    critic_markup: bool,
 ) -> String {
     render_html_document(
         markdown,
         theme,
         title,
         base_dir,
+        critic_markup,
         &crate::export::html::css::theme_css(theme),
     )
 }
@@ -62,12 +66,14 @@ pub(crate) fn render_chromium_pdf_html_with_base_dir(
     theme: &Theme,
     title: &str,
     base_dir: Option<&Path>,
+    critic_markup: bool,
 ) -> String {
     render_html_document(
         markdown,
         theme,
         title,
         base_dir,
+        critic_markup,
         &chromium_pdf_theme_css(theme),
     )
 }
@@ -77,6 +83,7 @@ fn render_html_document(
     theme: &Theme,
     title: &str,
     base_dir: Option<&Path>,
+    critic_markup: bool,
     css: &str,
 ) -> String {
     let document_lang = if contains_tibetan_text(markdown) || contains_tibetan_text(title) {
@@ -84,7 +91,7 @@ fn render_html_document(
     } else {
         "en"
     };
-    let body = render_browser_html_body(markdown, theme, base_dir);
+    let body = render_browser_html_body(markdown, theme, base_dir, critic_markup);
 
     format!(
         "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:; font-src data:; base-uri 'none'; form-action 'none'\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<style>\n{}\n</style>\n</head>\n<body>\n<main class=\"vlt-document\">\n{}</main>\n</body>\n</html>\n",
@@ -209,7 +216,7 @@ fn heading_separators_for_parse(body: &str) -> Cow<'_, str> {
     }
 }
 
-fn render_browser_html_body(markdown: &str, theme: &Theme, base_dir: Option<&Path>) -> String {
+fn render_browser_html_body(markdown: &str, theme: &Theme, base_dir: Option<&Path>, critic_markup: bool) -> String {
     let (front_matter_html, body) = match split_front_matter(markdown) {
         Some((table, rest)) => (table, rest),
         None => (String::new(), markdown),
@@ -220,7 +227,7 @@ fn render_browser_html_body(markdown: &str, theme: &Theme, base_dir: Option<&Pat
         .collect();
     sanitize_url_events(&mut events, base_dir);
     let anchors = collect_heading_anchors(&events);
-    let rewritten = ExportRewriter::new(body, &events, anchors, theme, base_dir).rewrite();
+    let rewritten = ExportRewriter::new(body, &events, anchors, theme, base_dir, critic_markup).rewrite();
     let mut output = front_matter_html;
     html::push_html(&mut output, rewritten.into_iter());
     output
@@ -366,6 +373,8 @@ enum SpanKind {
     Paren { latex: String },
     HighlightOpen,
     HighlightClose,
+    CriticMarkupOpen(CriticMarkupKind),
+    CriticMarkupClose(CriticMarkupKind),
     Script { tag: &'static str, body: String },
 }
 
@@ -376,6 +385,13 @@ struct Recon {
     text: String,
     /// `positions[i]` = `text[i]` 这个字节在原文里的全局偏移。
     positions: Vec<usize>,
+    critic_scopes: Vec<(usize, Option<CriticScope>)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CriticScope {
+    event_index: usize,
+    source_end: usize,
 }
 
 impl Recon {
@@ -394,6 +410,17 @@ impl Recon {
         self.positions
             .get(end_index - 1)
             .map(|position| position + 1)
+    }
+
+    fn critic_marker_scope(&self, index: usize, marker: &str) -> Option<CriticScope> {
+        let end = index + marker.len();
+        if self.text.get(index..end) != Some(marker)
+            || self.global_end(end)?.checked_sub(self.global_start(index)?)? != marker.len()
+        {
+            return None;
+        }
+        let scope = self.critic_scopes.partition_point(|(start, _)| *start <= index);
+        self.critic_scopes.get(scope.checked_sub(1)?)?.1
     }
 }
 
@@ -414,15 +441,44 @@ mod probe {
     }
 }
 
-fn build_recon(body: &str, group: &[(Event<'_>, Range<usize>)]) -> Recon {
+fn build_recon(body: &str, group: &[(Event<'_>, Range<usize>)], critic_markup: bool) -> Recon {
     #[cfg(test)]
     probe::note_recon_build();
     // 逐字节累计再一次性转 UTF-8：拼接段都来自合法文本，lossy 只是保险。
     let mut bytes = Vec::new();
     let mut positions: Vec<usize> = Vec::new();
     let mut last_end: Option<usize> = group.first().map(|(_, range)| range.start);
+    let root_scope = group.first().map(|(_, range)| CriticScope {
+        event_index: 0,
+        source_end: range.end,
+    });
+    let mut critic_scopes = Vec::new();
+    let mut scope_stack = Vec::new();
 
-    for (event, range) in group.iter().skip(1) {
+    for (event_index, (event, range)) in group.iter().enumerate().skip(1) {
+        if critic_markup {
+            match event {
+                Event::Start(tag) => {
+                    let literal = matches!(tag, Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::Image { .. })
+                        || scope_stack.last() == Some(&None);
+                    scope_stack.push((!literal).then_some(CriticScope {
+                        event_index,
+                        source_end: range.end,
+                    }));
+                }
+                Event::End(_) => {
+                    scope_stack.pop();
+                }
+                Event::Text(_) => {
+                    // 批注的两端必须处在同一组 Markdown 标签内，否则会交叉闭合。
+                    let scope = scope_stack.last().copied().unwrap_or(root_scope);
+                    if critic_scopes.last().is_none_or(|(_, previous)| *previous != scope) {
+                        critic_scopes.push((bytes.len(), scope));
+                    }
+                }
+                _ => {}
+            }
+        }
         match event {
             Event::Text(_)
             | Event::FootnoteReference(_)
@@ -447,6 +503,7 @@ fn build_recon(body: &str, group: &[(Event<'_>, Range<usize>)]) -> Recon {
     Recon {
         text: String::from_utf8_lossy(&bytes).into_owned(),
         positions,
+        critic_scopes,
     }
 }
 
@@ -593,13 +650,38 @@ fn push_recon_slice(bytes: &mut Vec<u8>, positions: &mut Vec<usize>, slice: &str
     }
 }
 
-fn detect_inline_spans(text: &str) -> Vec<DetectedSpan> {
+fn detect_inline_spans(recon: &Recon, scan_start: usize) -> Vec<DetectedSpan> {
+    let text = recon.text.get(scan_start..).unwrap_or_default();
     let mut spans: Vec<DetectedSpan> = Vec::new();
     let mut index = 0usize;
     // (开标签在 spans 里的下标, 收尾 `==` 的偏移)
     let mut highlight: Option<(usize, usize)> = None;
+    let mut annotation: Option<(CriticMarkupKind, usize, usize)> = None;
+    let mut unclosed_annotations = HashSet::new();
 
     while index < text.len() {
+        if let Some((kind, open_index, close)) = annotation
+            && index >= close
+        {
+            annotation = None;
+            if index == close {
+                let end = index + kind.close().len();
+                if let Some((highlight_index, highlight_close)) = highlight
+                    && highlight_close < end
+                {
+                    invalidate_span(&mut spans, highlight_index);
+                    highlight = None;
+                }
+                spans.push(DetectedSpan {
+                    start: index,
+                    end,
+                    kind: SpanKind::CriticMarkupClose(kind),
+                });
+                index = end;
+                continue;
+            }
+            invalidate_span(&mut spans, open_index);
+        }
         if let Some((_, close)) = highlight
             && close == index
         {
@@ -611,6 +693,28 @@ fn detect_inline_spans(text: &str) -> Vec<DetectedSpan> {
             highlight = None;
             index += 2;
             continue;
+        }
+
+        if !recon.critic_scopes.is_empty()
+            && annotation.is_none()
+            && text[index..].starts_with('{')
+            && !is_escaped_ascii(text, index)
+            && let Some(kind) = CriticMarkupKind::opening_at(|marker| text[index..].starts_with(marker))
+            && let Some(scope) = recon.critic_marker_scope(scan_start + index, kind.open())
+            && !unclosed_annotations.contains(&(kind, scope.event_index))
+        {
+            let end = index + kind.open().len();
+            if let Some(close) = locate_critic_markup_close(recon, text, scan_start, end, kind, scope) {
+                annotation = Some((kind, spans.len(), close));
+                spans.push(DetectedSpan {
+                    start: index,
+                    end,
+                    kind: SpanKind::CriticMarkupOpen(kind),
+                });
+                index = end;
+                continue;
+            }
+            unclosed_annotations.insert((kind, scope.event_index));
         }
 
         if text[index..].starts_with("$$") && !is_escaped_ascii(text, index) {
@@ -690,7 +794,32 @@ fn detect_inline_spans(text: &str) -> Vec<DetectedSpan> {
     if let Some((open_index, _)) = highlight {
         invalidate_span(&mut spans, open_index);
     }
+    if let Some((_, open_index, _)) = annotation {
+        invalidate_span(&mut spans, open_index);
+    }
     spans
+}
+
+fn locate_critic_markup_close(
+    recon: &Recon,
+    text: &str,
+    scan_start: usize,
+    end: usize,
+    kind: CriticMarkupKind,
+    scope: CriticScope,
+) -> Option<usize> {
+    let body_start = recon.global_end(scan_start + end)?;
+    let ceiling = recon.positions.partition_point(|position| *position < scope.source_end);
+    let tail_end = ceiling.saturating_sub(scan_start);
+    text.get(end..tail_end)?.match_indices(kind.close())
+        .map(|(relative, _)| end + relative)
+        .find(|close| {
+            let position = recon.global_start(scan_start + close).unwrap_or(body_start);
+            kind.closes_at(body_start, position, |marker| {
+                recon.critic_marker_scope(scan_start + close, marker) == Some(scope)
+                    && !is_escaped_ascii(text, *close)
+            })
+        })
 }
 
 /// 其它 span 若吞掉了高亮的收尾 `==`，那对 `<mark>` 作废，避免导出漏出
@@ -805,7 +934,11 @@ fn locate_inline_script_source(line: &str, index: usize) -> Option<(usize, Strin
 /// 不算高亮，按字面写法定住；跨行不算配对（与旧的按行扫描行为一致）。
 fn locate_highlight_close(line: &str, index: usize) -> Option<usize> {
     use crate::components::markdown::inline::{delimiter_can_open, delimiter_can_close};
-    if !delimiter_can_open('=', previous_char(line, index), line.get(index + 2..)?.chars().next()) {
+    let previous = previous_char(line, index);
+    let following = line.get(index + 2..)?.chars().next();
+    if CriticMarkupKind::owns_highlight_opener(previous, following)
+        || !delimiter_can_open('=', previous, following)
+    {
         return None;
     }
     let mut cursor = index + 2;
@@ -907,6 +1040,7 @@ struct ExportRewriter<'a> {
     anchor_cursor: usize,
     theme: &'a Theme,
     base_dir: Option<&'a Path>,
+    critic_markup: bool,
 }
 
 impl<'a> ExportRewriter<'a> {
@@ -916,6 +1050,7 @@ impl<'a> ExportRewriter<'a> {
         anchors: Vec<HeadingAnchor>,
         theme: &'a Theme,
         base_dir: Option<&'a Path>,
+        critic_markup: bool,
     ) -> Self {
         let mut anchor_lookup = HashMap::new();
         for anchor in &anchors {
@@ -932,6 +1067,7 @@ impl<'a> ExportRewriter<'a> {
             anchor_cursor: 0,
             theme,
             base_dir,
+            critic_markup,
         }
     }
 
@@ -1285,7 +1421,7 @@ impl<'a> ExportRewriter<'a> {
         let paragraph_end =
             self.group_end(next, |event| matches!(event, Event::End(TagEnd::Paragraph)));
         let group = &self.events[next..paragraph_end];
-        let recon = build_recon(self.body, group);
+        let recon = build_recon(self.body, group, self.critic_markup);
         let Some((alert_kind, marker_end)) = parse_alert_marker(&recon.text) else {
             output.push(self.events[start].0.clone());
             return 1;
@@ -1293,7 +1429,7 @@ impl<'a> ExportRewriter<'a> {
 
         output.push(Event::Start(Tag::BlockQuote(Some(alert_kind))));
 
-        let spans = detect_inline_spans(&recon.text);
+        let spans = detect_inline_spans(&recon, 0);
         let replacements = self.materialize_spans_all(&spans, &recon);
         let inner = group_inner(group);
 
@@ -1402,7 +1538,7 @@ impl<'a> ExportRewriter<'a> {
         is_paragraph: bool,
     ) -> usize {
         let group = &self.events[start..end];
-        let recon = build_recon(self.body, group);
+        let recon = build_recon(self.body, group, self.critic_markup);
 
         if recon.is_blank() {
             output.extend(self.walk_group(group, &[], 0, self.body.len()));
@@ -1413,7 +1549,7 @@ impl<'a> ExportRewriter<'a> {
             return end - start;
         }
 
-        let spans = detect_inline_spans(&recon.text);
+        let spans = detect_inline_spans(&recon, 0);
         let display_spans: Vec<&DetectedSpan> = spans
             .iter()
             .filter(|span| matches!(span.kind, SpanKind::Display))
@@ -1587,7 +1723,7 @@ impl<'a> ExportRewriter<'a> {
         let Some(slice) = self.events.get(start..merged_end) else {
             return false;
         };
-        let recon = build_recon(self.body, slice);
+        let recon = build_recon(self.body, slice, self.critic_markup);
         let Some(opener) = recon.text.find("$$") else {
             return false;
         };
@@ -1621,7 +1757,7 @@ impl<'a> ExportRewriter<'a> {
             .max()
             .unwrap_or(self.body.len());
         let tail_spans: Vec<DetectedSpan> =
-            detect_inline_spans(recon.text.get(span_end..).unwrap_or_default())
+            detect_inline_spans(&recon, span_end)
                 .into_iter()
                 .map(|local| DetectedSpan {
                     start: local.start + span_end,
@@ -1645,7 +1781,7 @@ impl<'a> ExportRewriter<'a> {
         let end = self.group_end(start, |event| matches!(event, Event::End(TagEnd::Heading(_))));
         let group = &self.events[start..end];
         let inner = group_inner(group);
-        let recon = build_recon(self.body, group);
+        let recon = build_recon(self.body, group, self.critic_markup);
         let anchor = self.anchors.get(self.anchor_cursor).cloned();
         self.anchor_cursor += 1;
         let level_number = level as u8;
@@ -1656,7 +1792,7 @@ impl<'a> ExportRewriter<'a> {
         };
         output.push(Event::Html(CowStr::from(open_tag)));
 
-        let spans = detect_inline_spans(&recon.text);
+        let spans = detect_inline_spans(&recon, 0);
         let replacements = self.materialize_spans_all(&spans, &recon);
         let ceiling = inner
             .iter()
@@ -1671,8 +1807,8 @@ impl<'a> ExportRewriter<'a> {
     fn rewrite_table_cell(&mut self, start: usize, output: &mut Vec<Event<'a>>) -> usize {
         let end = self.group_end(start, |event| matches!(event, Event::End(TagEnd::TableCell)));
         let group = &self.events[start..end];
-        let recon = build_recon(self.body, group);
-        let spans = detect_inline_spans(&recon.text);
+        let recon = build_recon(self.body, group, self.critic_markup);
+        let spans = detect_inline_spans(&recon, 0);
         let replacements = self.materialize_spans_all(&spans, &recon);
         output.extend(self.walk_group(group, &replacements, 0, self.body.len()));
         end - start
@@ -1754,8 +1890,10 @@ impl<'a> ExportRewriter<'a> {
                     raw,
                 )
             }
-            SpanKind::HighlightOpen => "<mark>".to_string(),
-            SpanKind::HighlightClose => "</mark>".to_string(),
+            SpanKind::HighlightOpen | SpanKind::CriticMarkupOpen(CriticMarkupKind::Highlight) => "<mark>".to_string(),
+            SpanKind::HighlightClose | SpanKind::CriticMarkupClose(CriticMarkupKind::Highlight) => "</mark>".to_string(),
+            SpanKind::CriticMarkupOpen(CriticMarkupKind::Comment) => "<span class=\"vlt-critic-comment\">".to_string(),
+            SpanKind::CriticMarkupClose(CriticMarkupKind::Comment) => "</span>".to_string(),
             SpanKind::Script { tag, body } => {
                 format!("<{tag}>{}</{tag}>", css::escape_html(body))
             }
@@ -1870,6 +2008,16 @@ impl<'a> ExportRewriter<'a> {
                 continue;
             }
             if let Event::InlineHtml(content) = event {
+                if AnnotationGroupId::parse_marker(content.as_ref()).is_some()
+                    && CriticMarkupKind::opening_at(|marker| {
+                        raw_start.checked_sub(marker.len()).is_some_and(|start| {
+                            self.body.get(start..raw_start) == Some(marker)
+                                && !is_escaped_ascii(self.body, start)
+                        })
+                    }).is_some()
+                {
+                    continue;
+                }
                 let block_end = open_inline_block_ends.last().copied().unwrap_or(ceiling);
                 let rest_of_block = self
                     .body

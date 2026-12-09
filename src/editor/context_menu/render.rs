@@ -300,6 +300,7 @@ impl Editor {
             ContextMenuState::TableCell { position, .. } => {
                 (*position, "table-cell-context-menu-panel")
             }
+            ContextMenuState::Annotation { position, .. } => (*position, "annotation-context-menu-panel"),
             ContextMenuState::Image { position, .. } => (*position, "image-context-menu-panel"),
             ContextMenuState::Document { .. } => return None,
         };
@@ -473,6 +474,14 @@ impl Editor {
                         .icon(trash.clone()),
                     ]);
                     items
+                }
+                ContextMenuState::Annotation { entity_id, .. } => {
+                    target_focus = self.focusable_entity_by_id(*entity_id)
+                        .map(|block| block.read(cx).focus_handle.clone());
+                    vec![
+                        row(&strings.annotation_delete, writable, false, Self::on_delete_annotation)
+                            .icon(trash),
+                    ]
                 }
                 ContextMenuState::Image {
                     entity_id,

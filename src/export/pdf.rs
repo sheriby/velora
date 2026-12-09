@@ -27,8 +27,9 @@ pub(crate) fn render_pdf(
     theme: &Theme,
     title: &str,
     base_path: Option<&Path>,
+    critic_markup: bool,
 ) -> anyhow::Result<Vec<u8>> {
-    let html = render_chromium_pdf_html_with_base_dir(markdown, theme, title, base_path);
+    let html = render_chromium_pdf_html_with_base_dir(markdown, theme, title, base_path, critic_markup);
     render_pdf_from_html(&html)
 }
 
@@ -129,6 +130,7 @@ mod tests {
             &Theme::default_theme(),
             "Doc",
             None,
+            false,
         );
 
         assert!(html.contains("@page"));
@@ -164,7 +166,7 @@ mod tests {
     #[test]
     #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn render_pdf_reports_actionable_error_without_chromium() {
-        match render_pdf("# Title\n\nBody", &Theme::default_theme(), "Doc", None) {
+        match render_pdf("# Title\n\nBody", &Theme::default_theme(), "Doc", None, false) {
             Ok(pdf) => assert!(pdf.starts_with(b"%PDF")),
             Err(err) => {
                 let message = err.to_string();

@@ -1,16 +1,19 @@
-//! 选中菜单、右键菜单与快捷键共用的编辑入口：行内格式。
+//! 选中工具栏、右键菜单、命令面板与快捷键共用的行内格式与批注入口。
 //!
-//! 三条入口走同一段代码，行为一致——尤其是「选区横跨多个块」这一种：块的行内样式
-//! 不跨块（markdown 本身就不跨），所以按块切段逐块处理，但撤销只算一次。
+//! 行内记号不能横跨块边界，所以跨块选区按块切段，撤销仍只算一次。
+
+use std::ops::Range;
 
 use gpui::*;
 
-use super::Editor;
+use super::{Editor, ViewMode, modal::ModalSpec};
 use crate::components::{
-    BoldSelection, ClearFormatSelection, CodeSelection, HighlightSelection, InlineFormat,
-    ItalicSelection, StrikethroughSelection, SubscriptSelection, SuperscriptSelection,
-    UnderlineSelection, UndoCaptureKind,
+    AddAnnotation, AnnotationGroupId, Block, BoldSelection, ClearFormatSelection, CodeSelection,
+    CollapsedCaretAffinity, HighlightSelection, InlineFormat, InlineTextTree, ItalicSelection,
+    StrikethroughSelection, SubscriptSelection, SuperscriptSelection, UnderlineSelection, UndoCaptureKind,
 };
+use crate::config::EditorSettings;
+use crate::i18n::I18nManager;
 
 /// 选区上的一次行内改动：开关某一种格式，或者把选区里所有样式记号剥掉。
 #[derive(Clone, Copy)]
@@ -19,7 +22,315 @@ enum InlineSelectionEdit {
     ClearStyles,
 }
 
+type AnnotationEdit = (Entity<Block>, InlineTextTree, usize);
+
 impl Editor {
+    #[cfg(test)]
+    pub(crate) fn add_annotation_to_selection(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        self.annotation_targets(cx)
+            .is_some_and(|targets| self.apply_annotation(targets, text, cx))
+    }
+
+    fn annotation_targets(&self, cx: &App) -> Option<Vec<(EntityId, Range<usize>)>> {
+        if !EditorSettings::critic_markup(cx)
+            || self.is_read_only()
+            || self.view_mode != ViewMode::Rendered
+            || !self.writes_through_the_buffer()
+            || self.table_text_selection.is_some()
+        {
+            return None;
+        }
+
+        let Some(selection) = self.normalized_cross_block_selection(cx) else {
+            let entity = self.current_edit_target_from_state(cx)?;
+            let block = entity.read(cx);
+            let range = block.current_to_clean_range(block.selected_range.clone());
+            return (!block.uses_raw_text_editing() && block.record.title.can_annotate(&range))
+                .then(|| vec![(entity.entity_id(), range)]);
+        };
+
+        let mut targets = Vec::new();
+        for index in selection.start_index..=selection.end_index {
+            let entity = &self.document.visible_blocks().get(index)?.entity;
+            let block = entity.read(cx);
+            let start = if index == selection.start_index {
+                selection.start.offset
+            } else {
+                0
+            };
+            let end = if index == selection.end_index {
+                selection.end.offset
+            } else {
+                block.clean_visible_len()
+            };
+            let range = start..end;
+            if range.is_empty() {
+                continue;
+            }
+            if block.uses_raw_text_editing() || !block.record.title.can_annotate(&range) {
+                return None;
+            }
+            targets.push((entity.entity_id(), range));
+        }
+        (!targets.is_empty()).then_some(targets)
+    }
+
+    pub(super) fn annotation_is_available(&self, cx: &App) -> bool {
+        self.annotation_targets(cx).is_some()
+    }
+
+    pub(super) fn open_annotation_prompt(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.modal_is_open() {
+            return false;
+        }
+        let strings = cx.global::<I18nManager>().strings_arc();
+        if !EditorSettings::critic_markup(cx)
+            && self.view_mode == ViewMode::Rendered
+            && !self.is_read_only()
+            && self.has_text_selection(cx)
+        {
+            self.show_message_modal(
+                strings.annotation_confirm.clone(),
+                strings.annotation_enable_hint.clone(),
+                cx,
+            );
+            return true;
+        }
+        let Some(targets) = self.annotation_targets(cx) else {
+            return false;
+        };
+        let buffer_version = (self.buffer.identity(), self.buffer.revision());
+        self.show_annotation_modal(
+            ModalSpec {
+                title: strings.annotation_confirm.clone().into(),
+                detail: None,
+                buttons: vec![
+                    strings.open_link_cancel.clone().into(),
+                    strings.annotation_confirm.clone().into(),
+                ],
+                default_index: 1,
+                cancel_index: 0,
+            },
+            strings.annotation_input.clone().into(),
+            SharedString::default(),
+            window,
+            cx,
+            move |text, editor, cx| {
+                if buffer_version != (editor.buffer.identity(), editor.buffer.revision())
+                    || !editor.apply_annotation(targets, text, cx)
+                {
+                    let strings = cx.global::<I18nManager>().strings_arc();
+                    editor.show_message_modal(
+                        strings.annotation_confirm.clone(),
+                        strings.annotation_selection_changed.clone(),
+                        cx,
+                    );
+                }
+            },
+        );
+        true
+    }
+
+    pub(super) fn open_annotation_note(
+        &mut self,
+        entity_id: EntityId,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal_is_open() {
+            return;
+        }
+        let Some(entity) = self.focusable_entity_by_id(entity_id) else {
+            return;
+        };
+        let Some(note) = entity.read(cx).record.title.annotation_notes().into_iter().find(|note| note.range == range) else {
+            return;
+        };
+        let strings = cx.global::<I18nManager>().strings_arc();
+        if self.is_read_only() {
+            self.show_message_modal(strings.annotation_input.clone(), note.text, cx);
+            return;
+        }
+        let buffer_version = (self.buffer.identity(), self.buffer.revision());
+        let original = note.text.clone();
+        self.show_annotation_modal(
+            ModalSpec {
+                title: strings.annotation_edit.clone().into(),
+                detail: None,
+                buttons: vec![strings.open_link_cancel.clone().into(), strings.preferences_save.clone().into()],
+                default_index: 1,
+                cancel_index: 0,
+            },
+            strings.annotation_input.clone().into(),
+            note.text.into(),
+            window,
+            cx,
+            move |text, editor, cx| {
+                if text == original {
+                    return;
+                }
+                let revision = (editor.buffer.identity(), editor.buffer.revision());
+                if revision != buffer_version || editor.is_read_only() {
+                    let strings = cx.global::<I18nManager>().strings_arc();
+                    editor.show_message_modal(strings.annotation_edit.clone(), strings.annotation_selection_changed.clone(), cx);
+                    return;
+                }
+                editor.replace_annotation_note(entity_id, range, Some(text), cx);
+            },
+        );
+    }
+
+    pub(super) fn replace_annotation_note(
+        &mut self,
+        entity_id: EntityId,
+        range: Range<usize>,
+        text: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_read_only() || self.view_mode != ViewMode::Rendered || !self.critic_markup {
+            return;
+        }
+        let Some(entity) = self.focusable_entity_by_id(entity_id) else {
+            return;
+        };
+        let caret = range.start + text.map_or(0, str::len);
+        let source = &entity.read(cx).record.title;
+        let Some((mut title, group)) = source.replace_annotation_note(range, text) else {
+            return;
+        };
+
+        let mut edits = Vec::new();
+        if let Some(group) = group.filter(|_| text.is_none()) {
+            self.flush_pending_materialization(cx);
+            let (other_edits, shared_group) = self.annotation_group_edits(
+                entity_id,
+                group,
+                title.has_annotation_group_note(group),
+                cx,
+            );
+            edits = other_edits;
+            if !shared_group && let Some(cleaned) = title.without_annotation_group_highlights(group) {
+                title = cleaned;
+            }
+        }
+        edits.push((entity, title, caret));
+
+        self.prepare_undo_capture(UndoCaptureKind::NonCoalescible, cx);
+        for (entity, title, caret) in edits {
+            entity.update(cx, |block, cx| {
+                block.apply_title_edit_preserving_kind(title, caret, None, None, None, None, cx);
+            });
+        }
+        self.focus_block(entity_id);
+        self.finalize_pending_undo_capture_at_end_of_batch(cx);
+    }
+
+    fn annotation_group_edits(
+        &self,
+        target: EntityId,
+        group: AnnotationGroupId,
+        mut shared_group: bool,
+        cx: &App,
+    ) -> (Vec<AnnotationEdit>, bool) {
+        let mut preceding = Vec::new();
+        let mut following = Vec::new();
+        let mut passed_target = false;
+        let mut pending: Vec<_> = self.document.root_blocks().iter().rev().cloned().collect();
+        while let Some(entity) = pending.pop() {
+            let block = entity.read(cx);
+            pending.extend(block.children.iter().rev().cloned());
+            if let Some(table) = &block.table_runtime {
+                pending.extend(table.rows.iter().rev().flat_map(|row| row.iter().rev()).cloned());
+                pending.extend(table.header.iter().rev().cloned());
+            }
+            if entity.entity_id() == target {
+                passed_target = true;
+                continue;
+            }
+            if block.record.title.has_annotation_group_note(group) {
+                // 源码整段复制会复用标识，以另一条便签作为两组高亮的边界。
+                shared_group = true;
+                if !passed_target {
+                    preceding.clear();
+                }
+                continue;
+            }
+            if let Some(title) = block.record.title.without_annotation_group_highlights(group) {
+                let caret = block.current_to_clean_range(block.selected_range.clone()).end;
+                let edits = if passed_target { &mut following } else { &mut preceding };
+                edits.push((entity, title, caret));
+            }
+        }
+        if !shared_group {
+            preceding.extend(following);
+        }
+        (preceding, shared_group)
+    }
+
+    pub(crate) fn on_add_annotation(
+        &mut self,
+        _: &AddAnnotation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.open_annotation_prompt(window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    fn apply_annotation(
+        &mut self,
+        targets: Vec<(EntityId, Range<usize>)>,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if text.trim().is_empty() || self.is_read_only() || !EditorSettings::critic_markup(cx) {
+            return false;
+        }
+        let Some(last) = targets.last().map(|(entity_id, _)| *entity_id) else {
+            return false;
+        };
+        let group = (targets.len() > 1).then(AnnotationGroupId::new);
+        // 对话框打开时记住选区，提交前先确认各段仍可编辑，避免只写进去一半。
+        let changes = targets.into_iter()
+            .map(|(entity_id, range)| {
+                let entity = self.focusable_entity_by_id(entity_id)?;
+                let comment = (entity_id == last).then_some(text);
+                let cursor = range.end + comment.map_or(0, str::len);
+                let title = entity.read(cx).record.title.annotate(range, comment, group)?;
+                Some((entity, title, cursor))
+            })
+            .collect::<Option<Vec<_>>>();
+        let Some(changes) = changes else {
+            return false;
+        };
+
+        self.prepare_undo_capture(UndoCaptureKind::NonCoalescible, cx);
+        self.clear_cross_block_selection(cx);
+        for (entity, title, cursor) in changes {
+            entity.update(cx, |block, cx| {
+                block.apply_title_edit_preserving_kind(
+                    title,
+                    cursor,
+                    None,
+                    None,
+                    None,
+                    Some(CollapsedCaretAffinity::OuterEnd),
+                    cx,
+                );
+            });
+        }
+        self.focus_block(last);
+        self.finalize_pending_undo_capture_at_end_of_batch(cx);
+        cx.notify();
+        true
+    }
+
     /// 在当前选区上开关一种行内格式，返回是否改到了内容。
     ///
     /// 跨块选区按可见块顺序切成几段，每段用所在块自己的可见文本坐标；同一次操作

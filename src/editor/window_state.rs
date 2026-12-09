@@ -995,6 +995,34 @@ impl Editor {
     /// 再留几帧校正测量漂移——与滚动的 settle 同一量级。
     const VIEW_MODE_SCROLL_SETTLE_FRAMES: u8 = 6;
 
+    pub(super) fn sync_critic_markup_preference(&mut self, cx: &mut Context<Self>) {
+        let enabled = crate::config::EditorSettings::critic_markup(cx);
+        if self.critic_markup == enabled {
+            return;
+        }
+        if self.view_mode != ViewMode::Rendered || self.image_preview.is_some() {
+            self.critic_markup = enabled;
+            return;
+        }
+        let selection = self.capture_source_selection_snapshot(cx);
+        let view_anchor = self.capture_viewport_source_anchor(cx);
+        self.critic_markup = enabled;
+        let editing_state = self.capture_document_editing_state(cx);
+        self.end_block_pointer_selection_sessions(cx);
+        self.clear_cross_block_selection(cx);
+        self.document_revision = self.document_revision.wrapping_add(1);
+        self.rebuild_document_from_buffer(cx);
+        self.restore_document_editing_state(&editing_state, None, true, false, cx);
+        self.apply_selection_snapshot_in_current_mode(&selection, cx);
+        self.pending_view_mode_scroll = view_anchor;
+        self.pending_scroll_active_block_into_view = self.pending_view_mode_scroll.is_none();
+        self.pending_scroll_recheck_after_layout = true;
+        self.cancel_pending_scroll_restore();
+        self.sync_document_search_highlights(cx);
+        self.sync_workspace_outline(cx);
+        cx.notify();
+    }
+
     pub(crate) fn toggle_view_mode(&mut self, cx: &mut Context<Self>) {
         if self.image_preview.is_some() {
             return;

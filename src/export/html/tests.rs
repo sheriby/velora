@@ -455,6 +455,7 @@ mod tests {
             &Theme::light_theme(),
             "Doc",
             None,
+            false,
         );
 
         assert!(html.contains("color-scheme: light;"));
@@ -596,6 +597,7 @@ mod tests {
             &Theme::default_theme(),
             "Doc",
             Some(&root),
+            false,
         );
         let _ = fs::remove_dir_all(&root);
 
@@ -614,6 +616,7 @@ mod tests {
             &Theme::default_theme(),
             "Doc",
             Some(&root),
+            false,
         );
         let _ = fs::remove_dir_all(&root);
 
@@ -634,6 +637,7 @@ mod tests {
             &Theme::default_theme(),
             "Doc",
             Some(&root),
+            false,
         );
         let _ = fs::remove_dir_all(&root);
 
@@ -779,6 +783,7 @@ mod tests {
             &Theme::default_theme(),
             "export",
             Some(&root),
+            false,
         );
 
         assert!(
@@ -834,6 +839,7 @@ mod tests {
             &Theme::default_theme(),
             "Doc",
             None,
+            false,
         );
 
         for rule in [
@@ -1266,7 +1272,7 @@ mod tests {
             blue_url_with_space = blue_url_with_space,
         );
         let html =
-            render_html_with_base_dir(&markdown, &Theme::default_theme(), "Doc", Some(&root));
+            render_html_with_base_dir(&markdown, &Theme::default_theme(), "Doc", Some(&root), false);
         fs::remove_dir_all(&root).expect("clean up export fixture dir");
 
         assert_eq!(
@@ -1558,6 +1564,7 @@ mod tests {
             &Theme::default_theme(),
             "隐私",
             Some(&root),
+            false,
         );
         let body = body_only(&html);
         assert!(!body.contains("/Users/"), "绝对路径不得写进分享物：{body}");
@@ -1572,6 +1579,7 @@ mod tests {
             &Theme::default_theme(),
             "隐私",
             Some(&root),
+            false,
         );
         let body = body_only(&html);
         assert!(!body.contains("/Users/"), "原生 HTML 图同样不得泄绝对路径：{body}");
@@ -1585,6 +1593,7 @@ mod tests {
             &Theme::default_theme(),
             "隐私",
             Some(&root),
+            false,
         );
         let body = body_only(&html);
         assert!(
@@ -1600,6 +1609,7 @@ mod tests {
             &Theme::default_theme(),
             "隐私",
             Some(&root),
+            false,
         );
         let body = body_only(&html);
         // 盘符 src 的 <img> 走不到图片替代分支：`is_safe_export_url` 把 `C:` 读成
@@ -1617,6 +1627,7 @@ mod tests {
             &Theme::default_theme(),
             "隐私",
             Some(&root),
+            false,
         );
         let body = body_only(&html);
         assert!(

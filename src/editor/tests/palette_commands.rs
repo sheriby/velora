@@ -16,6 +16,28 @@ const STYLED: &str = "alpha **one** beta\n";
 const MARKDOWN_DOC: &str = "前 **加粗** 后\n\n另一段\n";
 const URL: &str = "https://example.test";
 
+#[gpui::test]
+fn annotating_a_selection_from_the_command_palette_keeps_the_original_target(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    cx.update(|cx| crate::config::EditorSettings::set_critic_markup_in_memory(cx, true));
+    let (editor, cx) = open_editor(DOC, cx);
+    redraw(cx);
+    select(&editor, 0, 0..5, cx);
+    open_palette(&editor, cx);
+    for _ in 0..registry_index("add_annotation") {
+        cx.simulate_keystrokes("down");
+    }
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    assert!(editor.read_with(cx, |editor, _| editor.modal_is_open() && editor.command_palette.is_none()));
+    cx.simulate_input("见 <<}");
+    redraw(cx);
+    let save = cx.debug_bounds("annotation-save").unwrap();
+    cx.simulate_click(save.center(), gpui::Modifiers::none());
+    redraw(cx);
+    assert_eq!(buffer_text(&editor, cx), "{==alpha==}{>>见 \\<\\<\\}<<} one\n\nbeta two\n");
+}
+
 fn visible_block(
     editor: &Entity<Editor>,
     index: usize,

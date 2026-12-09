@@ -7,9 +7,10 @@ use gpui::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Dialog, ElementExt as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
     dialog::{DialogContent, DialogDescription, DialogFooter, DialogTitle},
+    input::{InputEvent, Textarea, TextareaState},
     scroll::ScrollableElement as _,
     tooltip::Tooltip,
 };
@@ -18,7 +19,7 @@ use crate::i18n::I18nManager;
 use crate::theme::Theme;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{Editor, InfoDialogKind};
+use super::{Editor, InfoDialogKind, render::annotation::annotation_paper};
 
 // 分屏按固定组顺序绘制，弹窗必须另外按出现顺序决定遮挡层级。
 static NEXT_MODAL_LAYER: AtomicUsize = AtomicUsize::new(0);
@@ -42,6 +43,7 @@ pub(crate) struct ModalSpec {
 #[derive(Clone)]
 enum ModalOrigin {
     General,
+    Annotation,
     Information(InfoDialogKind),
     WindowClose,
     DroppedFile(std::path::PathBuf),
@@ -52,6 +54,7 @@ impl ModalOrigin {
     fn selectors(&self) -> (&'static str, &'static str) {
         match self {
             Self::General => ("editor-modal", "editor-modal-overlay"),
+            Self::Annotation => ("annotation-dialog", "annotation-overlay"),
             Self::Information(_) => ("info-dialog", "info-dialog-overlay"),
             Self::WindowClose => ("unsaved-changes-dialog", "unsaved-changes-overlay"),
             Self::DroppedFile(_) => ("drop-replace-dialog", "drop-replace-overlay"),
@@ -62,6 +65,7 @@ impl ModalOrigin {
     fn button_ids(&self) -> &'static [&'static str] {
         match self {
             Self::General => &[],
+            Self::Annotation => &["annotation-cancel", "annotation-save"],
             Self::Information(_) => &["dismiss-info-dialog"],
             Self::WindowClose => &[
                 "cancel-close-dialog",
@@ -101,7 +105,14 @@ pub(crate) struct EditorModal {
     /// [`ModalOrigin::is_destructive`] 按下标写死。
     destructive_index: Option<usize>,
     scroll: ScrollHandle,
+    text_input: Option<ModalTextInput>,
     on_choice: Option<Box<dyn FnOnce(usize, &mut Editor, &mut Window, &mut Context<Editor>)>>,
+}
+
+struct ModalTextInput {
+    state: Entity<TextareaState>,
+    label: SharedString,
+    _subscription: Subscription,
 }
 
 impl Editor {
@@ -112,6 +123,55 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.open_modal(spec, None, on_choice, cx);
+    }
+
+    pub(super) fn show_annotation_modal(
+        &mut self,
+        spec: ModalSpec,
+        label: SharedString,
+        initial_text: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_confirm: impl FnOnce(&str, &mut Self, &mut Context<Self>) + 'static,
+    ) {
+        let state = cx.new(|cx| {
+            let end = initial_text.len();
+            let mut input = TextareaState::new(window, cx)
+                .rows(6)
+                .soft_wrap(true)
+                .default_value(initial_text);
+            input.set_selected_range(end..end, cx);
+            input.set_placeholder(label.clone(), window, cx);
+            input
+        });
+        let cancel_index = spec.cancel_index;
+        self.show_modal(
+            spec,
+            {
+                let state = state.clone();
+                move |choice, editor, _, cx| {
+                    if choice != cancel_index {
+                        let text =
+                            super::encoding::normalize_document_text(&state.read(cx).value());
+                        on_confirm(&text, editor, cx);
+                    }
+                }
+            },
+            cx,
+        );
+        if let Some(modal) = self.modal.as_mut() {
+            modal.origin = ModalOrigin::Annotation;
+            let subscription = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            modal.text_input = Some(ModalTextInput {
+                state,
+                label,
+                _subscription: subscription,
+            });
+        }
     }
 
     /// 与 [`Self::show_modal`] 相同，但指明哪个按钮是破坏性操作：它不做默认
@@ -163,6 +223,7 @@ impl Editor {
             restore_focus,
             destructive_index,
             scroll: ScrollHandle::new(),
+            text_input: None,
             on_choice: Some(Box::new(on_choice)),
         });
         cx.notify();
@@ -220,6 +281,12 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.modal.as_ref().is_some_and(|modal| {
+            choice != modal.spec.cancel_index
+                && modal.text_input.as_ref().is_some_and(|input| input.state.read(cx).value().trim().is_empty())
+        }) {
+            return;
+        }
         let current = self
             .modal
             .as_ref()
@@ -254,7 +321,7 @@ impl Editor {
 
     fn modal_origin_is_current(&self, origin: &ModalOrigin) -> bool {
         match origin {
-            ModalOrigin::General => true,
+            ModalOrigin::General | ModalOrigin::Annotation => true,
             ModalOrigin::Information(kind) => self.info_dialog == Some(*kind),
             ModalOrigin::WindowClose => {
                 self.show_unsaved_changes_dialog && !self.show_drop_replace_dialog
@@ -335,7 +402,7 @@ impl Editor {
                 String::new(),
                 vec![strings.info_dialog_ok.clone().into()],
             ),
-            ModalOrigin::General => return,
+            ModalOrigin::General | ModalOrigin::Annotation => return,
         };
         let default_index = buttons.len().saturating_sub(1);
         let decision = origin.clone();
@@ -423,7 +490,12 @@ impl Editor {
         let cancel_index = modal.spec.cancel_index;
         let destructive_index = modal.destructive_index;
         let focus = modal.focus.clone();
+        let empty_input = modal
+            .text_input
+            .as_ref()
+            .is_some_and(|input| input.state.read(cx).value().trim().is_empty());
         let folder_choice = matches!(&modal.origin, ModalOrigin::Folder(_));
+        let annotation = matches!(&modal.origin, ModalOrigin::Annotation);
         let (panel_selector, overlay_selector) = modal.origin.selectors();
         let mut footer = DialogFooter::new().flex_shrink_0().flex_wrap();
         let mut buttons: Vec<_> = modal.spec.buttons.iter().enumerate().collect();
@@ -437,7 +509,7 @@ impl Editor {
                 .unwrap_or_else(|| ("editor-modal-button", index).into());
             let is_destructive =
                 modal.origin.is_destructive(index) || destructive_index == Some(index);
-            let quiet_cancel = folder_choice && index == cancel_index;
+            let quiet_cancel = (folder_choice || annotation) && index == cancel_index;
             footer = footer.child(
                 Button::new(button_id)
                     .debug_selector(move || {
@@ -446,9 +518,12 @@ impl Editor {
                             .unwrap_or_else(|| format!("editor-modal-button-{index}"))
                     })
                     .label(label.clone())
-                    .when(folder_choice, |button| button.small())
+                    .disabled(index != cancel_index && empty_input)
+                    .when(folder_choice || annotation, |button| button.small())
                     .when(index == default_index, |button| button.primary())
-                    .when(index != default_index && !quiet_cancel, |button| button.outline())
+                    .when(index != default_index && !quiet_cancel, |button| {
+                        button.outline()
+                    })
                     .when(quiet_cancel, |button| button.ghost())
                     .when(is_destructive, |button| button.danger().outline())
                     .on_click(cx.listener(move |editor, _, window, cx| {
@@ -496,10 +571,24 @@ impl Editor {
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius_lg)
             .shadow_lg()
+            .when(annotation, |panel| {
+                annotation_paper(panel, cx.theme().accent.opacity(0.18), rems(0.625), cx)
+                    .w(rems(26.0))
+                    .gap_2()
+            })
             .child(
                 DialogTitle::new()
                     .flex_shrink_0()
-                    .when(folder_choice, |title| title.text_color(theme.colors.dialog_title))
+                    .when(folder_choice, |title| {
+                        title.text_color(theme.colors.dialog_title)
+                    })
+                    .when(annotation, |title| {
+                        title.flex().items_center().gap_2().text_sm().child(
+                            Icon::new(IconName::MessageSquare)
+                                .xsmall()
+                                .text_color(cx.theme().primary),
+                        )
+                    })
                     .child(modal.spec.title.clone()),
             )
             .when_some(body, |panel, body| {
@@ -514,6 +603,37 @@ impl Editor {
                         .vertical_scrollbar(&modal.scroll),
                 )
             })
+            .when_some(modal.text_input.as_ref(), |panel, input| {
+                panel.child(
+                    div()
+                        .id("annotation-editor")
+                        .debug_selector(|| "annotation-editor".into())
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .border_b_1()
+                        .border_color(cx.theme().border.opacity(0.55))
+                        .child(
+                            Textarea::new(&input.state)
+                                .appearance(false)
+                                .px_0()
+                                .py_2()
+                                .text_size(rems(0.8125))
+                                .accessibility_id("annotation-editor")
+                                .aria_label(input.label.clone()),
+                        ),
+                )
+            })
+            .capture_action(cx.listener(
+                move |editor, action: &gpui_kit::base::input::Enter, window, cx| {
+                    if annotation && action.secondary {
+                        editor.dismiss_modal_if_current(identity, default_index, window, cx);
+                        cx.stop_propagation();
+                    } else {
+                        cx.propagate();
+                    }
+                },
+            ))
             .child(footer)
             .on_prepaint(move |_, window, cx| {
                 if let Err(error) = owner.update(cx, |editor, cx| {
@@ -530,7 +650,11 @@ impl Editor {
                             Some(window.focused(cx).map(|focus| focus.downgrade()));
                     }
                     modal.mounted = true;
-                    modal.focus.focus(window, cx);
+                    let target = modal.text_input.as_ref().map_or_else(
+                        || modal.focus.clone(),
+                        |input| input.state.read(cx).focus_handle(cx),
+                    );
+                    target.focus(window, cx);
                 }) {
                     eprintln!("挂载模态焦点失败：{error}");
                 }
@@ -575,6 +699,7 @@ impl Editor {
                 ),
         )
     }
+
 }
 
 fn folder_choice_body(path: &std::path::Path, cx: &App) -> AnyElement {

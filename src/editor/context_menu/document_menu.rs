@@ -60,6 +60,7 @@ pub(crate) fn document_menu_command_icon(command: DocumentMenuCommand) -> Option
         DocumentMenuCommand::CopyAsPlainText => Some("icon/editor/copy.svg"),
         DocumentMenuCommand::ToggleReadingMode => Some("icon/workspace/reading-mode.svg"),
         DocumentMenuCommand::ToggleSourceView => Some("icon/editor/toggle-source.svg"),
+        DocumentMenuCommand::AddAnnotation => Some("icons/message-square.svg"),
         DocumentMenuCommand::Format(_)
         | DocumentMenuCommand::Heading(_)
         | DocumentMenuCommand::NormalText
@@ -122,6 +123,7 @@ pub(crate) enum DocumentMenuCommand {
     /// 「格式 → 链接」：把选中的那段包成 `[文字]()`。不是行内样式标记，
     /// 写法要成对补方括号与圆括号，走的也是另一条动作。
     Link,
+    AddAnnotation,
     /// 「格式 → 清除格式」：剥掉选区里的行内样式记号，不动链接与块级记号。
     ClearFormat,
     InsertTable,
@@ -165,6 +167,7 @@ impl DocumentMenuCommand {
             Self::Quote => "quote",
             Self::CodeBlock => "code-block",
             Self::Link => "link",
+            Self::AddAnnotation => "add-annotation",
             Self::ClearFormat => "clear-format",
             Self::InsertTable => "table",
             Self::InsertImage => "insert-image",
@@ -191,6 +194,7 @@ impl DocumentMenuCommand {
             Self::CodeBlock => Some(BlockKindTarget::CodeBlock),
             Self::Format(_)
             | Self::Link
+            | Self::AddAnnotation
             | Self::ClearFormat
             | Self::Undo
             | Self::Redo
@@ -351,7 +355,7 @@ impl Editor {
                 },
             ];
         }
-        vec![
+        let mut rows = vec![
             DocumentMenuRow::QuickActions,
             DocumentMenuRow::Separator,
             DocumentMenuRow::Item {
@@ -364,6 +368,16 @@ impl Editor {
                 name: "copy-as-plain-text",
                 enabled: !self.document.root_blocks().is_empty(),
             },
+        ];
+        if crate::config::EditorSettings::critic_markup(cx) {
+            let command = DocumentMenuCommand::AddAnnotation;
+            rows.push(DocumentMenuRow::Item {
+                command,
+                name: command.row_name(),
+                enabled: self.annotation_is_available(cx),
+            });
+        }
+        rows.extend([
             DocumentMenuRow::Separator,
             DocumentMenuRow::Submenu {
                 id: DocumentSubmenu::Format,
@@ -388,7 +402,8 @@ impl Editor {
                 name: "toggle-reading-mode",
                 enabled: true,
             },
-        ]
+        ]);
+        rows
     }
 
     /// 二级菜单的行。链接排在「格式」那一档（写法在行内，与八种行内样式同一条口径），
@@ -423,21 +438,11 @@ impl Editor {
                         selectable && !self.is_read_only() && self.writes_through_the_buffer(),
                     )
                 })
-                // 分隔线之后两行：链接补 `[文字]()` 外壳、清除格式剥掉已有的样式记号。
-                // 清除格式这一行的置灰多看一眼「有没有样式可剥」：只选中一串没样式的字时
-                // 点它确实什么都不发生，灰着比亮着诚实（判定与动作同源，见 `clear_format_is_available`）。
-                .chain([DocumentMenuRow::Separator])
-                .chain(
-                    [
-                        (DocumentMenuCommand::Link, self.link_insert_is_available(cx)),
-                        (
-                            DocumentMenuCommand::ClearFormat,
-                            self.clear_format_is_available(cx),
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(command, enabled)| item(command, enabled)),
-                )
+                .chain([
+                    DocumentMenuRow::Separator,
+                    item(DocumentMenuCommand::Link, self.link_insert_is_available(cx)),
+                ])
+                .chain([item(DocumentMenuCommand::ClearFormat, self.clear_format_is_available(cx))])
                 .collect()
             }
             DocumentSubmenu::Paragraph => {
@@ -581,6 +586,9 @@ impl Editor {
             }
             DocumentMenuCommand::Link => {
                 self.insert_link_on_selection(cx);
+            }
+            DocumentMenuCommand::AddAnnotation => {
+                self.open_annotation_prompt(window, cx);
             }
             DocumentMenuCommand::ClearFormat => {
                 self.clear_inline_format_on_selection(cx);
@@ -767,6 +775,7 @@ pub(crate) fn document_menu_label(
         DocumentMenuCommand::Quote => strings.paragraph_quote.clone(),
         DocumentMenuCommand::CodeBlock => strings.paragraph_code_block.clone(),
         DocumentMenuCommand::Link => strings.insert_link.clone(),
+        DocumentMenuCommand::AddAnnotation => strings.annotation_command.clone(),
         DocumentMenuCommand::ClearFormat => strings.format_clear.clone(),
         DocumentMenuCommand::InsertTable => strings.context_menu_table.clone(),
         DocumentMenuCommand::InsertImage => strings.insert_image.clone(),
@@ -823,6 +832,7 @@ pub(crate) fn document_menu_shortcut(
         DocumentMenuCommand::Format(InlineFormat::Highlight) => ShortcutCommand::HighlightSelection,
         DocumentMenuCommand::ClearFormat => ShortcutCommand::ClearFormatSelection,
         DocumentMenuCommand::Link => ShortcutCommand::LinkSelection,
+        DocumentMenuCommand::AddAnnotation => ShortcutCommand::AddAnnotation,
         DocumentMenuCommand::InsertImage => ShortcutCommand::InsertImage,
         DocumentMenuCommand::ToggleSourceView => ShortcutCommand::ToggleViewMode,
         DocumentMenuCommand::ToggleReadingMode => ShortcutCommand::ToggleReadingMode,

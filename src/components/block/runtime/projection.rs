@@ -123,6 +123,7 @@ pub(super) enum ExpandedInlineSegmentKind {
     PlainText,
     /// Text carrying projected style.
     StyledText,
+    HiddenAnnotation,
     /// Opening delimiter such as `[` or backticks.
     OpeningDelimiter(ExpandedInlineKind),
     /// Middle delimiter such as `](` for links.

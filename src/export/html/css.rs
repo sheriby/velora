@@ -119,6 +119,7 @@ mark {{
   background-color: var(--vlt-mark-bg);
   color: inherit;
 }}
+.vlt-critic-comment {{ font-style: italic; }}
 .vlt-raw-html {{
   white-space: pre-wrap;
   background-color: var(--vlt-code-bg);

@@ -180,6 +180,7 @@ impl Block {
             new_text,
             InlineInsertionAttributes::default(),
             &self.link_reference_definitions,
+            self.critic_markup,
         );
         let replacement_fragments = local_result.tree.fragments.clone();
 
@@ -707,6 +708,7 @@ impl Block {
                 new_text,
                 inserted_attributes,
                 &self.link_reference_definitions,
+                self.critic_markup,
             )
         };
 

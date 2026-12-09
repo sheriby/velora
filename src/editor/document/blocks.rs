@@ -653,7 +653,9 @@ impl Editor {
             cx,
             BlockRecord::new(
                 BlockKind::Callout(variant),
-                InlineTextTree::from_markdown(&title),
+                InlineTextTree::from_markdown_with_critic_markup(
+                    &title, crate::config::EditorSettings::critic_markup(cx),
+                ),
             ),
         );
         block.update(cx, |block, _cx| {

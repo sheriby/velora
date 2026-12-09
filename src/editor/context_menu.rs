@@ -76,6 +76,12 @@ pub(super) enum ContextMenuState {
         table_block_id: EntityId,
         cell: TableCellPosition,
     },
+    Annotation {
+        position: Point<Pixels>,
+        entity_id: EntityId,
+        range: std::ops::Range<usize>,
+        buffer_version: (u64, u64),
+    },
     /// 图片块菜单：缩放、在文件管理器中显示、复制地址。
     Image {
         position: Point<Pixels>,
@@ -199,6 +205,46 @@ impl Editor {
             submenu_cache: None,
         });
         cx.notify();
+    }
+
+    pub(super) fn open_annotation_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        entity_id: EntityId,
+        range: std::ops::Range<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal_is_open() || self.view_mode != ViewMode::Rendered || !self.critic_markup {
+            return;
+        }
+
+        self.dismiss_contextual_overlays(cx);
+        self.close_menu_bar(cx);
+        self.context_menu = Some(ContextMenuState::Annotation {
+            position,
+            entity_id,
+            range,
+            buffer_version: (self.buffer.identity(), self.buffer.revision()),
+        });
+        cx.notify();
+    }
+
+    fn on_delete_annotation(
+        &mut self,
+        _: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ContextMenuState::Annotation {
+            entity_id, range, buffer_version, ..
+        }) = self.context_menu.as_ref() else {
+            return;
+        };
+        let (entity_id, range, buffer_version) = (*entity_id, range.clone(), *buffer_version);
+        self.close_context_menu(cx);
+        if buffer_version == (self.buffer.identity(), self.buffer.revision()) {
+            self.replace_annotation_note(entity_id, range, None, cx);
+        }
     }
 
     /// 打开图片块右键菜单。

@@ -1185,7 +1185,10 @@ pub(crate) fn native_block(
     kind: BlockKind,
     markdown: String,
 ) -> Entity<crate::editor::Block> {
-    let record = BlockRecord::new(kind, InlineTextTree::from_markdown(&markdown));
+    let title = InlineTextTree::from_markdown_with_critic_markup(
+        &markdown, crate::config::EditorSettings::critic_markup(cx),
+    );
+    let record = BlockRecord::new(kind, title);
     Editor::new_block(cx, record)
 }
 
@@ -1227,7 +1230,7 @@ pub(crate) fn append_markdown_to_block(
         if !separator.is_empty() {
             title.append_tree(InlineTextTree::plain(separator.to_string()));
         }
-        title.append_tree(InlineTextTree::from_markdown(markdown));
+        title.append_tree(block.inline_tree_from_markdown_with_context(markdown));
         block.record.set_title(title);
         block.sync_edit_mode_from_kind();
         block.sync_render_cache();

@@ -308,7 +308,7 @@ pub(crate) fn build_text_runs(
 
         // Inline code is painted as separate rounded fragments below the text.
         let mut background_color = base_run.background_color;
-        if inline_style.highlight {
+        if inline_style.has_highlight_background() {
             background_color = Some(highlight_bg);
         }
         if let Some(style) = html_style

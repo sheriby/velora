@@ -371,6 +371,7 @@ pub struct Block {
     image_base_dir: Option<PathBuf>,
     image_reference_definitions: Arc<ImageReferenceDefinitions>,
     link_reference_definitions: Arc<LinkReferenceDefinitions>,
+    critic_markup: bool,
     footnote_registry: Arc<FootnoteRegistry>,
     pub(crate) list_group_separator_candidate: bool,
     /// 「复制代码」按钮的反馈时间戳（roadmap B9）：短时间内显示 ✓。
@@ -525,6 +526,7 @@ impl Block {
             image_base_dir: None,
             image_reference_definitions: Arc::default(),
             link_reference_definitions: Arc::default(),
+            critic_markup: crate::config::EditorSettings::critic_markup(cx),
             footnote_registry: Arc::default(),
             list_group_separator_candidate: false,
             code_copied_at: None,
@@ -535,6 +537,7 @@ impl Block {
             split_truncation_pending: false,
         };
         block.sync_code_highlight();
+        block.clear_inline_projection();
         block.refresh_cached_display_text();
         block
     }
@@ -668,8 +671,8 @@ impl Block {
     }
 
     pub(crate) fn set_source_raw_mode(&mut self) {
-        self.clear_inline_projection();
         self.edit_mode = EditMode::SourceRaw;
+        self.clear_inline_projection();
         self.show_source_line_numbers = false;
     }
 
@@ -810,6 +813,7 @@ impl Block {
         InlineTextTree::from_markdown_with_link_references(
             markdown,
             &self.link_reference_definitions,
+            self.critic_markup,
         )
     }
 

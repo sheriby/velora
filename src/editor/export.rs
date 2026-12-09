@@ -49,6 +49,7 @@ impl Editor {
         theme: &Theme,
         title: &str,
         source_base_dir: Option<&Path>,
+        critic_markup: bool,
     ) -> anyhow::Result<Vec<u8>> {
         match format {
             ExportFormat::Html => Ok(document_export::render_html_with_base_dir(
@@ -56,13 +57,14 @@ impl Editor {
                 theme,
                 title,
                 source_base_dir,
+                critic_markup,
             )
             .into_bytes()),
             ExportFormat::Pdf => {
-                document_export::render_pdf(markdown, theme, title, source_base_dir)
+                document_export::render_pdf(markdown, theme, title, source_base_dir, critic_markup)
             }
             ExportFormat::Png => {
-                document_export::render_png(markdown, theme, title, source_base_dir)
+                document_export::render_png(markdown, theme, title, source_base_dir, critic_markup)
             }
         }
     }
@@ -74,8 +76,11 @@ impl Editor {
         title: &str,
         path: &Path,
         source_base_dir: Option<&Path>,
+        critic_markup: bool,
     ) -> anyhow::Result<()> {
-        let bytes = Self::render_export_bytes(format, markdown, theme, title, source_base_dir)?;
+        let bytes = Self::render_export_bytes(
+            format, markdown, theme, title, source_base_dir, critic_markup,
+        )?;
         std::fs::write(path, bytes).with_context(|| format!("failed to write '{}'", path.display()))
     }
 
@@ -93,7 +98,15 @@ impl Editor {
         let theme = cx.global::<ThemeManager>().current().clone();
         let title = self.export_title();
         let source_base_dir = self.file_path.as_ref().and_then(|path| path.parent());
-        Self::write_export_bytes(format, &markdown, &theme, &title, path, source_base_dir)
+        Self::write_export_bytes(
+            format,
+            &markdown,
+            &theme,
+            &title,
+            path,
+            source_base_dir,
+            crate::config::EditorSettings::critic_markup(cx),
+        )
     }
 
     pub(crate) fn export_document_via_prompt(
@@ -108,6 +121,7 @@ impl Editor {
         let markdown = self.current_document_source(cx);
         let theme = cx.global::<ThemeManager>().current().clone();
         let title = self.export_title();
+        let critic_markup = crate::config::EditorSettings::critic_markup(cx);
         let source_base_dir = self
             .file_path
             .as_ref()
@@ -142,6 +156,7 @@ impl Editor {
                         &title,
                         &path,
                         source_base_dir.as_deref(),
+                        critic_markup,
                     )
                     .map_err(|err| err.to_string());
                     let _ = sender.send(result);

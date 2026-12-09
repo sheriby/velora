@@ -15,7 +15,7 @@ use gpui::Action;
 #[cfg(target_os = "macos")]
 use crate::components::CreateDesktopShortcut;
 use crate::components::{
-    BoldSelection, ClearFormatSelection, CloseWindow, CodeSelection, CopyAsMarkdown, CopyAsPlainText,
+    AddAnnotation, BoldSelection, ClearFormatSelection, CloseWindow, CodeSelection, CopyAsMarkdown, CopyAsPlainText,
     SplitEditorLeft, SplitEditorRight, SplitEditorUp, SplitEditorDown,
     CloseTab, ExportHtml, ExportPdf, ExportPng, FileHistory, FindInDocument, FindNextMatch,
     FindPreviousMatch, FormatDocument, GitReview, HighlightSelection, ItalicSelection, LinkSelection,
@@ -179,6 +179,7 @@ static COMMANDS: &[CommandSpec] = &[
         SubscriptSelection
     ),
     command!(write "link_selection", Format, insert_link, LinkSelection),
+    command!(write "add_annotation", Format, annotation_command, AddAnnotation),
     command!(
         write "clear_format_selection",
         Format,
@@ -429,6 +430,7 @@ mod tests {
                 "superscript_selection",
                 "subscript_selection",
                 "link_selection",
+                "add_annotation",
                 "clear_format_selection",
                 "heading_1",
                 "heading_2",

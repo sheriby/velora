@@ -348,6 +348,7 @@ impl Editor {    /// 读取侧（搜索、大纲、状态栏、跳转）看到�
             let inline = crate::components::markdown::inline::InlineSourceOffsetMap::parse(
                 &original_content,
                 &self.link_reference_definitions,
+                self.critic_markup,
             );
             content_to_source = inline
                 .markdown_to_source
@@ -965,7 +966,7 @@ impl Editor {    /// 读取侧（搜索、大纲、状态栏、跳转）看到�
             };
             let original_content = self.buffer.slice(range.clone());
             let inline = crate::components::markdown::inline::InlineSourceOffsetMap::parse(
-                &original_content, &self.link_reference_definitions,
+                &original_content, &self.link_reference_definitions, self.critic_markup,
             );
             mappings.push(SourceTargetMapping {
                 entity: cell.clone(),

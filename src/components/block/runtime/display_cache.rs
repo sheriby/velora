@@ -32,6 +32,10 @@ impl Block {
         self.projection_cache_key = None;
         if keep_projection {
             self.rebuild_inline_projection(clean_selected.clone(), clean_marked.clone());
+        } else {
+            self.project_hidden_annotations();
+        }
+        if self.projection.is_some() {
             if clean_selected.is_empty() {
                 let offset = self.clean_to_current_cursor_offset_with_affinity(
                     clean_selected.start,
@@ -104,10 +108,7 @@ impl Block {
         }
 
         let markdown = self.record.title.serialize_markdown();
-        let next_title = InlineTextTree::from_markdown_with_link_references(
-            &markdown,
-            &self.link_reference_definitions,
-        );
+        let next_title = self.inline_tree_from_markdown_with_context(&markdown);
         if self.record.title == next_title {
             return;
         }
@@ -233,10 +234,7 @@ impl Block {
         let inserted_markdown_len = inserted_markdown.len();
         markdown.replace_range(markdown_range.clone(), &inserted_markdown);
 
-        let next_title = InlineTextTree::from_markdown_with_link_references(
-            &markdown,
-            &self.link_reference_definitions,
-        );
+        let next_title = self.inline_tree_from_markdown_with_context(&markdown);
         let map = next_title.markdown_offset_map();
         let selected_markdown = selected_range_relative.as_ref().map(|relative| {
             let start =
@@ -314,6 +312,18 @@ impl Block {
 
     pub(super) fn supports_inline_projection(&self) -> bool {
         self.edit_mode.supports_inline_projection() && !self.hide_markdown_markers
+    }
+
+    fn has_hidden_annotations(&self) -> bool {
+        !self.uses_raw_text_editing()
+            && self.render_cache.spans().iter().any(|span| span.style.is_annotation_comment())
+    }
+
+    fn project_hidden_annotations(&mut self) {
+        if self.has_hidden_annotations() {
+            self.projection = ExpandedInlineProjection::build(&self.record.title.fragments, 0..0, None, false);
+            self.projection_cache_key = Some((false, 0..0, None));
+        }
     }
 
     pub(crate) fn sync_inline_projection_for_focus(&mut self, focused: bool) {
@@ -420,8 +430,17 @@ impl Block {
     }
 
     pub(crate) fn clear_inline_projection(&mut self) {
+        if self.projection_cache_key.as_ref().is_some_and(|(expand, _, _)| !expand)
+            && self.has_hidden_annotations()
+        {
+            return;
+        }
         if self.projection.is_none() {
             self.projection_cache_key = None;
+            self.project_hidden_annotations();
+            if self.projection.is_some() {
+                self.refresh_cached_display_text();
+            }
             return;
         }
 
@@ -433,8 +452,12 @@ impl Block {
         let (clean_anchor, clean_focus) = self.clean_selection_anchor_focus();
         self.projection = None;
         self.projection_cache_key = None;
-        self.set_selection_from_anchor_focus(clean_anchor, clean_focus);
-        self.marked_range = clean_marked;
+        self.project_hidden_annotations();
+        self.set_selection_from_anchor_focus(
+            self.clean_to_current_cursor_offset(clean_anchor),
+            self.clean_to_current_cursor_offset(clean_focus),
+        );
+        self.marked_range = clean_marked.map(|range| self.clean_to_current_range(range));
         if self.marked_range != marked_before {
             self.composition_signal_pending = true;
         }
@@ -460,6 +483,7 @@ impl Block {
             &self.record.title.fragments,
             clean_selected,
             clean_marked,
+            true,
         );
         self.refresh_cached_display_text();
     }

@@ -245,6 +245,11 @@ impl Editor {
         alignment: TableColumnAlignment,
         reading_mode: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     ) -> Entity<Block> {
+        let title = if crate::config::EditorSettings::critic_markup(cx) {
+            InlineTextTree::from_markdown_with_critic_markup(&title.serialize_markdown(), true)
+        } else {
+            title
+        };
         let block = Self::new_block(cx, BlockRecord::new(BlockKind::Paragraph, title));
         block.update(cx, |block, _cx| {
             block.reading_mode = reading_mode;

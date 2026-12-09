@@ -92,6 +92,7 @@ impl PreferencesWindow {
             }
             ShortcutCommand::SubscriptSelection => strings.format_subscript.clone(),
             ShortcutCommand::HighlightSelection => strings.format_highlight.clone(),
+            ShortcutCommand::AddAnnotation => strings.annotation_confirm.clone(),
             ShortcutCommand::ClearFormatSelection => strings.format_clear.clone(),
             ShortcutCommand::LinkSelection => strings.insert_link.clone(),
             ShortcutCommand::InsertImage => strings.insert_image.clone(),

@@ -46,6 +46,7 @@
         assert_eq!(
             cache.style_at(0),
             InlineStyle {
+                critic_markup: None,
                 bold: true,
                 italic: true,
                 underline: true,
@@ -636,7 +637,7 @@
         let markdown = "[reference link][ref-link]";
         let definitions =
             crate::components::markdown::link::parse_link_reference_definitions("[ref-link]: https://example.com");
-        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions);
+        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions, false);
 
         assert_eq!(tree.visible_text(), "reference link");
         assert_eq!(tree.render_cache().link_at(0), Some("https://example.com"));
@@ -649,7 +650,7 @@
         let definitions = crate::components::markdown::link::parse_link_reference_definitions(
             "[ref links]: https://example.com",
         );
-        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions);
+        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions, false);
 
         assert_eq!(tree.visible_text(), "reference link");
         assert_eq!(tree.render_cache().link_at(0), Some("https://example.com"));
@@ -669,7 +670,7 @@
         let definitions = crate::components::markdown::link::parse_link_reference_definitions(
             "[collapsed reference]: https://example.org",
         );
-        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions);
+        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions, false);
 
         assert_eq!(tree.visible_text(), "collapsed reference");
         assert_eq!(tree.render_cache().link_at(0), Some("https://example.org"));
@@ -686,7 +687,7 @@
         let definitions = crate::components::markdown::link::parse_link_reference_definitions(
             "[shortcut reference]: https://example.net",
         );
-        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions);
+        let tree = InlineTextTree::from_markdown_with_link_references(markdown, &definitions, false);
 
         assert_eq!(tree.visible_text(), "shortcut reference");
         assert_eq!(tree.render_cache().link_at(0), Some("https://example.net"));
@@ -706,7 +707,7 @@
         );
         for source in ["[alpha][alpha]", "[beta][]", "[gamma]"] {
             let tree =
-                InlineTextTree::from_markdown_with_link_references(source, &definitions);
+                InlineTextTree::from_markdown_with_link_references(source, &definitions, false);
             assert_eq!(
                 tree.serialize_markdown(),
                 source,
@@ -722,6 +723,7 @@
         let tree = InlineTextTree::from_markdown_with_link_references(
             "[reference link][ref-link] [collapsed reference][] [shortcut reference]",
             &definitions,
+            false,
         );
 
         assert_eq!(
@@ -746,6 +748,7 @@
         let tree = InlineTextTree::from_markdown_with_link_references(
             markdown,
             &LinkReferenceDefinitions::default(),
+            false,
         );
 
         assert_eq!(tree.visible_text(), markdown);
@@ -764,6 +767,7 @@
             "X",
             InlineInsertionAttributes::default(),
             &LinkReferenceDefinitions::default(),
+            false,
         );
 
         assert_eq!(
@@ -784,6 +788,7 @@
         let tree = InlineTextTree::from_markdown_with_link_references(
             markdown,
             &LinkReferenceDefinitions::default(),
+            false,
         );
 
         assert_eq!(tree.visible_text(), markdown);
@@ -796,7 +801,7 @@
         let definitions = crate::components::markdown::link::parse_link_reference_definitions(
             "[alt]: https://example.com/not-an-image-link",
         );
-        let tree = InlineTextTree::from_markdown_with_link_references("![alt]", &definitions);
+        let tree = InlineTextTree::from_markdown_with_link_references("![alt]", &definitions, false);
 
         assert_eq!(tree.visible_text(), "![alt]");
         assert_eq!(tree.render_cache().link_at(0), None);
@@ -809,7 +814,7 @@
             "[img]: https://example.com/image.png",
         );
         let tree =
-            InlineTextTree::from_markdown_with_link_references("![cover][img]", &definitions);
+            InlineTextTree::from_markdown_with_link_references("![cover][img]", &definitions, false);
 
         assert_eq!(tree.visible_text(), "![cover][img]");
         assert_eq!(tree.render_cache().link_at(0), None);
@@ -1173,7 +1178,7 @@
         let backslashes = |count: usize| "\\".repeat(count);
         let visible = |text: &str| {
             InlineTextTree::plain(text)
-                .normalize_visible_text_with_link_references(&references)
+                .normalize_inline_text_with_link_references(&references, true, false)
                 .tree
         };
 
@@ -1450,15 +1455,15 @@ fn audit_perf02_import_plain_prose_without_building_per_character_tokens() {
     use super::super::parse::TOKENIZATION_PASSES;
     let definitions = LinkReferenceDefinitions::default();
     for line in ["", "第 127 段记录。 We wrote a few words.", "2.4, café，😀", "  两端空格  "] {
-        let expected = InlineTextTree::parse_markdown_with_offsets(line, &definitions).tree;
+        let expected = InlineTextTree::parse_markdown_with_offsets(line, &definitions, false).tree;
         TOKENIZATION_PASSES.set(0);
-        let actual = InlineTextTree::from_markdown_with_link_references(line, &definitions);
+        let actual = InlineTextTree::from_markdown_with_link_references(line, &definitions, false);
         assert_eq!(actual, expected);
         assert_eq!(actual.serialize_markdown(), line);
         assert_eq!(TOKENIZATION_PASSES.get(), 0, "普通正文不需要逐字符归一化");
     }
     for marked in ["*强调*", "\u{60}code\u{60}", "[^一]", "a^2^", "x~i~", "$x$", "<em>字</em>", "[链](x)", r"\*", "甲\n乙"] {
         assert_eq!(InlineTextTree::from_markdown(marked),
-            InlineTextTree::parse_markdown_with_offsets(marked, &definitions).tree);
+            InlineTextTree::parse_markdown_with_offsets(marked, &definitions, false).tree);
     }
 }

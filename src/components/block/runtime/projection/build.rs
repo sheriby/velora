@@ -8,6 +8,7 @@ impl ExpandedInlineProjection {
         fragments: &[InlineFragment],
         clean_selected: Range<usize>,
         clean_marked: Option<Range<usize>>,
+        expand_markers: bool,
     ) -> Option<Self> {
         let clean_len = fragments
             .iter()
@@ -32,9 +33,30 @@ impl ExpandedInlineProjection {
                 continue;
             }
 
+            if fragment.style.is_annotation_comment() {
+                any_expanded = true;
+                let clean_end = clean_cursor + fragment_len;
+                if let Some(offsets) = clean_to_display_cursor.get_mut(clean_cursor..=clean_end) {
+                    offsets.fill(display_cursor);
+                }
+                if let Some(cursor) = display_to_clean.last_mut() {
+                    *cursor = clean_end;
+                }
+                segments.push(ExpandedInlineSegment {
+                    display_range: display_cursor..display_cursor,
+                    clean_range: clean_cursor..clean_end,
+                    fragment_index,
+                    link_group: None,
+                    kind: ExpandedInlineSegmentKind::HiddenAnnotation,
+                });
+                clean_cursor = clean_end;
+                fragment_index += 1;
+                continue;
+            }
+
             if let Some(footnote) = fragment.footnote.as_ref() {
                 let clean_range = clean_cursor..clean_cursor + fragment_len;
-                let expand_footnote = Self::fragment_is_touched(
+                let expand_footnote = expand_markers && Self::fragment_is_touched(
                     clean_range.clone(),
                     &clean_selected,
                     clean_marked.as_ref(),
@@ -161,7 +183,7 @@ impl ExpandedInlineProjection {
                 let mut run_clean_end = clean_cursor;
                 while run_end < fragments.len() {
                     let run_fragment = &fragments[run_end];
-                    if run_fragment.link.as_ref() != Some(link) {
+                    if run_fragment.link.as_ref() != Some(link) || run_fragment.style.is_annotation_comment() {
                         break;
                     }
                     run_clean_end += run_fragment.text.len();
@@ -169,7 +191,7 @@ impl ExpandedInlineProjection {
                 }
 
                 let run_clean_range = run_clean_start..run_clean_end;
-                let expand_link = Self::fragment_is_touched(
+                let expand_link = expand_markers && Self::fragment_is_touched(
                     run_clean_range.clone(),
                     &clean_selected,
                     clean_marked.as_ref(),
@@ -327,14 +349,18 @@ impl ExpandedInlineProjection {
             }
 
             let clean_range = clean_cursor..clean_cursor + fragment_len;
-            let expanded_kinds = Self::expanded_kinds_for_fragment(
-                fragments,
-                fragment_index,
-                fragment.style,
-                clean_range.clone(),
-                &clean_selected,
-                clean_marked.as_ref(),
-            );
+            let expanded_kinds = if expand_markers {
+                Self::expanded_kinds_for_fragment(
+                    fragments,
+                    fragment_index,
+                    fragment.style,
+                    clean_range.clone(),
+                    &clean_selected,
+                    clean_marked.as_ref(),
+                )
+            } else {
+                Vec::new()
+            };
 
             push_projected_fragment(
                 fragment,

@@ -145,7 +145,7 @@
             "[a]: https://x\n[b]: https://y\n[c]: https://z",
         );
         for source in ["[a][a]", "[b][]", "[c]"] {
-            let tree = InlineTextTree::from_markdown_with_link_references(source, &definitions);
+            let tree = InlineTextTree::from_markdown_with_link_references(source, &definitions, false);
             assert_eq!(tree.serialize_markdown(), source, "{source} 应原样写回");
             assert_eq!(
                 tree.serialize_markdown(),
@@ -408,7 +408,7 @@
             "甲 <strong>乙</strong> Z",
             "a [<strong>b</strong>](https://example.com \"title\") Z",
         ] {
-            let mapping = InlineSourceOffsetMap::parse(source, &LinkReferenceDefinitions::default());
+            let mapping = InlineSourceOffsetMap::parse(source, &LinkReferenceDefinitions::default(), false);
             let source_offset = source.rfind('Z').unwrap();
             let markdown_offset = mapping.markdown.rfind('Z').unwrap();
             assert_eq!(mapping.markdown_to_source[markdown_offset], source_offset, "{source}");
@@ -594,6 +594,7 @@
         let tree = InlineTextTree::from_markdown_with_link_references(
             source,
             &crate::components::markdown::inline::LinkReferenceDefinitions::default(),
+            false,
         );
 
         assert_eq!(tree.serialize_markdown(), source);

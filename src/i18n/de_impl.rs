@@ -838,6 +838,7 @@ impl I18nStringsDe {
             preferences_hide_markdown_markers: self
                 .preferences_hide_markdown_markers
                 .unwrap_or(defaults.preferences_hide_markdown_markers),
+            preferences_critic_markup: self.preferences_critic_markup.unwrap_or(defaults.preferences_critic_markup),
             preferences_show_selection_toolbar: self
                 .preferences_show_selection_toolbar
                 .unwrap_or(defaults.preferences_show_selection_toolbar),
@@ -971,6 +972,13 @@ impl I18nStringsDe {
                 .paragraph_code_block
                 .unwrap_or(defaults.paragraph_code_block),
             insert_link: self.insert_link.unwrap_or(defaults.insert_link),
+            annotation_command: self.annotation_command.unwrap_or(defaults.annotation_command),
+            annotation_confirm: self.annotation_confirm.unwrap_or(defaults.annotation_confirm),
+            annotation_input: self.annotation_input.unwrap_or(defaults.annotation_input),
+            annotation_edit: self.annotation_edit.unwrap_or(defaults.annotation_edit),
+            annotation_delete: self.annotation_delete.unwrap_or(defaults.annotation_delete),
+            annotation_enable_hint: self.annotation_enable_hint.unwrap_or(defaults.annotation_enable_hint),
+            annotation_selection_changed: self.annotation_selection_changed.unwrap_or(defaults.annotation_selection_changed),
             format_clear: self.format_clear.unwrap_or(defaults.format_clear),
             format_clear_unavailable: self
                 .format_clear_unavailable

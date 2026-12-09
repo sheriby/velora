@@ -34,8 +34,9 @@ pub(crate) fn render_png(
     theme: &Theme,
     title: &str,
     base_path: Option<&Path>,
+    critic_markup: bool,
 ) -> anyhow::Result<Vec<u8>> {
-    let html = render_html_with_base_dir(markdown, theme, title, base_path);
+    let html = render_html_with_base_dir(markdown, theme, title, base_path, critic_markup);
     render_png_from_html(&html)
 }
 
@@ -219,7 +220,7 @@ mod tests {
     #[test]
     fn long_image_html_uses_browser_layout() {
         let html =
-            render_html_with_base_dir("# Title\n\nBody", &Theme::default_theme(), "Doc", None);
+            render_html_with_base_dir("# Title\n\nBody", &Theme::default_theme(), "Doc", None, false);
 
         assert!(html.contains("width: min(100% - 48px, 920px)"));
         assert!(!html.contains("@page"));
@@ -228,7 +229,7 @@ mod tests {
     #[test]
     #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn render_png_reports_actionable_error_without_chromium() {
-        match render_png("# Title\n\nBody", &Theme::default_theme(), "Doc", None) {
+        match render_png("# Title\n\nBody", &Theme::default_theme(), "Doc", None, false) {
             Ok(png) => assert!(is_png(&png)),
             Err(err) => assert_actionable_chromium_error(&err.to_string()),
         }
@@ -238,7 +239,7 @@ mod tests {
     #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn render_png_from_browser_html_uses_chromium_screenshot_pipeline() {
         let html =
-            render_html_with_base_dir("# Title\n\nBody", &Theme::default_theme(), "Doc", None);
+            render_html_with_base_dir("# Title\n\nBody", &Theme::default_theme(), "Doc", None, false);
         let png = render_png_from_html(&html).expect("Chromium 必须生成 PNG");
         assert!(is_png(&png));
     }
@@ -249,8 +250,8 @@ mod tests {
     fn long_image_height_covers_content_beyond_the_viewport() {
         let short = long_document(200);
         let tall = long_document(400);
-        let short_png = render_png(&short, &Theme::default_theme(), "short", None).expect("短文导出成功");
-        let tall_png = render_png(&tall, &Theme::default_theme(), "tall", None).expect("长文导出成功");
+        let short_png = render_png(&short, &Theme::default_theme(), "short", None, false).expect("短文导出成功");
+        let tall_png = render_png(&tall, &Theme::default_theme(), "tall", None, false).expect("长文导出成功");
 
         let (width, short_height) = png_size(&short_png);
         let (_, tall_height) = png_size(&tall_png);

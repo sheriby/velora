@@ -47,6 +47,26 @@ const FORMAT_ROWS: [&str; 10] = [
     "clear-format",
 ];
 
+#[gpui::test]
+fn annotating_a_selection_from_the_context_menu_opens_the_note_input(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    cx.update(|cx| crate::config::EditorSettings::set_critic_markup_in_memory(cx, true));
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, TWO_PARAGRAPHS.into(), None));
+    cx.update(|window, _| window.activate_window());
+    redraw(cx);
+    select_head_of_first_block(&editor, cx);
+    right_click(&editor, 0, cx);
+    click_row("add-annotation", cx);
+    redraw(cx);
+    assert!(editor.read_with(cx, |editor, _| editor.modal_is_open()));
+    cx.simulate_input("复核");
+    redraw(cx);
+    let save = cx.debug_bounds("annotation-save").unwrap();
+    cx.simulate_click(save.center(), gpui::Modifiers::none());
+    redraw(cx);
+    assert_eq!(buffer_text(&editor, cx), "{==alpha==}{>>复核<<} one\n\nbeta two\n");
+}
+
 /// 「全选」这一行不在菜单上了（第二期 FP14：⌘A 那条循环本来就在，菜单上多占一行没有
 /// 额外信息），留这条守卫从键位那一路钉住口径：第一次选当前这一块，紧接着再来一次选整篇。
 #[gpui::test]

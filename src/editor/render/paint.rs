@@ -1,4 +1,4 @@
-use super::*;
+use super::{annotation::AnnotationRail, *};
 use crate::components::{
     SplitEditorLeft, SplitEditorRight, SplitEditorUp, SplitEditorDown,
     BlockDown, BlockUp, End, FileHistory, FormatDocument, Home, JumpToBottom, JumpToTop, MoveLeft, MoveRight,
@@ -47,11 +47,11 @@ impl Render for Editor {
         }
 
         self.window_handle = Some(window.window_handle());
-        if self.vim_settings_subscription.is_none() {
-            // 偏好里 vim 开关变化时同步本编辑器（ToggleVimMode/偏好页共用）。
-            self.vim_settings_subscription =
+        if self.editor_settings_subscription.is_none() {
+            self.editor_settings_subscription =
                 Some(cx.observe_global::<crate::config::EditorSettings>(|editor, cx| {
                     editor.vim_set_enabled(crate::config::EditorSettings::vim(cx).enable, cx);
+                    editor.sync_critic_markup_preference(cx);
                 }));
         }
         #[cfg(not(test))]
@@ -498,7 +498,16 @@ impl Render for Editor {
 
         // P4b：行元素只在挂载时从计划构建（旧实现在扫描期为所有组行
         // 预构建元素再丢弃，是超大文档的每帧浪费）。
-        let build_row_element = |row: usize| -> AnyElement {
+        let show_annotation_bubbles = rendered_mode && self.critic_markup;
+        let mut annotation_rail = AnnotationRail::new(!self.modal_is_open() && self.context_menu.is_none());
+        let mut observe_annotations = |row: Div, entity: &Entity<Block>| {
+            if show_annotation_bubbles {
+                annotation_rail.observe_row(row, entity, cx)
+            } else {
+                row
+            }
+        };
+        let mut build_row_element = |row: usize| -> AnyElement {
             match &rows[row].body {
                 RenderedRowBody::Ordinary { entity, .. } => {
                     let index = rows[row].visible_start;
@@ -514,6 +523,7 @@ impl Render for Editor {
                             rows[row].visible_end,
                         ))
                         .child(entity.clone());
+                    let element = observe_annotations(element, entity);
                     let element = if rendered_mode {
                         let row_editor = editor.clone();
                         let entity_id = entity.entity_id();
@@ -558,6 +568,7 @@ impl Render for Editor {
                                             d.block_gap,
                                         )))
                                         .child(inner.entity.clone());
+                                    let row = observe_annotations(row, &inner.entity);
                                     let row = if rendered_mode {
                                         let row_editor = editor.clone();
                                         let entity_id = inner.entity.entity_id();
@@ -608,6 +619,7 @@ impl Render for Editor {
                                     d,
                                 )))
                                 .child(member.entity.clone());
+                            let row = observe_annotations(row, &member.entity);
                             let row = if rendered_mode {
                                 let row_editor = editor.clone();
                                 let entity_id = member.entity.entity_id();
@@ -661,6 +673,7 @@ impl Render for Editor {
                                     d.block_gap,
                                 )))
                                 .child(member.entity.clone());
+                            let row = observe_annotations(row, &member.entity);
                             let row = if rendered_mode {
                                 let row_editor = editor.clone();
                                 let entity_id = member.entity.entity_id();
@@ -695,7 +708,7 @@ impl Render for Editor {
                 }
             }
         };
-        let take_row = |rows: &mut Vec<AnyElement>, row: usize| {
+        let mut take_row = |rows: &mut Vec<AnyElement>, row: usize| {
             rows.push(build_row_element(row));
         };
 
@@ -794,7 +807,14 @@ impl Render for Editor {
             .min_w(px(0.0))
             .bg(theme.colors.editor_background)
             .relative()
-            .child(scroll_content);
+            .child(scroll_content)
+            .children(annotation_rail.render(
+                px(centered_width),
+                px(d.scrollbar_right + d.scrollbar_width),
+                body_font_family,
+                theme.colors.mark_bg,
+                editor.clone(),
+            ));
 
         let content_area = if show_custom_scrollbar {
             let scrollbar_editor = editor.clone();
@@ -1096,6 +1116,7 @@ impl Render for Editor {
             .capture_action(cx.listener(Self::on_subscript_capture))
             .capture_action(cx.listener(Self::on_clear_format_capture))
             .capture_action(cx.listener(Self::on_link_selection_capture))
+            .capture_action(cx.listener(Self::on_add_annotation))
             .capture_action(cx.listener(Self::on_insert_image_capture))
             .capture_action(cx.listener(Self::on_heading1_capture))
             .capture_action(cx.listener(Self::on_heading2_capture))

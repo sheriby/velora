@@ -297,6 +297,13 @@ impl PreferencesWindow {
             cx,
             |this, value| this.hide_markdown_markers = value,
         );
+        let critic_markup = Self::boolean_field(
+            "preferences-critic-markup",
+            strings.preferences_critic_markup.clone(),
+            self.critic_markup,
+            cx,
+            |this, value| this.critic_markup = value,
+        );
         let selection_toolbar = Self::boolean_field(
             "preferences-show-selection-toolbar",
             strings.preferences_show_selection_toolbar.clone(),
@@ -437,6 +444,7 @@ impl PreferencesWindow {
                             strings.preferences_hide_markdown_markers.clone(),
                             markers,
                         ),
+                        Self::preference_row(strings.preferences_critic_markup.clone(), critic_markup),
                         Self::preference_row(
                             strings.preferences_show_selection_toolbar.clone(),
                             selection_toolbar,

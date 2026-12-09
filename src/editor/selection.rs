@@ -1098,15 +1098,14 @@ impl Editor {
                 } else {
                     0..len
                 };
-                let plain = block.record.title.visible_text();
-                let range = clamp_range_to_char_boundaries(&plain, range);
-                if range.is_empty() {
+                let plain = block.record.title.prose_in_range(range);
+                if plain.is_empty() {
                     continue;
                 }
                 if let Some(previous) = previous {
                     text.push_str(self.plain_text_separator_between(previous, entity));
                 }
-                text.push_str(&plain[range]);
+                text.push_str(&plain);
                 previous = Some(entity);
             }
             return (!text.is_empty()).then_some(text);
@@ -1118,9 +1117,8 @@ impl Editor {
             return None;
         }
         let clean = block.current_to_clean_range(block.selected_range.clone());
-        let plain = block.record.title.visible_text();
-        let range = clamp_range_to_char_boundaries(&plain, clean);
-        (!range.is_empty()).then(|| plain[range].to_owned())
+        let plain = block.record.title.prose_in_range(clean);
+        (!plain.is_empty()).then_some(plain)
     }
 
     /// 纯文本复制时相邻两块之间隔几行：看源码里两块区间之间有几个换行。

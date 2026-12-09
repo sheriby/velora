@@ -5,8 +5,9 @@
 //! 上方，放不下改到下方，左右再按视口收回。
 
 use gpui::*;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Disableable as _, Selectable as _, Sizable as _,
+    Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants},
 };
 
@@ -171,12 +172,13 @@ impl Editor {
         self.selection_screen_bounds(cx)
     }
 
-    fn toolbar_size(theme: &Theme) -> Size<Pixels> {
+    fn toolbar_size(theme: &Theme, show_annotation: bool) -> Size<Pixels> {
         // 八颗格子（六个行内样式、链接、清除格式）+「段落」那颗按图标算的宽 + 两条分节线，
         // 子元素之间各一个间距；`SLOT_COUNT` 与 `render_selection_toolbar` 里挂的顺序一致。
         // 边框那一份也要算进来：gpui 的描边画在边界之内，不算就会让最后一颗顶到边线上，
         // 与菜单面板截字是同一处漏算。
-        let squares = (FORMAT_BUTTONS.len() as f32 + 2.0) * BUTTON_SIZE;
+        let annotation_slot = usize::from(show_annotation) as f32;
+        let squares = (FORMAT_BUTTONS.len() as f32 + 2.0 + annotation_slot) * BUTTON_SIZE;
         let separators = SEPARATOR_WIDTH * 2.0;
         let border = theme.dimensions.dialog_border_width * 2.0;
         let width = PANEL_PADDING * 2.0
@@ -184,7 +186,7 @@ impl Editor {
             + HEADING_BUTTON_WIDTH
             + squares
             + separators
-            + BUTTON_GAP * (SLOT_COUNT - 1.0);
+            + BUTTON_GAP * (SLOT_COUNT + annotation_slot - 1.0);
         Size {
             width: px(width.ceil()),
             height: px(PANEL_PADDING * 2.0 + border + BUTTON_SIZE),
@@ -273,7 +275,8 @@ impl Editor {
             self.selection_toolbar = None;
             return None;
         }
-        let size = Self::toolbar_size(theme);
+        let show_annotation = crate::config::EditorSettings::critic_markup(cx);
+        let size = Self::toolbar_size(theme, show_annotation);
         let origin = Self::toolbar_origin(selection, size, viewport);
 
         let paragraph_menu_open = self
@@ -308,6 +311,9 @@ impl Editor {
         }
         toolbar = toolbar.child(Self::toolbar_separator(theme));
         toolbar = toolbar.child(self.link_button(&strings, theme, cx));
+        if show_annotation {
+            toolbar = toolbar.child(self.annotation_button(&strings, theme, cx));
+        }
         let clear_enabled = self.clear_format_is_available(cx);
         toolbar = toolbar.child(self.clear_format_button(&strings, theme, clear_enabled, cx));
         if let Some((rows, geometry, menu_origin)) = menu.as_ref() {
@@ -550,6 +556,38 @@ impl Editor {
                 editor.run_selection_toolbar_command(SelectionToolbarCommand::Link, cx);
             }))
             .into_any_element()
+    }
+
+    fn annotation_button(
+        &self,
+        strings: &crate::i18n::I18nStrings,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let command = DocumentMenuCommand::AddAnnotation;
+        let label = document_menu_label(command, strings);
+        let tooltip = match document_menu_shortcut(command, cx) {
+            Some(shortcut) => format!("{label}  {shortcut}"),
+            None => label.clone(),
+        };
+        Button::new("toolbar-add-annotation")
+            .ghost()
+            .small()
+            .compact()
+            .w(px(BUTTON_SIZE))
+            .h(px(BUTTON_SIZE))
+            .px(px(0.0))
+            .rounded(px(theme.dimensions.menu_item_radius))
+            .flex_shrink_0()
+            .disabled(!self.annotation_is_available(cx))
+            .debug_selector(|| "toolbar-add-annotation".into())
+            .accessibility_label(label)
+            .tooltip(tooltip)
+            .child(Icon::new(IconName::MessageSquare).small()
+                .text_color(theme.colors.dialog_secondary_button_text))
+            .on_click(cx.listener(|editor, _, window, cx| {
+                editor.open_annotation_prompt(window, cx);
+            }))
     }
 
     /// 清除格式那颗方形按钮：一个 `A` 右上角缀一枚小 `×`，去掉的就是这个 A 身上的样式。

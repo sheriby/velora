@@ -1,5 +1,55 @@
 use super::common::*;
 
+#[gpui::test]
+fn critic_markup_html_export_follows_the_editor_preference(cx: &mut TestAppContext) {
+    use crate::config::EditorSettings;
+
+    init_editor_test_app(cx);
+    cx.update(|cx| EditorSettings::init(cx, true));
+    let output = temp_export_path("critic-markup", "html");
+    let cleanup_path = output.clone();
+    cx.on_quit(move || {
+        if cleanup_path.exists() {
+            fs::remove_file(cleanup_path).unwrap();
+        }
+    });
+    let (editor, cx) = cx.add_window_view(|_window, cx| {
+        Editor::from_markdown(
+            cx,
+            concat!(
+                "前{==**重点**==}{>>批注 & 建议<<}后\n\n",
+                "`{==代码==}{>>代码<<}`\n\n",
+                "{==`标记内的代码`==}\n\n",
+                "{==<!--velora-annotation:0000000000000001-->跨段==}\n\n",
+                "{==<!--velora-annotation:0000000000000001-->重点==}{>><!--velora-annotation:0000000000000001-->跨段批注<<}\n\n",
+                "{==未闭合 {>>独立批注<<}\n\n",
+                "\\{==转义==}",
+            ).into(),
+            None,
+        )
+    });
+    for enabled in [true, false] {
+        cx.update(|_, cx| EditorSettings::set_critic_markup_in_memory(cx, enabled));
+        editor.read_with(cx, |editor, cx| {
+            editor.export_document_to_path(ExportFormat::Html, &output, cx).unwrap();
+        });
+        let html = fs::read_to_string(&output).unwrap();
+        let (_, body) = html.split_once("<body>").unwrap();
+        if enabled {
+            assert!(body.contains("前<mark><strong>重点</strong></mark><span class=\"vlt-critic-comment\">批注 &amp; 建议</span>后"), "{body}");
+            assert!(body.contains("<mark><code>标记内的代码</code></mark>"), "{body}");
+            assert!(body.contains("<p><mark>跨段</mark></p>"), "{body}");
+            assert!(body.contains("<mark>重点</mark><span class=\"vlt-critic-comment\">跨段批注</span>"), "{body}");
+            assert!(body.contains("{==未闭合 <span class=\"vlt-critic-comment\">独立批注</span>"), "{body}");
+        } else {
+            assert!(body.contains("前{==<strong>重点</strong>==}{&gt;&gt;批注 &amp; 建议&lt;&lt;}后"), "{body}");
+        }
+        assert!(body.contains("<code>{==代码==}{&gt;&gt;代码&lt;&lt;}</code>"), "{body}");
+        assert!(body.contains("<p>{==转义==}</p>"), "{body}");
+        assert!(!body.contains("velora-annotation:"), "{body}");
+    }
+}
+
 fn exercise_pending_decision_cancel(kind: &str, cx: &mut TestAppContext) {
     use gpui_kit::test::TestWindowExt as _;
     let root =

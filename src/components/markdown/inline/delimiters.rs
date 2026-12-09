@@ -21,7 +21,15 @@ pub(crate) fn match_open_delimiter(tokens: &[CharToken], index: usize) -> Option
         Some(Delimiter::Underline)
     } else if matches_sequence(tokens, index, "~~") && can_open_emphasis(tokens, index, 2) {
         Some(Delimiter::StrikethroughMarkdown)
-    } else if matches_sequence(tokens, index, "==") && can_open_emphasis(tokens, index, 2) {
+    } else if matches_sequence(tokens, index, "==")
+        && !CriticMarkupKind::owns_highlight_opener(
+            index.checked_sub(1)
+                .and_then(|previous| tokens.get(previous))
+                .map(|token| token.ch),
+            tokens.get(index + 2).map(|token| token.ch),
+        )
+        && can_open_emphasis(tokens, index, 2)
+    {
         Some(Delimiter::HighlightMarkdown)
     } else if matches_sequence(tokens, index, "^") && can_open_script(tokens, index, '^') {
         Some(Delimiter::SuperscriptMarkdown)
@@ -177,7 +185,16 @@ pub(crate) fn scan_closing_delimiter(
             continue;
         }
 
-        if matches_sequence(tokens, cursor, &close_str) {
+        if let Delimiter::CriticMarkup(mark) = delimiter {
+            if mark.kind.closes_at(body_start, cursor, |marker| {
+                matches_critic_markup_marker(tokens, cursor, marker)
+            }) {
+                return ClosingScan {
+                    found: true,
+                    saw_closable: true,
+                };
+            }
+        } else if matches_sequence(tokens, cursor, &close_str) {
             // Emphasis spans must enclose at least one character; a close
             // sitting immediately after the open (e.g. `**` or `*` `*`) is an
             // empty span and is treated as literal text instead.
@@ -272,6 +289,27 @@ pub(crate) fn matches_sequence(tokens: &[CharToken], index: usize, sequence: &st
         .chars()
         .enumerate()
         .all(|(offset, ch)| tokens.get(index + offset).is_some_and(|t| t.ch == ch))
+}
+
+pub(crate) fn matches_critic_markup_marker(tokens: &[CharToken], index: usize, marker: &str) -> bool {
+    marker.chars().enumerate().all(|(offset, character)| {
+        tokens.get(index + offset).is_some_and(|token| token.ch == character && !token.literal_char)
+    })
+}
+
+pub(crate) fn annotation_group_at(tokens: &[CharToken], index: usize) -> Option<AnnotationGroupId> {
+    if !matches_critic_markup_marker(tokens, index, AnnotationGroupId::PREFIX) {
+        return None;
+    }
+    let tokens = tokens.get(index..index + AnnotationGroupId::MARKER_LEN)?;
+    let mut marker = [0; AnnotationGroupId::MARKER_LEN];
+    for (token, byte) in tokens.iter().zip(&mut marker) {
+        if token.literal_char || !token.ch.is_ascii() {
+            return None;
+        }
+        *byte = token.ch as u8;
+    }
+    AnnotationGroupId::parse_marker(std::str::from_utf8(&marker).ok()?)
 }
 
 /// CommonMark 可转义集的**唯一判据**：全部 ASCII 标点

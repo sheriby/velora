@@ -98,9 +98,10 @@ pub(crate) fn render_html_with_base_dir(
     theme: &Theme,
     title: &str,
     base_dir: Option<&Path>,
+    critic_markup: bool,
 ) -> String {
     let theme = resolve_export_theme(theme);
-    html::render_html_with_base_dir(markdown, &theme, title, base_dir)
+    html::render_html_with_base_dir(markdown, &theme, title, base_dir, critic_markup)
 }
 
 /// Renders themed PDF bytes for the current document Markdown.
@@ -109,9 +110,10 @@ pub(crate) fn render_pdf(
     theme: &Theme,
     title: &str,
     base_path: Option<&Path>,
+    critic_markup: bool,
 ) -> anyhow::Result<Vec<u8>> {
     let theme = resolve_export_theme(theme);
-    pdf::render_pdf(markdown, &theme, title, base_path)
+    pdf::render_pdf(markdown, &theme, title, base_path, critic_markup)
 }
 
 /// 把整篇文档渲染为单张 PNG 长图（roadmap F5）。
@@ -120,9 +122,10 @@ pub(crate) fn render_png(
     theme: &Theme,
     title: &str,
     base_path: Option<&Path>,
+    critic_markup: bool,
 ) -> anyhow::Result<Vec<u8>> {
     let theme = resolve_export_theme(theme);
-    png::render_png(markdown, &theme, title, base_path)
+    png::render_png(markdown, &theme, title, base_path, critic_markup)
 }
 
 /// 导出落盘前把目标扩展名收口到格式本身：`notes.txt` 导出 HTML 时存成

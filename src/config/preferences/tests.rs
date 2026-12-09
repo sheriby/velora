@@ -1077,6 +1077,7 @@
             show_table_headers: false,
             smart_punctuation: true,
             hide_markdown_markers: true,
+            critic_markup: false,
             show_selection_toolbar: false,
             external_change_policy: ExternalChangePolicy::Manual,
             delete_policy: DeletePolicy::Permanent,
@@ -1221,6 +1222,7 @@
             updates: super::UpdatePreferences::default(),            startup_open: StartupOpenPreference::NewFile,
             smart_punctuation: false,
             hide_markdown_markers: false,
+            critic_markup: false,
             show_selection_toolbar: true,
             external_change_policy: ExternalChangePolicy::Auto,
             delete_policy: DeletePolicy::Trash,
@@ -1271,6 +1273,7 @@
             WindowOpenPosition::Center,
             true,
             true,
+            false,
             // 相邻的三个 bool 各给一个非默认方向，位置写反就会被下面几行抓住。
             false,
             false,
@@ -1796,6 +1799,7 @@ fn window_size_bounds_are_shared_by_read_and_save() {
         loaded.window_open_position,
         loaded.smart_punctuation,
         loaded.hide_markdown_markers,
+        loaded.critic_markup,
         loaded.show_selection_toolbar,
         loaded.autosave,
         loaded.zoom_percent,
@@ -1969,6 +1973,7 @@ async fn installing_settings_reads_the_config_file_once(cx: &mut gpui::TestAppCo
             on_disk.window_open_position,
             on_disk.smart_punctuation,
             on_disk.hide_markdown_markers,
+            on_disk.critic_markup,
             on_disk.show_selection_toolbar,
             on_disk.autosave,
             on_disk.zoom_percent as i64,
@@ -2185,6 +2190,49 @@ async fn hidden_markdown_markers_preferences_save_and_apply(cx: &mut TestAppCont
         })
         .unwrap();
     cx.on_quit(move || std::fs::remove_dir_all(root).expect("清理配置"));
+}
+
+#[gpui::test]
+fn critic_markup_preference_is_a_persistent_switch(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+
+    let root = std::env::temp_dir().join(format!("velora-critic-markup-{}", uuid::Uuid::new_v4()));
+    let _guard = crate::config::override_test_config_root(&root);
+    init_preferences_test_app(cx);
+    let handle = cx.update(|cx| {
+        open_preferences_window_with_size(
+            cx,
+            AppPreferences::default(),
+            default_theme_options(),
+            "Preferences".into(),
+            gpui::size(px(1000.0), px(1500.0)),
+        )
+    });
+    let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+    visual.update(|window, cx| {
+        window.render_frame(cx);
+        for _ in 0..40 {
+            window.press("tab", cx);
+            window.render_frame(cx);
+            if window.find("preferences-critic-markup").focused() == Some(true) {
+                break;
+            }
+        }
+        let switch = window.find("preferences-critic-markup");
+        assert_eq!(switch.role(), Some(gpui::Role::Switch));
+        assert_eq!(switch.focused(), Some(true));
+        window.press("space", cx);
+    });
+    handle.update(cx, |preferences, window, cx| {
+        assert!(preferences.critic_markup && preferences.has_unsaved_changes());
+        assert!(!EditorSettings::critic_markup(cx));
+        preferences.save(&gpui::ClickEvent::default(), window, cx);
+        assert!(preferences.save_error.is_none());
+        assert!(EditorSettings::critic_markup(cx));
+    }).unwrap();
+    let saved = read_app_preferences_with_dirs(&VeloraConfigDirs::from_root(&root)).unwrap();
+    assert!(saved.critic_markup);
+    cx.on_quit(move || std::fs::remove_dir_all(root).unwrap());
 }
 
 /// 网络代理：文件页的输入框要出现在页面上，保存后落盘，并进入运行时设置。

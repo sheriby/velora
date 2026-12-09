@@ -844,6 +844,7 @@ fn kit_ui_icons_are_available_without_loading_the_full_catalog() {
         "icons/list-x.svg",
         "icons/panel-top.svg",
         "icons/git-branch.svg",
+        "icons/message-square.svg",
     ];
     for path in extra_icons {
         assert!(matches!(crate::VeloraAssets.load(path), Ok(Some(_))), "界面图标应可加载：{path}");

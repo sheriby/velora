@@ -859,7 +859,7 @@ impl Block {
                 .bg(theme.colors.code_bg);
         }
         // 标记文本 `==x==`：只铺底色，不加内边距，避免和同一行里的普通文字错位。
-        if span.style.highlight {
+        if span.style.has_highlight_background() {
             element = element.bg(theme.colors.mark_bg);
         }
         if let Some(style) = span.html_style

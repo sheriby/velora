@@ -102,6 +102,7 @@ pub(crate) fn stack_variants(
     // 强调按原文那位的写法写回去（`__粗__` 不该变成 `**粗**`）；没记过的按规范写 `*`。
     let emphasis_marker = style.emphasis_marker.unwrap_or('*');
     let mut markdown_stack = Vec::new();
+    markdown_stack.extend(style.critic_markup.map(Delimiter::CriticMarkup));
     if style.bold {
         markdown_stack.push(Delimiter::BoldMarkdown {
             marker: emphasis_marker,
@@ -150,6 +151,7 @@ pub(crate) fn stack_variants(
     }
 
     let mut html_stack = Vec::new();
+    html_stack.extend(style.critic_markup.map(Delimiter::CriticMarkup));
     if style.bold {
         html_stack.push(Delimiter::BoldHtml);
     }

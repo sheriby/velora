@@ -33,6 +33,7 @@ fn case_body(name: &str) -> String {
         &Theme::default_theme(),
         "报修语料",
         Some(&dir),
+        false,
     );
     html.split_once("<body")
         .map(|(_, rest)| rest.to_string())

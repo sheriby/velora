@@ -865,7 +865,7 @@ impl Element for BlockTextElement {
             let shared_ranges = input.shared_hard_line_ranges();
             let mark_color = theme.colors.mark_bg;
             for span in input.inline_spans() {
-                if !span.style.highlight || span.range.is_empty() {
+                if !span.style.has_highlight_background() || span.range.is_empty() {
                     continue;
                 }
                 for segment in range_segment_bounds(

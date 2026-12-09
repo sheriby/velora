@@ -29,8 +29,8 @@ pub(crate) struct InlineSourceOffsetMap {
 }
 
 impl InlineSourceOffsetMap {
-    pub(crate) fn parse(source: &str, definitions: &LinkReferenceDefinitions) -> Self {
-        let parsed = InlineTextTree::parse_markdown_with_offsets(source, definitions);
+    pub(crate) fn parse(source: &str, definitions: &LinkReferenceDefinitions, critic_markup: bool) -> Self {
+        let parsed = InlineTextTree::parse_markdown_with_offsets(source, definitions, critic_markup);
         let serialized = parsed.tree.markdown_offset_map();
         if serialized.markdown == source {
             let identity: Vec<usize> = (0..=source.len()).collect();
@@ -181,6 +181,7 @@ pub(crate) enum Delimiter {
     StrikethroughHtml,
     /// Typora 式的标记文本 `==`。
     HighlightMarkdown,
+    CriticMarkup(CriticMarkup),
     /// Markdown superscript marker `^`.
     SuperscriptMarkdown,
     /// Markdown subscript marker `~`.
@@ -209,6 +210,13 @@ impl Delimiter {
             Self::StrikethroughMarkdown => "~~".into(),
             Self::StrikethroughHtml => "<del>".into(),
             Self::HighlightMarkdown => "==".into(),
+            Self::CriticMarkup(mark) => {
+                let mut opener = mark.kind.open().to_owned();
+                if let Some(group) = mark.group {
+                    opener.push_str(&group.marker());
+                }
+                opener
+            }
             Self::SuperscriptMarkdown => "^".into(),
             Self::SubscriptMarkdown => "~".into(),
             Self::Underline => "<u>".into(),
@@ -227,6 +235,7 @@ impl Delimiter {
             Self::StrikethroughMarkdown => "~~".into(),
             Self::StrikethroughHtml => "</del>".into(),
             Self::HighlightMarkdown => "==".into(),
+            Self::CriticMarkup(mark) => mark.kind.close().into(),
             Self::SuperscriptMarkdown => "^".into(),
             Self::SubscriptMarkdown => "~".into(),
             Self::Underline => "</u>".into(),
@@ -241,6 +250,9 @@ impl Delimiter {
     pub(crate) fn token_len(self) -> usize {
         match self {
             Self::CodeMarkdown { run_len } => run_len,
+            Self::CriticMarkup(mark) => {
+                mark.kind.open().len() + mark.group.map_or(0, |_| AnnotationGroupId::MARKER_LEN)
+            }
             other => other.open().chars().count(),
         }
     }
@@ -250,7 +262,7 @@ impl Delimiter {
             Self::BoldMarkdown { .. } => 0,
             Self::Underline => 1,
             Self::StrikethroughMarkdown => 2,
-            Self::HighlightMarkdown => 9,
+            Self::HighlightMarkdown | Self::CriticMarkup(_) => 9,
             Self::SuperscriptMarkdown | Self::SubscriptMarkdown => 3,
             Self::ItalicMarkdown { .. } => 4,
             Self::SuperscriptHtml | Self::SubscriptHtml => 5,
@@ -339,6 +351,7 @@ pub(crate) fn merge_outer_inline_style(mut inner: InlineStyle, outer: InlineStyl
     if outer.highlight {
         inner.highlight = true;
     }
+    inner.critic_markup = outer.critic_markup.or(inner.critic_markup);
     if outer.code {
         inner.code = true;
     }
@@ -360,6 +373,7 @@ pub(crate) struct ParseResult {
 /// Keeps track of the visible-to-normalized offset mapping so that
 /// selections and cursors can be mapped to the normalized tree.
 pub(crate) struct NormalizeBuilder {
+    pub(crate) critic_markup: bool,
     pub(crate) fragments: Vec<InlineFragment>,
     pub(crate) visible_to_normalized: Vec<usize>,
     pub(crate) normalized_len: usize,
@@ -375,8 +389,9 @@ pub(crate) struct NormalizeBuilder {
 }
 
 impl NormalizeBuilder {
-    pub(crate) fn new(input_len: usize) -> Self {
+    pub(crate) fn new(input_len: usize, critic_markup: bool) -> Self {
         Self {
+            critic_markup,
             fragments: Vec::new(),
             visible_to_normalized: vec![0; input_len + 1],
             normalized_len: 0,
@@ -630,6 +645,9 @@ pub(crate) fn parse_until(
         // Check for closing delimiter.
         if let Some(ref end_delim) = end_delimiter {
             let mut closed = match end_delim {
+                Delimiter::CriticMarkup(mark) => mark.kind.closes_at(body_start, index, |marker| {
+                    matches_critic_markup_marker(tokens, index, marker)
+                }),
                 Delimiter::CodeMarkdown { run_len } => {
                     tokens[index].ch == '`' && backtick_run_len(tokens, index) == *run_len
                 }
@@ -769,16 +787,37 @@ pub(crate) fn parse_until(
                 continue;
             }
 
-            if let Some(delimiter) = match_open_delimiter(tokens, index) {
+            let annotation = if builder.critic_markup
+                && extra_style.critic_markup.is_none()
+                && tokens[index].ch == '{'
+            {
+                CriticMarkupKind::opening_at(|marker| matches_critic_markup_marker(tokens, index, marker))
+                    .map(|kind| Delimiter::CriticMarkup(CriticMarkup {
+                        kind,
+                        group: annotation_group_at(tokens, index + kind.open().len()),
+                        source_start: tokens[index].source_range.start as u32,
+                    }))
+            } else {
+                None
+            };
+            if let Some(delimiter) = annotation.or_else(|| match_open_delimiter(tokens, index)) {
+                let memo_key = match delimiter {
+                    Delimiter::CriticMarkup(mark) => Delimiter::CriticMarkup(CriticMarkup {
+                        source_start: 0,
+                        group: None,
+                        ..mark
+                    }),
+                    other => other,
+                };
                 let memoized_no_close = close_scan_memo
                     .iter()
-                    .any(|(kind, from)| *kind == delimiter && index >= *from);
+                    .any(|(kind, from)| *kind == memo_key && index >= *from);
                 let has_close = !memoized_no_close && {
                     let scan = scan_closing_delimiter(tokens, index, delimiter);
                     // 只有「连可闭合候选都没扫到」才与 opener 无关，能跨 opener 复用；
                     // rule-of-3 的结论依赖 opener 的游程长度，不能记负。
                     if !scan.found && !scan.saw_closable {
-                        close_scan_memo.push((delimiter, index));
+                        close_scan_memo.push((memo_key, index));
                     }
                     scan.found
                 };
@@ -1088,7 +1127,9 @@ pub(crate) fn parse_inline_link(
     let label_tokens = &tokens[index + 1..label_end];
     let label_markdown = tokens_to_string(label_tokens);
     let mut label_result = InlineTextTree::plain(label_markdown)
-        .normalize_inline_syntax_with_link_references(reference_definitions);
+        .normalize_inline_syntax_with_link_references(
+            reference_definitions, builder.critic_markup && extra_style.critic_markup.is_none(),
+        );
     let label_len = label_result.tree.visible_len();
     // 空标题没有片段承载链接外壳，保留原文才能继续填写 `[]()` 而不丢字符。
     if label_len == 0 {

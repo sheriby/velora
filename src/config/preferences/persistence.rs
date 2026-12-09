@@ -102,6 +102,7 @@ struct EditorPreferencesFile {
     show_table_headers: bool,
     smart_punctuation: bool,
     hide_markdown_markers: bool,
+    critic_markup: bool,
     show_selection_toolbar: bool,
     external_change_policy: String,
     delete_policy: String,
@@ -228,6 +229,7 @@ impl From<&AppPreferences> for PreferencesFile {
                 show_table_headers: value.show_table_headers,
                 smart_punctuation: value.smart_punctuation,
                 hide_markdown_markers: value.hide_markdown_markers,
+                critic_markup: value.critic_markup,
                 show_selection_toolbar: value.show_selection_toolbar,
                 external_change_policy: value.external_change_policy.as_str().into(),
                 delete_policy: value.delete_policy.as_str().into(),
@@ -435,6 +437,11 @@ pub(crate) fn app_preferences_from_toml_value(
     let hide_markdown_markers = value
         .get("editor")
         .and_then(|editor| editor.get("hide_markdown_markers"))
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false);
+    let critic_markup = value
+        .get("editor")
+        .and_then(|editor| editor.get("critic_markup"))
         .and_then(toml::Value::as_bool)
         .unwrap_or(false);
     let show_selection_toolbar = value
@@ -717,6 +724,7 @@ pub(crate) fn app_preferences_from_toml_value(
         show_table_headers,
         smart_punctuation,
         hide_markdown_markers,
+        critic_markup,
         show_selection_toolbar,
         external_change_policy,
         delete_policy,
@@ -910,6 +918,7 @@ pub(crate) fn save_preferences_from_window(
     window_open_position: WindowOpenPosition,
     smart_punctuation: bool,
     hide_markdown_markers: bool,
+    critic_markup: bool,
     show_selection_toolbar: bool,
     autosave: bool,
     zoom_percent: i64,
@@ -939,6 +948,7 @@ pub(crate) fn save_preferences_from_window(
         window_open_position,
         smart_punctuation,
         hide_markdown_markers,
+        critic_markup,
         show_selection_toolbar,
         autosave,
         zoom_percent,
@@ -971,6 +981,7 @@ pub(crate) fn save_preferences_from_window_with_dirs(
     window_open_position: WindowOpenPosition,
     smart_punctuation: bool,
     hide_markdown_markers: bool,
+    critic_markup: bool,
     show_selection_toolbar: bool,
     autosave: bool,
     zoom_percent: i64,
@@ -1002,6 +1013,7 @@ pub(crate) fn save_preferences_from_window_with_dirs(
     preferences.window_open_position = window_open_position;
     preferences.smart_punctuation = smart_punctuation;
     preferences.hide_markdown_markers = hide_markdown_markers;
+    preferences.critic_markup = critic_markup;
     preferences.show_selection_toolbar = show_selection_toolbar;
     preferences.autosave = autosave;
     preferences.external_change_policy = external_change_policy;

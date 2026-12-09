@@ -539,6 +539,7 @@ pub(crate) struct AppPreferences {
     /// Typographic quote/dash substitution while typing (default off).
     pub(crate) smart_punctuation: bool,
     pub(crate) hide_markdown_markers: bool,
+    pub(crate) critic_markup: bool,
     /// 选中文字时是否浮出那一排工具栏（默认开）。
     pub(crate) show_selection_toolbar: bool,
     /// 外部变更策略（roadmap H2）。
@@ -592,6 +593,7 @@ impl Default for AppPreferences {
             show_table_headers: true,
             smart_punctuation: false,
             hide_markdown_markers: false,
+            critic_markup: false,
             show_selection_toolbar: true,
             external_change_policy: ExternalChangePolicy::Auto,
             delete_policy: DeletePolicy::Trash,
@@ -657,6 +659,7 @@ pub struct EditorSettings {
     show_table_headers: bool,
     smart_punctuation: bool,
     hide_markdown_markers: bool,
+    critic_markup: bool,
     show_selection_toolbar: bool,
     external_change_policy: ExternalChangePolicy,
     delete_policy: DeletePolicy,
@@ -809,6 +812,10 @@ impl EditorSettings {
             .map(|settings| settings.hide_markdown_markers)
             .or_else(|| stored.as_ref().map(|preferences| preferences.hide_markdown_markers))
             .unwrap_or(false);
+        let critic_markup = cx.try_global::<Self>()
+            .map(|settings| settings.critic_markup)
+            .or_else(|| stored.as_ref().map(|preferences| preferences.critic_markup))
+            .unwrap_or(false);
         let show_selection_toolbar = cx.try_global::<Self>()
             .map(|settings| settings.show_selection_toolbar)
             .or_else(|| stored.as_ref().map(|preferences| preferences.show_selection_toolbar))
@@ -819,6 +826,7 @@ impl EditorSettings {
             show_table_headers,
             smart_punctuation,
             hide_markdown_markers,
+            critic_markup,
             show_selection_toolbar,
             external_change_policy,
             delete_policy,
@@ -938,6 +946,19 @@ impl EditorSettings {
     pub(crate) fn hide_markdown_markers(cx: &App) -> bool {
         cx.try_global::<Self>()
             .is_some_and(|settings| settings.hide_markdown_markers)
+    }
+
+    pub(crate) fn critic_markup(cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|settings| settings.critic_markup)
+    }
+
+    pub(crate) fn set_critic_markup_in_memory(cx: &mut App, enabled: bool) {
+        if cx.try_global::<Self>().is_none() {
+            Self::init(cx, true);
+        }
+        if Self::critic_markup(cx) != enabled {
+            cx.update_global::<Self, _>(|settings, _| settings.critic_markup = enabled);
+        }
     }
 
     pub(crate) fn set_hide_markdown_markers_in_memory(cx: &mut App, hide: bool) {

@@ -17,6 +17,13 @@ pub struct InlineTextTree {
     offset_map_cache: std::sync::Mutex<Option<std::sync::Arc<InlineMarkdownOffsetMap>>>,
 }
 
+pub(crate) struct AnnotationNote {
+    pub(crate) range: Range<usize>,
+    pub(crate) anchor: usize,
+    pub(crate) group: Option<AnnotationGroupId>,
+    pub(crate) text: String,
+}
+
 impl Clone for InlineTextTree {
     fn clone(&self) -> Self {
         Self {
@@ -101,12 +108,17 @@ impl InlineTextTree {
     /// markers themselves are never stored — the tree holds only text
     /// content and style attributes.
     pub fn from_markdown(markdown: &str) -> Self {
-        Self::from_markdown_with_link_references(markdown, &LinkReferenceDefinitions::default())
+        Self::from_markdown_with_critic_markup(markdown, false)
+    }
+
+    pub(crate) fn from_markdown_with_critic_markup(markdown: &str, critic_markup: bool) -> Self {
+        Self::from_markdown_with_link_references(markdown, &LinkReferenceDefinitions::default(), critic_markup)
     }
 
     pub fn from_markdown_with_link_references(
         markdown: &str,
         reference_definitions: &LinkReferenceDefinitions,
+        critic_markup: bool,
     ) -> Self {
         // 普通单行正文直接生成与完整解析相同的片段。仅需树的调用方可以省去
         // 每字符 token 及双向位置表；所有可能的语法符号仍交给完整解析器。
@@ -115,15 +127,16 @@ impl InlineTextTree {
         {
             return Self::plain(markdown);
         }
-        Self::parse_markdown_with_offsets(markdown, reference_definitions).tree
+        Self::parse_markdown_with_offsets(markdown, reference_definitions, critic_markup).tree
     }
 
     pub(crate) fn parse_markdown_with_offsets(
         markdown: &str,
         reference_definitions: &LinkReferenceDefinitions,
+        critic_markup: bool,
     ) -> InlineEditResult {
         let mut result = Self::plain(markdown)
-            .normalize_inline_syntax_with_link_references(reference_definitions);
+            .normalize_inline_syntax_with_link_references(reference_definitions, critic_markup);
         if let Some(normalized_offsets) = result.tree.normalize_code_spans() {
             for offset in &mut result.visible_to_normalized {
                 *offset = normalized_offsets.get(*offset).copied().unwrap_or(0);
@@ -887,6 +900,217 @@ impl InlineTextTree {
         self.normalize_fragments();
     }
 
+    pub(crate) fn can_annotate(&self, selection: &Range<usize>) -> bool {
+        if selection.is_empty() || selection.end > self.visible_len() {
+            return false;
+        }
+        let mut start = 0;
+        for fragment in &self.fragments {
+            let end = start + fragment.text.len();
+            if start < selection.end && selection.start < end {
+                if fragment.style.critic_markup.is_some() {
+                    return false;
+                }
+                // 切半个公式或脚注会丢掉那一片的原文元数据。
+                if (fragment.math.is_some() || fragment.footnote.is_some())
+                    && (selection.start > start || selection.end < end)
+                {
+                    return false;
+                }
+            }
+            start = end;
+        }
+        true
+    }
+
+    pub(crate) fn annotate(
+        &self,
+        selection: Range<usize>,
+        comment: Option<&str>,
+        group: Option<AnnotationGroupId>,
+    ) -> Option<Self> {
+        if !self.can_annotate(&selection) {
+            return None;
+        }
+        let source_start = self.fragments.iter()
+            .filter_map(|fragment| fragment.style.critic_markup.map(|mark| mark.source_start))
+            .max()
+            .map_or(0, |last| last.saturating_add(1));
+        let (mut before, remainder) = self.split_at(selection.start);
+        let (mut highlighted, after) = remainder.split_at(selection.len());
+        for fragment in &mut highlighted.fragments {
+            fragment.style.critic_markup = Some(CriticMarkup {
+                kind: CriticMarkupKind::Highlight,
+                group,
+                source_start,
+            });
+        }
+        before.append_tree(highlighted);
+        if let Some(comment) = comment {
+            before.append_tree(Self::annotation_comment(comment, source_start, group));
+        }
+        before.append_tree(after);
+        Some(before)
+    }
+
+    fn annotation_comment(text: &str, source_start: u32, group: Option<AnnotationGroupId>) -> Self {
+        let mark = CriticMarkup {
+            kind: CriticMarkupKind::Comment,
+            group,
+            source_start,
+        };
+        // 换行沿用行内 <br>，避免空行或列表续行切断批注所在的 Markdown 块。
+        let fragments = text.split_inclusive('\n').flat_map(|line| {
+            let content = line.strip_suffix('\n').unwrap_or(line);
+            let text = (!content.is_empty()).then(|| InlineFragment {
+                text: content.to_owned(),
+                style: InlineStyle {
+                    critic_markup: Some(mark),
+                    ..InlineStyle::default()
+                },
+                html_style: None,
+                link: None,
+                footnote: None,
+                math: None,
+            });
+            let line_break = line.ends_with('\n').then(|| InlineFragment {
+                text: "\n".to_owned(),
+                style: InlineStyle {
+                    line_break: true,
+                    critic_markup: Some(mark),
+                    ..InlineStyle::default()
+                },
+                html_style: None,
+                link: None,
+                footnote: None,
+                math: None,
+            });
+            text.into_iter().chain(line_break)
+        });
+        let mut note = Self::from_fragments(fragments.collect());
+        // 表单输入按字面保存，尤其不能让批注里的尖括号提前闭合外壳。
+        note.escaped_offsets = text
+            .char_indices()
+            .filter(|(_, character)| *character != '\n' && is_commonmark_escapable(*character))
+            .map(|(start, character)| start as u32..(start + character.len_utf8()) as u32)
+            .collect();
+        note
+    }
+
+    pub(crate) fn annotation_notes(&self) -> Vec<AnnotationNote> {
+        let mut notes: Vec<AnnotationNote> = Vec::new();
+        let mut preceding_highlight = None;
+        let mut previous_mark = None;
+        let mut offset = 0;
+        for fragment in &self.fragments {
+            let end = offset + fragment.text.len();
+            let mark = fragment.style.critic_markup;
+            match mark.map(|mark| mark.kind) {
+                Some(CriticMarkupKind::Highlight) => {
+                    if mark != previous_mark {
+                        preceding_highlight = Some((offset, mark.and_then(|mark| mark.group)));
+                    }
+                }
+                Some(CriticMarkupKind::Comment) => {
+                    if mark == previous_mark && let Some(note) = notes.last_mut() {
+                        note.range.end = end;
+                        note.text.push_str(&fragment.text);
+                    } else {
+                        let group = mark.and_then(|mark| mark.group);
+                        let anchor = preceding_highlight
+                            .take()
+                            .filter(|(_, preceding_group)| *preceding_group == group)
+                            .map_or(offset, |(start, _)| start);
+                        notes.push(AnnotationNote {
+                            range: offset..end,
+                            anchor,
+                            group,
+                            text: fragment.text.clone(),
+                        });
+                    }
+                }
+                None => preceding_highlight = None,
+            }
+            offset = end;
+            previous_mark = mark;
+        }
+        notes
+    }
+
+    pub(crate) fn replace_annotation_note(
+        &self,
+        range: Range<usize>,
+        text: Option<&str>,
+    ) -> Option<(Self, Option<AnnotationGroupId>)> {
+        let target = self
+            .annotation_notes()
+            .into_iter()
+            .find(|note| note.range == range)?;
+        let (mut before, remainder) = self.split_at(range.start);
+        let (note, after) = remainder.split_at(range.len());
+        if let Some(text) = text {
+            let mark = note.fragments.first()?.style.critic_markup?;
+            before.append_tree(Self::annotation_comment(text, mark.source_start, mark.group));
+        } else if target.anchor < range.start {
+            // 用便签展示时的锚点确定配对范围，前面的独立高亮属于原文。
+            let (mut prefix, mut highlight) = before.split_at(target.anchor);
+            for fragment in &mut highlight.fragments {
+                fragment.style.critic_markup = fragment
+                    .style
+                    .critic_markup
+                    .filter(|mark| mark.kind != CriticMarkupKind::Highlight);
+            }
+            prefix.append_tree(highlight);
+            before = prefix;
+        }
+        before.append_tree(after);
+        Some((before, target.group))
+    }
+
+    pub(crate) fn has_annotation_group_note(&self, group: AnnotationGroupId) -> bool {
+        self.fragments.iter().any(|fragment| {
+            fragment.style.critic_markup.is_some_and(|mark| {
+                mark.kind == CriticMarkupKind::Comment && mark.group == Some(group)
+            })
+        })
+    }
+
+    pub(crate) fn without_annotation_group_highlights(&self, group: AnnotationGroupId) -> Option<Self> {
+        let matches = |fragment: &InlineFragment| {
+            fragment.style.critic_markup.is_some_and(|mark| {
+                mark.kind == CriticMarkupKind::Highlight && mark.group == Some(group)
+            })
+        };
+        if !self.fragments.iter().any(matches) {
+            return None;
+        }
+        let mut title = self.clone();
+        for fragment in title.fragments.iter_mut().filter(|fragment| matches(fragment)) {
+            fragment.style.critic_markup = None;
+        }
+        title.normalize_fragments();
+        Some(title)
+    }
+
+    pub(crate) fn prose_in_range(&self, range: Range<usize>) -> String {
+        let mut prose = String::new();
+        let mut offset = 0;
+        for fragment in &self.fragments {
+            let end = offset + fragment.text.len();
+            if !fragment.style.is_annotation_comment() && offset < range.end && range.start < end {
+                let range = clamp_range_to_char_boundaries(
+                    &fragment.text,
+                    range.start.saturating_sub(offset)..range.end.min(end) - offset,
+                );
+                if let Some(text) = fragment.text.get(range) {
+                    prose.push_str(text);
+                }
+            }
+            offset = end;
+        }
+        prose
+    }
+
     pub(crate) fn replace_fragment_range(
         &mut self,
         range: Range<usize>,
@@ -1102,6 +1326,7 @@ impl InlineTextTree {
             new_text,
             inserted_attributes,
             &LinkReferenceDefinitions::default(),
+            false,
         )
     }
 
@@ -1111,6 +1336,7 @@ impl InlineTextTree {
         new_text: &str,
         inserted_attributes: InlineInsertionAttributes,
         reference_definitions: &LinkReferenceDefinitions,
+        critic_markup: bool,
     ) -> InlineEditResult {
         let clamped_start = range.start.min(self.visible_len());
         let clamped_end = range.end.min(self.visible_len());
@@ -1130,7 +1356,7 @@ impl InlineTextTree {
         }
         temp.append_tree(after);
         temp.normalize_fragments();
-        temp.normalize_visible_text_with_link_references(reference_definitions)
+        temp.normalize_inline_text_with_link_references(reference_definitions, true, critic_markup)
     }
 
     /// Like `replace_visible_range` but skips marker normalization so
@@ -1173,34 +1399,28 @@ impl InlineTextTree {
     /// matching pairs.  Unmatched delimiters are emitted as literal text.
     #[allow(dead_code)]
     pub fn normalize_inline_syntax(&self) -> InlineEditResult {
-        self.normalize_inline_syntax_with_link_references(&LinkReferenceDefinitions::default())
+        self.normalize_inline_syntax_with_link_references(&LinkReferenceDefinitions::default(), false)
     }
 
     /// 归一化 markdown 源文本：反斜杠是转义前缀（读文件、解析链接标签）。
     pub fn normalize_inline_syntax_with_link_references(
         &self,
         reference_definitions: &LinkReferenceDefinitions,
+        critic_markup: bool,
     ) -> InlineEditResult {
-        self.normalize_inline_text_with_link_references(reference_definitions, false)
+        self.normalize_inline_text_with_link_references(reference_definitions, false, critic_markup)
     }
 
-    /// 归一化**可见文本**（编辑后重解析）：转义来的记号与反斜杠是字面字符，不是定界符。
-    /// 用户按一次 `\` 就应该看到一个反斜杠，连按两次不该塔缩成一个。
-    pub fn normalize_visible_text_with_link_references(
-        &self,
-        reference_definitions: &LinkReferenceDefinitions,
-    ) -> InlineEditResult {
-        self.normalize_inline_text_with_link_references(reference_definitions, true)
-    }
-
-    fn normalize_inline_text_with_link_references(
+    pub(super) fn normalize_inline_text_with_link_references(
         &self,
         reference_definitions: &LinkReferenceDefinitions,
         visible_text_mode: bool,
+        critic_markup: bool,
     ) -> InlineEditResult {
         let visible_text = self.visible_text();
+        // 编辑后的可见文本里，转义来的记号与反斜杠仍是字面字符。
         let tokens = flatten_tokens(&self.fragments, visible_text_mode, &self.escaped_offsets);
-        let mut builder = NormalizeBuilder::new(visible_text.len());
+        let mut builder = NormalizeBuilder::new(visible_text.len(), critic_markup);
         let mut close_scan_memo = Vec::new();
         let _ = parse_until(
             &tokens,

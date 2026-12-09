@@ -27,6 +27,7 @@ pub struct InlineStyle {
     pub strikethrough: bool,
     /// Typora 式的「标记文本」，写法是 `==…==`。
     pub highlight: bool,
+    pub(crate) critic_markup: Option<CriticMarkup>,
     pub code: bool,
     pub script: InlineScript,
     /// 强调（粗体/斜体）在原文里用的定界符：`*` 或 `_`。
@@ -58,11 +59,99 @@ impl InlineStyle {
         marked: bool,
     ) -> InlineTextDecoration {
         InlineTextDecoration {
-            italic: self.italic,
+            italic: self.italic
+                || self.critic_markup.is_some_and(|mark| mark.kind == CriticMarkupKind::Comment),
             strikethrough: self.strikethrough,
             underline: self.underline || has_link || has_footnote || marked,
         }
     }
+
+    pub(crate) fn has_highlight_background(self) -> bool {
+        self.highlight
+            || self.critic_markup.is_some_and(|mark| mark.kind == CriticMarkupKind::Highlight)
+    }
+
+    pub(crate) fn is_annotation_comment(self) -> bool {
+        self.critic_markup.is_some_and(|mark| mark.kind == CriticMarkupKind::Comment)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CriticMarkupKind {
+    Highlight,
+    Comment,
+}
+
+impl CriticMarkupKind {
+    pub(crate) fn open(self) -> &'static str {
+        match self {
+            Self::Highlight => "{==",
+            Self::Comment => "{>>",
+        }
+    }
+
+    pub(crate) fn close(self) -> &'static str {
+        match self {
+            Self::Highlight => "==}",
+            Self::Comment => "<<}",
+        }
+    }
+
+    pub(crate) fn opening_at(mut matches: impl FnMut(&str) -> bool) -> Option<Self> {
+        [Self::Highlight, Self::Comment]
+            .into_iter()
+            .find(|kind| matches(kind.open()))
+    }
+
+    pub(crate) fn closes_at(
+        self,
+        body_start: usize,
+        cursor: usize,
+        matches: impl FnOnce(&str) -> bool,
+    ) -> bool {
+        cursor > body_start && matches(self.close())
+    }
+
+    pub(crate) fn owns_highlight_opener(previous: Option<char>, following: Option<char>) -> bool {
+        previous == Some('{') || following == Some('}')
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AnnotationGroupId(std::num::NonZeroU64);
+
+impl AnnotationGroupId {
+    const PREFIX: &'static str = "<!--velora-annotation:";
+    const SUFFIX: &'static str = "-->";
+    const HEX_LEN: usize = 16;
+    const MARKER_LEN: usize = Self::PREFIX.len() + Self::HEX_LEN + Self::SUFFIX.len();
+
+    pub(crate) fn new() -> Self {
+        let random = uuid::Uuid::new_v4().as_u128() as u64;
+        Self(std::num::NonZeroU64::new(random).unwrap_or(std::num::NonZeroU64::MIN))
+    }
+
+    pub(crate) fn marker(self) -> String {
+        format!("{}{:016x}{}", Self::PREFIX, self.0, Self::SUFFIX)
+    }
+
+    pub(crate) fn parse_marker(marker: &str) -> Option<Self> {
+        let digits = marker.strip_prefix(Self::PREFIX)?.strip_suffix(Self::SUFFIX)?;
+        if digits.len() != Self::HEX_LEN
+            || !digits.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return None;
+        }
+        std::num::NonZeroU64::new(u64::from_str_radix(digits, 16).ok()?).map(Self)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CriticMarkup {
+    pub(crate) kind: CriticMarkupKind,
+    pub(crate) group: Option<AnnotationGroupId>,
+    // 保留相邻批注的边界，避免序列化把两条批注合并成一条。
+    pub(crate) source_start: u32,
 }
 
 /// Vertical script style for simple Markdown extension syntax.
@@ -151,6 +240,10 @@ impl InlineStyle {
                 self.with_strikethrough()
             }
             Delimiter::HighlightMarkdown => self.with_highlight(),
+            Delimiter::CriticMarkup(mark) => Self {
+                critic_markup: Some(mark),
+                ..self
+            },
             Delimiter::CodeMarkdown { .. } => self.with_code(),
             Delimiter::SuperscriptMarkdown | Delimiter::SuperscriptHtml => self.with_superscript(),
             Delimiter::SubscriptMarkdown | Delimiter::SubscriptHtml => self.with_subscript(),

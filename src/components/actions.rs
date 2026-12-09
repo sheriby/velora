@@ -58,6 +58,7 @@ actions!(
         CodeSelection,
         StrikethroughSelection,
         HighlightSelection,
+        AddAnnotation,
         SuperscriptSelection,
         SubscriptSelection,
         ClearFormatSelection,
@@ -226,6 +227,7 @@ pub(crate) enum ShortcutCommand {
     SuperscriptSelection,
     SubscriptSelection,
     HighlightSelection,
+    AddAnnotation,
     ClearFormatSelection,
     LinkSelection,
     InsertImage,
@@ -633,6 +635,13 @@ const SHORTCUT_DEFINITIONS: &[ShortcutDefinition] = &[
         id: "highlight_selection",
         category: ShortcutCategory::Formatting,
         default_keys: &["cmd-shift-h", "ctrl-shift-h"],
+        context: BLOCK_CONTEXT,
+    },
+    ShortcutDefinition {
+        command: ShortcutCommand::AddAnnotation,
+        id: "add_annotation",
+        category: ShortcutCategory::Formatting,
+        default_keys: &["cmd-alt-m", "ctrl-alt-m"],
         context: BLOCK_CONTEXT,
     },
     ShortcutDefinition {
@@ -1148,6 +1157,7 @@ fn key_binding_for(
         }
         ShortcutCommand::SubscriptSelection => KeyBinding::new(key, SubscriptSelection, context),
         ShortcutCommand::HighlightSelection => KeyBinding::new(key, HighlightSelection, context),
+        ShortcutCommand::AddAnnotation => KeyBinding::new(key, AddAnnotation, context),
         ShortcutCommand::ClearFormatSelection => {
             KeyBinding::new(key, ClearFormatSelection, context)
         }

@@ -531,6 +531,7 @@ pub struct I18nStrings {
     pub preferences_delete_policy_permanent: String,
     pub preferences_smart_punctuation: String,
     pub preferences_hide_markdown_markers: String,
+    pub preferences_critic_markup: String,
     /// General page: show the floating toolbar on selection.
     pub preferences_show_selection_toolbar: String,
     pub status_bar_long_block_source: String,
@@ -632,6 +633,13 @@ pub struct I18nStrings {
     pub paragraph_quote: String,
     pub paragraph_code_block: String,
     pub insert_link: String,
+    pub annotation_command: String,
+    pub annotation_confirm: String,
+    pub annotation_input: String,
+    pub annotation_edit: String,
+    pub annotation_delete: String,
+    pub annotation_enable_hint: String,
+    pub annotation_selection_changed: String,
     pub format_clear: String,
     /// 选区里没有行内样式可剥时，工具栏那颗格子的悬停说明。
     pub format_clear_unavailable: String,
