@@ -1067,19 +1067,7 @@ mod tests {
     }
 
     fn reported_complex_flowchart() -> MermaidSource {
-        let raw = r#"```mermaid
-flowchart TD
-    U["用户/评测 harness"] --> S["dsh 会话"]
-    S --> MAIN["主模型: 强 agent 模型<br/>(deepseek-v4.1 等, agentic 强)"]
-    MAIN -->|"文本/表格/代码任务"| MAIN
-    MAIN -->|"工作区里有图"| RI["read_image<br/>(主模型声明 image input 时)"]
-    MAIN -->|"工作区里有视频"| AV["analyze_video (MCP)<br/>→ vllm Qwen3-VL"]
-    RI --> ATT["attachment 管线<br/>(image_url 自动拼装)"]
-    AV --> TXT["带时间戳的文本结论"]
-    ATT --> MAIN
-    TXT --> MAIN
-    MAIN --> ANS["回答: 先视频取口径 → 表格计算 → 答案"]
-```"#;
+        let raw = include_str!("../../../fixtures/mermaid/reported-complex-flowchart.md");
         parse_mermaid_fence_source(raw).expect("回环流程图的 Mermaid 围栏")
     }
 
@@ -1133,8 +1121,12 @@ flowchart TD
             !svg.contains("<foreignObject"),
             "原生显示不能依赖 HTML 标签"
         );
+        // 字形和通用字体映射固定，否则 usvg 可能在无匹配字体的 runner 上丢掉文本节点。
         let mut options = usvg::Options::default();
-        options.fontdb_mut().load_system_fonts();
+        let database = options.fontdb_mut();
+        database.load_font_data(include_bytes!("../../../fixtures/fonts/mermaid-cjk-test.ttf").to_vec());
+        database.set_sans_serif_family("Velora Mermaid Test");
+        database.set_serif_family("Velora Mermaid Test");
         let tree =
             usvg::Tree::from_str(&svg, &options).expect("GPUI 使用的 SVG 解析器应能读取原图");
         let mut labels = Vec::new();
