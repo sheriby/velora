@@ -8,13 +8,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
-use reqwest::header::{ACCEPT, HeaderMap, HeaderValue, USER_AGENT};
+use reqwest::StatusCode;
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 pub(crate) const RELEASES_URL: &str = "https://github.com/sheriby/velora/releases";
-const RELEASES_API_URL: &str = "https://api.github.com/repos/sheriby/velora/releases?per_page=100";
+const LATEST_MANIFEST_URL: &str = "https://github.com/sheriby/velora/releases/latest/download/latest.json";
+const RELEASES_FEED_URL: &str = "https://github.com/sheriby/velora/releases.atom";
+const MAX_UPDATE_METADATA_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
 
 mod install;
@@ -42,22 +44,25 @@ pub(crate) enum UpdatePlatform {
 }
 impl UpdatePlatform {
     pub(crate) fn current() -> Option<Self> {
-        if cfg!(target_os = "macos") {
-            Some(if cfg!(target_arch = "aarch64") {
-                Self::MacOsArm64
-            } else {
-                Self::MacOsX64
-            })
-        } else if cfg!(target_os = "windows") {
-            Some(Self::WindowsX64)
-        } else {
-            None
+        match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("macos", "aarch64") => Some(Self::MacOsArm64),
+            ("macos", "x86_64") => Some(Self::MacOsX64),
+            ("windows", "x86_64") => Some(Self::WindowsX64),
+            _ => None,
         }
     }
     #[cfg(test)]
     pub(crate) fn for_install_test() -> Self {
         // 这类测试验证安装交接，不依赖测试机是否提供本机安装器。
         Self::current().unwrap_or(Self::MacOsX64)
+    }
+
+    pub(crate) fn manifest_key(self) -> &'static str {
+        match self {
+            Self::MacOsArm64 => "macos-arm64",
+            Self::MacOsX64 => "macos-x64",
+            Self::WindowsX64 => "windows-x64",
+        }
     }
 
     pub(crate) fn asset_name(self, version: &Version) -> String {
@@ -115,128 +120,197 @@ impl fmt::Display for UpdateCheckError {
 impl std::error::Error for UpdateCheckError {}
 
 #[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    html_url: String,
-    draft: bool,
-    prerelease: bool,
-    published_at: Option<String>,
-    #[serde(default)]
-    assets: Vec<ReleaseAsset>,
+struct UpdateManifest {
+    #[serde(deserialize_with = "deserialize_version")]
+    version: Version,
+    pub_date: String,
+    #[serde(rename = "notes")]
+    _notes: String,
+    platforms: std::collections::BTreeMap<String, ManifestPackage>,
 }
 #[derive(Deserialize)]
-struct ReleaseAsset {
-    name: String,
-    browser_download_url: String,
+struct ManifestPackage {
+    url: String,
     size: u64,
-    state: String,
-    #[serde(default)]
-    digest: Option<String>,
+    sha256: String,
 }
 
-pub(crate) fn check_latest_version(
-    current_version: &str,
-) -> Result<UpdateCheckResult, UpdateCheckError> {
-    check_latest_version_with_options(current_version, false)
+fn deserialize_version<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Version, D::Error> {
+    Version::parse(&String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
 }
+
 pub(crate) fn check_latest_version_with_options(
     current_version: &str,
     include_prereleases: bool,
 ) -> Result<UpdateCheckResult, UpdateCheckError> {
     let platform = UpdatePlatform::current()
-        .ok_or_else(|| UpdateCheckError::Fetch("当前平台没有可用的安装包".into()))?;
+        .ok_or_else(|| UpdateCheckError::Fetch("当前平台没有可用的在线安装包".into()))?;
     let client = update_client(Duration::from_secs(15))
         .map_err(|error| UpdateCheckError::Fetch(error.to_string()))?;
-    let mut body = String::new();
-    client
-        .get(RELEASES_API_URL)
-        .send()
-        .and_then(|response| response.error_for_status())
-        .map_err(|error| UpdateCheckError::Fetch(error.to_string()))?
-        .take(8 * 1024 * 1024)
-        .read_to_string(&mut body)
-        .map_err(|error| UpdateCheckError::Fetch(error.to_string()))?;
-    select_release(&body, current_version, include_prereleases, platform)
+    check_from_manifests(current_version, include_prereleases, platform, |url| {
+        fetch_update_metadata(&client, url)
+    })
+}
+
+fn fetch_update_metadata(
+    client: &reqwest::blocking::Client,
+    url: &str,
+) -> Result<Option<String>, UpdateCheckError> {
+    let response = client.get(url).send().map_err(|error| {
+        let detail = if error.is_timeout() {
+            "连接 GitHub 超时，请检查网络或代理后重试"
+        } else if error.is_redirect() {
+            "GitHub 的下载重定向失败"
+        } else {
+            "无法连接 GitHub，请检查网络或代理后重试"
+        };
+        UpdateCheckError::Fetch(detail.into())
+    })?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        return Err(UpdateCheckError::Fetch(format!(
+            "GitHub 返回 HTTP {}，暂时无法获取更新信息",
+            response.status().as_u16()
+        )));
+    }
+    let mut bytes = Vec::new();
+    response
+        .take(MAX_UPDATE_METADATA_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| UpdateCheckError::Fetch("读取 GitHub 更新信息失败，请稍后重试".into()))?;
+    if bytes.len() as u64 > MAX_UPDATE_METADATA_BYTES {
+        return Err(UpdateCheckError::Fetch("GitHub 更新信息超过大小限制".into()));
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| UpdateCheckError::Fetch("GitHub 更新信息不是有效的 UTF-8".into()))
+}
+
+fn check_from_manifests(
+    current_version: &str,
+    include_prereleases: bool,
+    platform: UpdatePlatform,
+    mut fetch: impl FnMut(&str) -> Result<Option<String>, UpdateCheckError>,
+) -> Result<UpdateCheckResult, UpdateCheckError> {
+    let current = parse_current_version(current_version)?;
+    let stable = fetch(LATEST_MANIFEST_URL)?
+        .map(|body| parse_manifest(&body))
+        .transpose()?;
+    if stable.as_ref().is_some_and(|manifest| !manifest.version.pre.is_empty()) {
+        return Err(UpdateCheckError::Fetch("正式版清单指向了预发布版本".into()));
+    }
+    if include_prereleases {
+        let feed = fetch(RELEASES_FEED_URL)?
+            .ok_or_else(|| UpdateCheckError::Fetch("GitHub 未提供预发布列表".into()))?;
+        for version in prerelease_versions(&feed)? {
+            if stable.as_ref().is_some_and(|manifest| {
+                !version.cmp_precedence(&manifest.version).is_gt()
+                    || !version.cmp_precedence(&current).is_gt()
+            }) {
+                break;
+            }
+            let url = format!("{RELEASES_URL}/download/v{version}/latest.json");
+            // 旧的预发布版没有清单；不回退到 REST API，也不用旧版去覆盖正式版。
+            let Some(body) = fetch(&url)? else { continue };
+            let manifest = parse_manifest(&body)?;
+            if manifest.version != version {
+                return Err(UpdateCheckError::Fetch("预发布清单与发布标签的版本不一致".into()));
+            }
+            return select_manifest(manifest, &current, platform);
+        }
+    }
+    let stable = stable.ok_or_else(|| {
+        UpdateCheckError::Fetch("当前正式版尚未提供更新清单，可前往发布页手动下载".into())
+    })?;
+    select_manifest(stable, &current, platform)
+}
+
+fn prerelease_versions(feed: &str) -> Result<Vec<Version>, UpdateCheckError> {
+    const ATOM: &str = "http://www.w3.org/2005/Atom";
+    let doc = roxmltree::Document::parse(feed)
+        .map_err(|error| UpdateCheckError::Fetch(format!("无法读取预发布列表：{error}")))?;
+    let root = doc.root_element();
+    if !root.has_tag_name((ATOM, "feed")) {
+        return Err(UpdateCheckError::Fetch("GitHub 预发布列表格式无效".into()));
+    }
+    let prefix = format!("{RELEASES_URL}/tag/v");
+    let mut versions: Vec<_> = root
+        .children()
+        .filter(|node| node.has_tag_name((ATOM, "entry")))
+        .flat_map(|entry| entry.children())
+        .filter(|node| node.has_tag_name((ATOM, "link")) && node.attribute("rel") == Some("alternate"))
+        .filter_map(|node| node.attribute("href")?.strip_prefix(&prefix))
+        .filter_map(|tag| Version::parse(tag).ok())
+        .filter(|version| !version.pre.is_empty())
+        .collect();
+    versions.sort_unstable_by(|left, right| right.cmp_precedence(left).then_with(|| right.cmp(left)));
+    versions.dedup();
+    Ok(versions)
+}
+
+fn parse_current_version(current: &str) -> Result<Version, UpdateCheckError> {
+    Version::parse(current)
+        .map_err(|error| UpdateCheckError::ParseVersion(format!("本地版本号无效：{error}")))
+}
+
+fn parse_manifest(body: &str) -> Result<UpdateManifest, UpdateCheckError> {
+    let manifest: UpdateManifest = serde_json::from_str(body)
+        .map_err(|error| UpdateCheckError::Fetch(format!("更新清单格式无效：{error}")))?;
+    chrono::DateTime::parse_from_rfc3339(&manifest.pub_date)
+        .map_err(|_| UpdateCheckError::Fetch("更新清单的发布时间无效".into()))?;
+    Ok(manifest)
+}
+
+fn select_manifest(
+    mut manifest: UpdateManifest,
+    current: &Version,
+    platform: UpdatePlatform,
+) -> Result<UpdateCheckResult, UpdateCheckError> {
+    let version = &manifest.version;
+    let mut info = UpdateVersionInfo {
+        current_version: current.to_string(),
+        latest_version: version.to_string(),
+        source: UpdateSource::GitHub,
+        release_url: format!("{RELEASES_URL}/tag/v{version}"),
+        package: None,
+    };
+    if !version.cmp_precedence(current).is_gt() {
+        return Ok(UpdateCheckResult::UpToDate(info));
+    }
+    let asset = manifest
+        .platforms
+        .remove(platform.manifest_key())
+        .ok_or_else(|| UpdateCheckError::Fetch("新版本暂时没有适用于当前系统的安装包".into()))?;
+    let name = platform.asset_name(version);
+    if asset.url != format!("{RELEASES_URL}/download/v{version}/{name}") {
+        return Err(UpdateCheckError::Fetch("安装包地址与官方发布标签或当前平台不匹配".into()));
+    }
+    let package = UpdatePackage {
+        name,
+        url: asset.url,
+        size: asset.size,
+        digest: Some(format!("sha256:{}", asset.sha256)),
+        platform,
+    };
+    validate_package(&package).map_err(|error| UpdateCheckError::Fetch(error.to_string()))?;
+    info.package = Some(package);
+    Ok(UpdateCheckResult::UpdateAvailable(info))
 }
 
 #[cfg(test)]
-fn check_latest_version_with<F>(
-    current_version: &str,
-    mut fetch: F,
-) -> Result<UpdateCheckResult, UpdateCheckError>
-where
-    F: FnMut(UpdateSource) -> Result<String, UpdateCheckError>,
-{
-    select_release(
-        &fetch(UpdateSource::GitHub)?,
-        current_version,
-        false,
-        UpdatePlatform::MacOsArm64,
-    )
-}
-
 pub(crate) fn select_release(
     body: &str,
     current_version: &str,
     include_prereleases: bool,
     platform: UpdatePlatform,
 ) -> Result<UpdateCheckResult, UpdateCheckError> {
-    let current = Version::parse(current_version)
-        .map_err(|error| UpdateCheckError::ParseVersion(error.to_string()))?;
-    let releases: Vec<Release> = serde_json::from_str(body)
-        .map_err(|error| UpdateCheckError::Fetch(format!("无法读取 GitHub Release：{error}")))?;
-    let latest = releases
-        .into_iter()
-        .filter_map(|release| {
-            if release.draft || release.published_at.is_none() {
-                return None;
-            }
-            let version = match Version::parse(
-                release
-                    .tag_name
-                    .strip_prefix('v')
-                    .unwrap_or(&release.tag_name),
-            ) {
-                Ok(version) => version,
-                Err(error) => {
-                    eprintln!("忽略无效发布标签 {}：{error}", release.tag_name);
-                    return None;
-                }
-            };
-            if !include_prereleases && (release.prerelease || !version.pre.is_empty()) {
-                return None;
-            }
-            Some((version, release))
-        })
-        .max_by(|left, right| left.0.cmp(&right.0))
-        .ok_or_else(|| UpdateCheckError::Fetch("尚无可用的已发布版本".into()))?;
-    let (version, release) = latest;
-    let mut info = UpdateVersionInfo {
-        current_version: current_version.into(),
-        latest_version: version.to_string(),
-        source: UpdateSource::GitHub,
-        release_url: release.html_url,
-        package: None,
-    };
-    if version <= current {
-        return Ok(UpdateCheckResult::UpToDate(info));
+    let manifest = parse_manifest(body)?;
+    if !include_prereleases && !manifest.version.pre.is_empty() {
+        return Err(UpdateCheckError::Fetch("正式版清单指向了预发布版本".into()));
     }
-    let expected_name = platform.asset_name(&version);
-    let asset = release
-        .assets
-        .into_iter()
-        .find(|asset| asset.name == expected_name && asset.state == "uploaded")
-        .ok_or_else(|| UpdateCheckError::Fetch("新版本暂时没有适用于当前系统的安装包".into()))?;
-    let package = UpdatePackage {
-        name: asset.name,
-        url: asset.browser_download_url,
-        size: asset.size,
-        digest: asset.digest,
-        platform,
-    };
-    validate_package(&package).map_err(|error| UpdateCheckError::Fetch(error.to_string()))?;
-    info.package = Some(package);
-    Ok(UpdateCheckResult::UpdateAvailable(info))
+    select_manifest(manifest, &parse_current_version(current_version)?, platform)
 }
 
 // 测试构建里代理那一步被 cfg 掉，`builder` 不再被改写；mut 只在生产路径需要。
@@ -261,25 +335,9 @@ fn update_client(timeout: Duration) -> anyhow::Result<reqwest::blocking::Client>
                 attempt.follow()
             }
         }))
-        .default_headers(update_request_headers())
+        .user_agent(concat!("Velora/", env!("CARGO_PKG_VERSION")))
         .build()
         .context("创建更新连接失败")
-}
-fn update_request_headers() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        USER_AGENT,
-        HeaderValue::from_static(concat!("Velora/", env!("CARGO_PKG_VERSION"))),
-    );
-    headers.insert(
-        ACCEPT,
-        HeaderValue::from_static("application/vnd.github+json"),
-    );
-    headers.insert(
-        "X-GitHub-Api-Version",
-        HeaderValue::from_static("2026-03-10"),
-    );
-    headers
 }
 fn validate_package(package: &UpdatePackage) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(&package.url)?;
@@ -396,46 +454,145 @@ pub(crate) fn receive_package(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn release(
-        version: &str,
-        prerelease: bool,
-        draft: bool,
-        platform: UpdatePlatform,
-    ) -> serde_json::Value {
+    #[test]
+    fn static_manifest_selects_verified_installer() {
+        let body = serde_json::json!({
+            "version": "0.2.5",
+            "pub_date": "2026-10-10T00:00:00Z",
+            "notes": "更新说明",
+            "platforms": {"macos-arm64": {
+                "url": format!("{RELEASES_URL}/download/v0.2.5/velora-0.2.5-macos-arm64.pkg"),
+                "size": 8, "sha256": "a".repeat(64)
+            }}
+        });
+        let result = select_release(&body.to_string(), "0.2.4", false, UpdatePlatform::MacOsArm64);
+        assert!(
+            matches!(&result, Ok(UpdateCheckResult::UpdateAvailable(info))
+                if info.package.as_ref().is_some_and(|package| package.digest == Some(format!("sha256:{}", "a".repeat(64))))),
+            "{result:?}"
+        );
+    }
+
+    fn manifest(version: &str, platform: UpdatePlatform) -> serde_json::Value {
         let version = Version::parse(version).unwrap();
         let name = platform.asset_name(&version);
-        serde_json::json!({"tag_name":format!("v{version}"),"html_url":RELEASES_URL,"draft":draft,"prerelease":prerelease,"published_at":"2026-10-10T00:00:00Z","assets":[{"name":name,"browser_download_url":format!("{RELEASES_URL}/download/v{version}/{name}"),"size":8,"state":"uploaded"}]})
+        serde_json::json!({
+            "version": version.to_string(), "pub_date": "2026-10-10T00:00:00Z", "notes": "",
+            "platforms": {(platform.manifest_key()): {
+                "url": format!("{RELEASES_URL}/download/v{version}/{name}"),
+                "size": 8, "sha256": "a".repeat(64),
+            }}
+        })
     }
+
+    fn feed(versions: &[&str]) -> String {
+        let entries: String = versions.iter().map(|version| format!(
+            r#"<entry><link rel="alternate" href="{RELEASES_URL}/tag/v{version}"/></entry>"#
+        )).collect();
+        format!(r#"<feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>"#)
+    }
+
     #[test]
-    fn checks_a_published_release_instead_of_the_branch_manifest() {
-        let body = serde_json::to_string(&vec![release(
-            "0.2.5",
-            false,
-            false,
-            UpdatePlatform::MacOsArm64,
-        )])
-        .unwrap();
-        assert!(
-            matches!(check_latest_version_with("0.2.4", |_| Ok(body.clone())), Ok(UpdateCheckResult::UpdateAvailable(info)) if info.latest_version == "0.2.5")
-        );
+    fn stable_channel_reads_only_the_fixed_manifest() {
+        let platform = UpdatePlatform::MacOsArm64;
+        let result = check_from_manifests("0.2.4", false, platform, |url| {
+            assert_eq!(url, LATEST_MANIFEST_URL);
+            Ok(Some(manifest("0.2.5", platform).to_string()))
+        }).unwrap();
+        assert!(matches!(result, UpdateCheckResult::UpdateAvailable(info) if info.latest_version == "0.2.5"));
     }
+
     #[test]
-    fn stable_channel_skips_beta_and_draft_releases() {
-        let body = serde_json::to_string(&vec![
-            release("0.2.6-beta.1", true, false, UpdatePlatform::MacOsArm64),
-            release("0.2.7", false, true, UpdatePlatform::MacOsArm64),
-            release("0.2.5", false, false, UpdatePlatform::MacOsArm64),
-        ])
-        .unwrap();
-        let result = select_release(&body, "0.2.4", false, UpdatePlatform::MacOsArm64).unwrap();
-        assert!(
-            matches!(result,UpdateCheckResult::UpdateAvailable(info) if info.latest_version == "0.2.5")
-        );
-        let result = select_release(&body, "0.2.4", true, UpdatePlatform::MacOsArm64).unwrap();
-        assert!(
-            matches!(result,UpdateCheckResult::UpdateAvailable(info) if info.latest_version == "0.2.6-beta.1")
-        );
+    fn beta_channel_uses_highest_published_prerelease_manifest() {
+        let platform = UpdatePlatform::MacOsArm64;
+        let result = check_from_manifests("0.2.4", true, platform, |url| {
+            Ok(match url {
+                LATEST_MANIFEST_URL => Some(manifest("0.2.5", platform).to_string()),
+                RELEASES_FEED_URL => Some(feed(&["0.3.0-beta.2", "0.3.0-beta.10", "0.2.4", "0.2.5-rc.1"])),
+                "https://github.com/sheriby/velora/releases/download/v0.3.0-beta.10/latest.json" => None,
+                "https://github.com/sheriby/velora/releases/download/v0.3.0-beta.2/latest.json" =>
+                    Some(manifest("0.3.0-beta.2", platform).to_string()),
+                _ => panic!("不应访问 {url}"),
+            })
+        }).unwrap();
+        assert!(matches!(result, UpdateCheckResult::UpdateAvailable(info) if info.latest_version == "0.3.0-beta.2"));
     }
+
+    #[test]
+    fn beta_channel_works_before_the_first_stable_manifest() {
+        let platform = UpdatePlatform::WindowsX64;
+        let result = check_from_manifests("0.3.0-beta.1", true, platform, |url| {
+            Ok(match url {
+                LATEST_MANIFEST_URL => None,
+                RELEASES_FEED_URL => Some(feed(&["0.3.0-beta.1"])),
+                "https://github.com/sheriby/velora/releases/download/v0.3.0-beta.1/latest.json" =>
+                    Some(manifest("0.3.0-beta.1", platform).to_string()),
+                _ => panic!("不应访问 {url}"),
+            })
+        }).unwrap();
+        assert!(matches!(result, UpdateCheckResult::UpToDate(info) if info.latest_version == "0.3.0-beta.1"));
+    }
+
+    #[test]
+    fn beta_channel_keeps_stable_when_prerelease_is_older() {
+        let platform = UpdatePlatform::MacOsArm64;
+        let result = check_from_manifests("0.2.4", true, platform, |url| {
+            Ok(match url {
+                LATEST_MANIFEST_URL => Some(manifest("0.3.0", platform).to_string()),
+                RELEASES_FEED_URL => Some(feed(&["0.3.0-beta.1"])),
+                _ => panic!("不应访问 {url}"),
+            })
+        }).unwrap();
+        assert!(matches!(result, UpdateCheckResult::UpdateAvailable(info) if info.latest_version == "0.3.0"));
+    }
+
+    #[test]
+    fn unexpected_http_status_has_a_clear_update_error() {
+        use std::io::{BufRead as _, BufReader};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/latest.json", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("模拟更新服务未收到请求：{error}"),
+                }
+            };
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() != 0 && line != "\r\n" {
+                line.clear();
+            }
+            stream
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+        });
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let error = fetch_update_metadata(&client, &url).unwrap_err();
+        server.join().unwrap();
+        assert!(error.to_string().contains("GitHub 返回 HTTP 403"));
+    }
+
+    #[test]
+    fn stable_channel_rejects_missing_or_prerelease_manifest() {
+        let platform = UpdatePlatform::WindowsX64;
+        for body in [None, Some(manifest("0.3.0-beta.1", platform).to_string())] {
+            let result = check_from_manifests("0.2.5", false, platform, |_| Ok(body.clone()));
+            assert!(matches!(result, Err(UpdateCheckError::Fetch(_))));
+        }
+    }
+
     #[test]
     fn installer_selection_matches_each_supported_architecture() {
         for platform in [
@@ -443,29 +600,49 @@ mod tests {
             UpdatePlatform::MacOsX64,
             UpdatePlatform::WindowsX64,
         ] {
-            let body =
-                serde_json::to_string(&vec![release("0.2.5", false, false, platform)]).unwrap();
+            let body = manifest("0.2.5", platform).to_string();
             let UpdateCheckResult::UpdateAvailable(info) =
                 select_release(&body, "0.2.4", false, platform).unwrap()
             else {
-                panic!("更新");
+                panic!("应提示更新");
             };
-            assert_eq!(info.package.unwrap().platform, platform);
+            let package = info.package.unwrap();
+            assert_eq!(package.platform, platform);
+            assert_eq!(package.name, platform.asset_name(&Version::parse("0.2.5").unwrap()));
         }
     }
+
+    #[test]
+    fn manifest_refuses_invalid_installers() {
+        let platform = UpdatePlatform::MacOsX64;
+        let original = manifest("0.2.5", platform);
+        let mut invalid_url = original.clone();
+        invalid_url["platforms"]["macos-x64"]["url"] =
+            "https://api.github.com/repos/sheriby/velora/releases/assets/123".into();
+        let mut wrong_tag = original.clone();
+        wrong_tag["platforms"]["macos-x64"]["url"] =
+            format!("{RELEASES_URL}/download/v0.2.4/velora-0.2.5-macos-x64.pkg").into();
+        let mut malformed_hash = original.clone();
+        malformed_hash["platforms"]["macos-x64"]["sha256"] = "no digest".into();
+        let mut zero_size = original.clone();
+        zero_size["platforms"]["macos-x64"]["size"] = 0.into();
+        let mut invalid_date = original.clone();
+        invalid_date["pub_date"] = "tomorrow".into();
+        for case in [invalid_url, wrong_tag, malformed_hash, zero_size, invalid_date] {
+            assert!(select_release(&case.to_string(), "0.2.4", false, platform).is_err(), "{case}");
+        }
+        assert!(select_release(&original.to_string(), "0.2.4", false, UpdatePlatform::MacOsArm64).is_err());
+    }
+
     #[test]
     fn current_or_newer_build_does_not_require_an_installer() {
-        let body = serde_json::to_string(&vec![release(
-            "0.2.4",
-            false,
-            false,
-            UpdatePlatform::MacOsArm64,
-        )])
-        .unwrap();
-        assert!(matches!(
-            select_release(&body, "0.2.5", false, UpdatePlatform::WindowsX64),
-            Ok(UpdateCheckResult::UpToDate(_))
-        ));
+        let body = manifest("0.2.4", UpdatePlatform::MacOsArm64).to_string();
+        for current in ["0.2.4", "0.2.4+custom", "0.2.5"] {
+            assert!(matches!(
+                select_release(&body, current, false, UpdatePlatform::WindowsX64),
+                Ok(UpdateCheckResult::UpToDate(_))
+            ));
+        }
     }
     #[test]
     fn verified_download_rejects_corruption_wrong_format_and_truncation() {

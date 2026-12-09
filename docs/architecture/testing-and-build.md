@@ -101,5 +101,6 @@ cargo test --bin velora update_flow_ -- --test-threads=1
 - `scripts/package-macos.sh`：从同一份 `.app` 生成 PKG 和带「应用程序」入口的 DMG，产物落在 `dist/`。
 - `scripts/package-linux.sh`：Ubuntu 24.04 x64 原生 `--release --locked` 构建，生成带许可证和构建归属的实验性 `.tar.gz`，流水线解包验证 `--version`。实验包失败不阻断正式平台发布。
 - `scripts/package-windows.ps1` + `.nsi`：PowerShell 7 在 Windows x64 MSVC 环境原生 `--release` 构建，自动定位 `fxc.exe`，检查 PE32+、内嵌 manifest 和静态 CRT。生成 NSIS 安装包和免安装 ZIP，发布流水线会在解压目录运行 `velora.exe --version`。
-- `.github/workflows/release.yml` 上传各平台的包文件。应用内更新使用 GitHub Release API 的 `digest`，继续选择 PKG 或 NSIS 安装包。
+- `.github/workflows/release.yml` 上传各平台的包文件。标签发布时，`scripts/generate-update-manifest.py` 从待上传文件流式计算 SHA-256，把 `latest.json` 和安装包一起上传。清单含 `version`（不含 `v` 的 SemVer）、`pub_date`（UTC）、`notes`（仓库发布说明正文，没有手写说明则留空）、`platforms`（架构键到 `{url, size, sha256}`）。URL 固定为 GitHub 普通下载地址，`size` 以字节为单位。实验性 Linux 包有产物才写入，客户端仍不尝试自动安装。
+- 正式更新请求 `/releases/latest/download/latest.json`；只有开启预发布选项才用 `releases.atom` 找较新的版本标签，并读标签下的 `latest.json`。旧发布缺少清单时不回退到 REST API。已安装的旧客户端仍走旧接口，若已遇到限流可先从发布页手动安装新版本。
 - `resources/`：macOS Info.plist 与 pkg Distribution、Windows `.rc`/`.manifest`（build.rs 内嵌）。

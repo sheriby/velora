@@ -54,11 +54,7 @@ impl UpdateBackend for SystemUpdateBackend {
         current: &str,
         prereleases: bool,
     ) -> Result<UpdateCheckResult, update_check::UpdateCheckError> {
-        if prereleases {
-            update_check::check_latest_version_with_options(current, true)
-        } else {
-            update_check::check_latest_version(current)
-        }
+        update_check::check_latest_version_with_options(current, prereleases)
     }
     fn ensure_single_instance(&self) -> anyhow::Result<()> {
         update_check::ensure_no_other_instances()
@@ -416,11 +412,21 @@ impl Editor {
 
     fn show_update_failure(&mut self, detail: &str, cx: &mut Context<Self>) {
         let strings = cx.global::<I18nManager>().strings().clone();
-        self.show_message_modal(
-            strings.update_failed_title,
-            strings
-                .update_failed_message_template
-                .replace("{error}", detail),
+        self.show_modal(
+            super::modal::ModalSpec {
+                title: strings.update_failed_title.into(),
+                detail: Some(
+                    strings.update_failed_message_template.replace("{error}", detail).into(),
+                ),
+                buttons: vec![strings.update_open_release.into(), strings.info_dialog_ok.into()],
+                default_index: 1,
+                cancel_index: 1,
+            },
+            |choice, _editor, _window, cx| {
+                if choice == 0 {
+                    cx.open_url(update_check::RELEASES_URL);
+                }
+            },
             cx,
         );
     }
@@ -1236,7 +1242,15 @@ mod tests {
                 editor.modal_is_open(),
                 "手动点「检查更新」失败要告诉用户，静默等于点了没反应"
             );
+            let spec = editor.modal_spec().unwrap();
+            assert_eq!(spec.buttons.len(), 2, "手动失败需要手动下载入口");
+            assert_ne!(spec.default_index, 0, "回车默认不打开浏览器");
         });
+        assert!(cx.opened_url().is_none());
+        editor.update_in(cx, |editor, window, cx| {
+            editor.dismiss_modal(0, window, cx);
+        });
+        assert_eq!(cx.opened_url().as_deref(), Some(crate::net::update::RELEASES_URL));
     }
 
     /// 上次安装/自检留在磁盘上的失败原因，也不能在开机路径上变成弹窗。

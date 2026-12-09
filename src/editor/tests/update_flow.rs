@@ -28,13 +28,14 @@ impl MemoryUpdateBackend {
             _ => b"xar!fixture".to_vec(),
         };
         let name = platform.asset_name(&semver::Version::parse("999.0.0").unwrap());
-        let release = serde_json::json!([{
-            "tag_name": "v999.0.0", "html_url": update::RELEASES_URL,
-            "draft": false, "prerelease": false, "published_at": "2026-10-17T00:00:00Z",
-            "assets": [{"name": name, "state": "uploaded", "size": payload.len(),
-                "browser_download_url": format!("{}/download/v999.0.0/{name}", update::RELEASES_URL),
-                "digest": format!("sha256:{}", data_encoding::HEXLOWER.encode(&Sha256::digest(&payload)))}]
-        }]).to_string();
+        let release = serde_json::json!({
+            "version": "999.0.0", "pub_date": "2026-10-17T00:00:00Z", "notes": "",
+            "platforms": {(platform.manifest_key()): {
+                "size": payload.len(),
+                "url": format!("{}/download/v999.0.0/{name}", update::RELEASES_URL),
+                "sha256": data_encoding::HEXLOWER.encode(&Sha256::digest(&payload)),
+            }}
+        }).to_string();
         Self {
             root,
             payload,

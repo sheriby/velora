@@ -1,5 +1,7 @@
 """检查免安装包、拖拽安装镜像和公开发布的附件。"""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -18,6 +20,28 @@ ASSET_SUFFIXES = (
     "macos-arm64.pkg", "macos-arm64.dmg", "macos-x64.pkg", "macos-x64.dmg",
     "windows-x64-setup.exe", "windows-x64-portable.zip",
 )
+
+
+def run_release_step(root, tag):
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    step = workflow.split("      - name: Create GitHub Release\n", 1)[1].split("\n  update_notes:", 1)[0]
+    publish = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    script = root / "publish.sh"
+    script.write_text(
+        "gh() { printf '%s\\n' \"$@\"; }\n"
+        'python3() { "$VELORA_TEST_PYTHON" "$@"; }\n' + publish,
+        encoding="utf-8", newline="\n",
+    )
+    return subprocess.run(
+        [os.environ.get("VELORA_TEST_BASH", "bash"), "-e", "-o", "pipefail", script.name],
+        cwd=root, capture_output=True, encoding="utf-8", errors="replace",
+        env={
+            **os.environ,
+            "RELEASE_TAG": tag,
+            "RUNNER_TEMP": ".",
+            "VELORA_TEST_PYTHON": Path(sys.executable).as_posix(),
+        },
+    )
 
 
 class PackageReleaseTest(unittest.TestCase):
@@ -133,31 +157,64 @@ class PackageReleaseTest(unittest.TestCase):
                 ])
                 self.assertTrue(files[f"{package_name}/velora"].mode & 0o111)
 
-    def test_release_uploads_only_platform_packages(self):
-        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        step = workflow.split("      - name: Create GitHub Release\n", 1)[1].split("\n  update_notes:", 1)[0]
-        publish = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    def test_release_uploads_packages_and_verified_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             dist = root / "dist"
             dist.mkdir()
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts/generate-update-manifest.py", root / "scripts")
             packages = [f"velora-1.2.3-{suffix}" for suffix in ASSET_SUFFIXES]
             for name in packages:
                 (dist / name).write_bytes(name.encode())
             (dist / "old.exe.provenance.json").write_bytes(b"{}\n")
             stale_checksum = dist / "old.exe.sha256"
             stale_checksum.write_text("old checksum\n", encoding="utf-8")
-            script = root / "publish.sh"
-            script.write_text("gh() { printf '%s\\n' \"$@\"; }\n" + publish, encoding="utf-8", newline="\n")
-            result = subprocess.run(
-                [os.environ.get("VELORA_TEST_BASH", "bash"), "-e", "-o", "pipefail", script.name],
-                cwd=root, capture_output=True, encoding="utf-8", errors="replace",
-                env={**os.environ, "RELEASE_TAG": "v1.2.3", "IS_BETA": "false"},
-            )
+            result = run_release_step(root, "v1.2.3")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             uploaded = [line for line in result.stdout.splitlines() if line.startswith("dist/")]
-            self.assertCountEqual(uploaded, [f"dist/{name}" for name in packages])
+            self.assertCountEqual(uploaded, [f"dist/{name}" for name in packages] + ["dist/latest.json"])
+            manifest = json.loads((dist / "latest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["version"], "1.2.3")
+            self.assertRegex(manifest["pub_date"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+            self.assertEqual(manifest["notes"], "")
+            self.assertEqual(set(manifest["platforms"]), {"macos-arm64", "macos-x64", "windows-x64"})
+            for platform, entry in manifest["platforms"].items():
+                suffix = f"{platform}-setup.exe" if platform == "windows-x64" else f"{platform}.pkg"
+                name = f"velora-1.2.3-{suffix}"
+                data = (dist / name).read_bytes()
+                self.assertEqual(entry, {
+                    "url": f"https://github.com/sheriby/velora/releases/download/v1.2.3/{name}",
+                    "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                })
             self.assertCountEqual(dist.glob("*.sha256"), [stale_checksum])
+
+    def test_prerelease_manifest_has_release_notes_and_optional_linux_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tag = "v1.2.4-rc.1"
+            dist = root / "dist"
+            dist.mkdir()
+            (root / "scripts").mkdir()
+            for script in ("generate-update-manifest.py", "release-notes-body.py"):
+                shutil.copy(ROOT / "scripts" / script, root / "scripts")
+            notes = root / "docs" / "releases" / f"{tag}.md"
+            notes.parent.mkdir(parents=True)
+            notes.write_text("# 标题\n\n修复更新。\n", encoding="utf-8")
+            linux_suffix = "linux-x64-experimental.tar.gz"
+            for suffix in (*ASSET_SUFFIXES, linux_suffix):
+                (dist / f"velora-{tag[1:]}-{suffix}").write_bytes(suffix.encode())
+            result = run_release_step(root, tag)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("--prerelease", result.stdout.splitlines())
+            self.assertIn("--latest=false", result.stdout.splitlines())
+            self.assertIn(f"dist/velora-{tag[1:]}-{linux_suffix}", result.stdout.splitlines())
+            manifest = json.loads((dist / "latest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["version"], tag[1:])
+            self.assertEqual(manifest["notes"], "修复更新。\n")
+            linux = manifest["platforms"]["linux-x64-experimental"]
+            self.assertEqual(linux["sha256"], hashlib.sha256(linux_suffix.encode()).hexdigest())
+            self.assertIn(f"/download/{tag}/", linux["url"])
 
 
 if __name__ == "__main__":

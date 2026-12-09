@@ -69,12 +69,11 @@ jobs:
           python3 - <<'PY'
           import os
           import re
+          import runpy
           from pathlib import Path
 
-          tag = os.environ['RELEASE_TAG']
-          if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?', tag):
-              raise SystemExit(f'Invalid version tag: {tag}')
-          version = tag[1:]
+          version_from_tag = runpy.run_path('scripts/generate-update-manifest.py')['version_from_tag']
+          version = version_from_tag(os.environ['RELEASE_TAG'])
           # 仅修改 CI 检出副本的应用版本，依赖保持锁定。
           manifest = Path('Cargo.toml')
           manifest.write_text(re.sub(r'(?m)^version = "[^"]+"$', f'version = "{version}"', manifest.read_text(encoding='utf-8'), count=1), encoding='utf-8')
@@ -182,21 +181,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          IS_BETA: ${{ contains(github.ref_name, 'beta') }}
         run: |
           notes_file="docs/releases/$RELEASE_TAG.md"
           flags=(--verify-tag --title "Velora $RELEASE_TAG")
+          manifest_flags=()
           if [[ -f "$notes_file" ]] && grep -q '[^[:space:]]' "$notes_file"; then
             release_body_file="$RUNNER_TEMP/release-notes.md"
             python3 scripts/release-notes-body.py "$notes_file" > "$release_body_file"
             flags+=(--notes-file "$release_body_file")
+            manifest_flags+=(--notes-file "$release_body_file")
           else
             flags+=(--generate-notes)
           fi
-          if [[ "$IS_BETA" == 'true' ]]; then
+          version="${RELEASE_TAG#v}"
+          if [[ "${version%%+*}" == *-* ]]; then
             flags+=(--prerelease --latest=false)
           fi
-          version="${RELEASE_TAG#v}"
           packages=(
             "dist/velora-$version-macos-arm64.pkg"
             "dist/velora-$version-macos-arm64.dmg"
@@ -214,7 +214,8 @@ jobs:
           else
             echo "::warning::未生成实验性 Linux 包，继续发布 Windows 与 macOS 包。"
           fi
-          gh release create "$RELEASE_TAG" "${packages[@]}" "${flags[@]}"
+          python3 scripts/generate-update-manifest.py "$RELEASE_TAG" dist "${manifest_flags[@]}"
+          gh release create "$RELEASE_TAG" "${packages[@]}" dist/latest.json "${flags[@]}"
 
   update_notes:
     name: Update release notes

@@ -118,6 +118,7 @@ merman = { version = "0.9.0", default-features = false, features = [
     "diagram-radar", "diagram-treemap", "diagram-xychart",
 ] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "default-tls", "http2", "socks", "system-proxy"] }
+roxmltree = "0.20"
 sys-locale = "0.3"
 sysinfo = { version = "0.31.4", default-features = false, features = ["system"] }
 tree-sitter = { version = "0.26.9", optional = true }
@@ -142,7 +143,6 @@ tree-sitter-yaml = { version = "0.7", optional = true }
 tree-sitter-toml = { package = "adot-tree-sitter-toml", version = "0.1", optional = true }
 
 [dev-dependencies]
-roxmltree = "0.20"
 usvg = "0.45"
 gpui-kit = { version = "=0.7.3", features = ["test-support"] }
 unicode-segmentation = "1.13"
