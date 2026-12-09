@@ -114,14 +114,18 @@ cargo run /路径/到/工作区        # 以指定文件夹为工作区打开
 cargo test
 ```
 
+在 Ubuntu 24.04 x86_64 构建实验版前，可执行 `bash scripts/install-linux-build-deps.sh` 安装系统依赖。
+
 ## 📦 发布包
 
 - **macOS**——打开对应芯片的 DMG，把 Velora 拖到「应用程序」即可，也可使用 PKG 安装。执行 `scripts/package-macos.sh` 可生成 `dist/velora.app`、`dist/velora-<版本>.dmg` 和 `dist/velora-<版本>.pkg`。安装包未签名、未公证。
 - **Windows**——解压免安装 ZIP 后直接运行 `velora.exe`，更新免安装版时解压新版 ZIP。可在 Windows x64 上用 PowerShell 7 执行 `./scripts/package-windows.ps1` 生成 ZIP 和 NSIS 安装包，需要 Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 与 NSIS。
 
-GitHub Releases 在每个包旁显示其 SHA-256 摘要。macOS 可执行 `shasum -a 256 "文件名"`，Windows 可执行 `Get-FileHash -LiteralPath "文件名" -Algorithm SHA256`，再与发布页显示的摘要比对。
+- **Linux x86_64（实验性）**——在 Ubuntu 24.04 构建的 `velora-<版本>-linux-x64-experimental.tar.gz` 解压后执行 `./velora`。在 Ubuntu 24.04 或更新的兼容发行版上尝试；需要 X11 或 Wayland 及可用的 Vulkan 驱动（可用 Mesa 软件渲染）。Ubuntu 上可先安装 `libfontconfig1 libfreetype6 libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers`。Wayland/X11 文件选择器还依赖与桌面环境匹配的 XDG portal。部分功能可能有未知问题；应用内自动更新和系统文件关联尚不支持，请从 Releases 手动解压新版。可用 `bash scripts/package-linux.sh` 本地出包。
 
-安装后可把 Velora 设为 `.md` 和 `.markdown` 的默认打开应用。
+GitHub Releases 在每个包旁显示其 SHA-256 摘要。macOS 可执行 `shasum -a 256 "文件名"`，Windows 可执行 `Get-FileHash -LiteralPath "文件名" -Algorithm SHA256`，Linux 可执行 `sha256sum "文件名"`，再与发布页显示的摘要比对。
+
+macOS 和 Windows 安装后可把 Velora 设为 `.md` 和 `.markdown` 的默认打开应用。
 
 - **macOS**——在 Finder 中选中文件，点「显示简介 → 打开方式」，选 Velora 后点「全部更改」。桌面快捷方式可从「Velora → 创建桌面快捷方式」添加。
 - **Windows**——在「设置 → 应用 → 默认应用」中搜索 Velora 并选择扩展名。需要桌面快捷方式时，在安装器中勾选「创建桌面快捷方式」。

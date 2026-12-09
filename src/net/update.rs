@@ -54,6 +54,12 @@ impl UpdatePlatform {
             None
         }
     }
+    #[cfg(test)]
+    pub(crate) fn for_install_test() -> Self {
+        // 这类测试验证安装交接，不依赖测试机是否提供本机安装器。
+        Self::current().unwrap_or(Self::MacOsX64)
+    }
+
     pub(crate) fn asset_name(self, version: &Version) -> String {
         let suffix = match self {
             Self::MacOsArm64 => "macos-arm64.pkg",

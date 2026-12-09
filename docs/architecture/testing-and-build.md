@@ -58,7 +58,7 @@ cargo test --bin velora     # 全绿
 
 ## 6. CI 与出包
 
-- CI（`.github/workflows/ci.yml`）在每次 push 与 PR 上，用 macOS ARM64、macOS Intel、Windows x64 **原生 runner** 各跑同样两条门禁与确定性慢用例。墙钟闸门排除。
+- CI（`.github/workflows/ci.yml`）在每次 push 与 PR 上，用 macOS ARM64、macOS Intel、Windows x64、实验性 Ubuntu 24.04 x64 **原生 runner** 各跑同样两条门禁与确定性慢用例。墙钟闸门排除。
 - Release 工作流：推 `v*` 标签 → 三个原生 runner 出包 → 创建 GitHub Release（保留默认 CPU 指令集兼容性）。
 - **验证出包**（不建标签）：Release 工作流点 `Run workflow`，选分支与 `action=package`；`tag` 留空用该分支 `Cargo.toml` 的版本，也可填 `vX.Y.Z` 覆盖。产物是 `release-macos-arm64` / `release-macos-x64` / `release-windows-x64` 三份 artifact，分别实机安装启动验证。手动出包只上传 artifact；`action=update-notes` 用于更新既有发布说明，必须填现有标签。
 - 发版流程见技能 `velora-release`：发布说明是 `docs/releases/<标签名>.md`，一笔 `chore(release)` 只动 `Cargo.toml`、`Cargo.lock`、`CHANGELOG.md`、发布说明；**tag 只能打在 main**，先 ff-merge dev 到 main 并推送，再打标签、推标签前请人确认。
@@ -80,7 +80,7 @@ cargo test --bin velora update_flow_ -- --test-threads=1
 完整说明以 [vendor/README.md](../../vendor/README.md) 为准，涵盖发布包基线、修改原因、平台差异、全部源码文件及升级验证。旧补丁已逐项移植或由新版上游替代；Windows 完整 IME 日志、选择器目录失败回退与原 client GUID，以及 Linux 兼容字段均已补齐。具体迁移状态及原生验证边界只维护在该 README。不能只依赖“本地补丁”注释或 vendor 引入后的提交记录。下列编号保留代码注释中的引用关系（例如 CF_HTML 指向本节第 9 条），细节不再维护第二份。
 
 1. **焦点句柄清理**：`window.rs:FocusMap` 与 `app.rs:release_dropped_focus_handles`，只在发生最后引用释放时清理焦点表。
-2. **逐段字号**：普通 `TextRun` 保持上游结构，显式 `FontSizedTextRun` 与后端 `FontRun` / `ShapedRun` 的字号覆盖贯穿 shaping、缓存与绘制；macOS、Windows、Noop 已接入；CosmicText 保留旧版字段兼容，尚不处理字号覆盖，项目不支持 Linux。
+2. **逐段字号**：普通 `TextRun` 保持上游结构，显式 `FontSizedTextRun` 与后端 `FontRun` / `ShapedRun` 的字号覆盖贯穿 shaping、缓存与绘制；macOS、Windows、Noop 已接入；CosmicText 保留旧版字段兼容，尚不处理字号覆盖（实验性 Linux 的已知限制）。
 3. **测试帧数据**：`Frame::clear` 清理 `debug_bounds` 与 `debug_hovered`；Div 记录悬停事实，`VisualTestContext::debug_hovered` 提供查询，均受测试门控。
 4. **真实平台 shaping 测试入口**：macOS 测试直接使用 `gpui-pre-apple` 的公开 `AppleTextSystem`，不再从核心反向引用平台实现。
 5. **Windows 着色器内嵌**：`directx_renderer.rs:build_shader_blob` 在 `debug_assertions` 路径从内存编译 HLSL，并展开 include；非调试断言路径仍使用既有预编译字节。
@@ -99,6 +99,7 @@ cargo test --bin velora update_flow_ -- --test-threads=1
 
 - `scripts/generate-fixtures.mjs`（perf 夹具：1MiB/10MiB 重复中文段落单元）+ `.test.mjs` 自测。
 - `scripts/package-macos.sh`：从同一份 `.app` 生成 PKG 和带「应用程序」入口的 DMG，产物落在 `dist/`。
+- `scripts/package-linux.sh`：Ubuntu 24.04 x64 原生 `--release --locked` 构建，生成带许可证和构建归属的实验性 `.tar.gz`，流水线解包验证 `--version`。实验包失败不阻断正式平台发布。
 - `scripts/package-windows.ps1` + `.nsi`：PowerShell 7 在 Windows x64 MSVC 环境原生 `--release` 构建，自动定位 `fxc.exe`，检查 PE32+、内嵌 manifest 和静态 CRT。生成 NSIS 安装包和免安装 ZIP，发布流水线会在解压目录运行 `velora.exe --version`。
 - `.github/workflows/release.yml` 上传各平台的包文件。应用内更新使用 GitHub Release API 的 `digest`，继续选择 PKG 或 NSIS 安装包。
 - `resources/`：macOS Info.plist 与 pkg Distribution、Windows `.rc`/`.manifest`（build.rs 内嵌）。

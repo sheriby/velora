@@ -12,6 +12,7 @@
 | macOS (Intel) | `velora-1.0.0-macos-x64.pkg` | 双击安装 |
 | Windows (x64) | `velora-1.0.0-windows-x64-portable.zip` | 解压后运行 `velora.exe` |
 | Windows (x64) | `velora-1.0.0-windows-x64-setup.exe` | 双击安装 |
+| Linux x86_64（实验性） | `velora-1.0.0-linux-x64-experimental.tar.gz` | 如果本次构建提供，解压后运行；可能有未知问题，需手动更新 |
 
 各包的 SHA-256 摘要可在 GitHub Releases 的附件列表查看。
 

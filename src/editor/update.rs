@@ -807,7 +807,7 @@ mod tests {
                         url: "https://example.invalid/update".into(),
                         size: 100,
                         digest: None,
-                        platform: crate::net::update::UpdatePlatform::current().unwrap(),
+                        platform: crate::net::update::UpdatePlatform::for_install_test(),
                     }),
                 });
                 editor.update_download_progress =
@@ -942,7 +942,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("missing-update-{}", uuid::Uuid::new_v4()));
         crate::net::update::InstallPlan {
             package_path: path.clone(),
-            platform: crate::net::update::UpdatePlatform::current().expect("支持的系统"),
+            platform: crate::net::update::UpdatePlatform::for_install_test(),
             process_id: std::process::id(),
             install_dir: path.clone(),
             launch_path: path.clone(),

@@ -103,15 +103,20 @@ def prepare(output, binary):
                      链接器=run("xcrun", "ld", "-version_details"),
                      pkgbuild=digest(Path("/usr/bin/pkgbuild")), productbuild=digest(Path("/usr/bin/productbuild")),
                      hdiutil=digest(Path("/usr/bin/hdiutil")))
-    else:
+    elif platform.system() == "Windows":
         for name, variable in [("fxc", "GPUI_FXC_PATH"), ("makensis", "VELORA_NSIS_COMPILER")]:
             tools[name] = digest(Path(os.environ[variable]))
         tools["Windows SDK"] = os.environ.get("WindowsSDKVersion") or Path(os.environ["GPUI_FXC_PATH"]).parent.parent.name
         tools["MSVC"] = os.environ.get("VCToolsVersion")
         tools["Windows Rust 编译选项"] = os.environ.get("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS")
+    elif platform.system() == "Linux":
+        tools["C 编译器"] = run("cc", "--version")
+        tools["tar"] = run("tar", "--version").splitlines()[0]
+    else:
+        raise SystemExit(f"不支持打包的系统：{platform.system()}")
     paths = run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
                 "Cargo.toml", "Cargo.lock", "build.rs", ".cargo", "src", "assets", "resources",
-                "scripts/package*", "vendor", ".github/workflows/release.yml").split("\0")
+                "scripts/package*", "scripts/install-linux-build-deps.sh", "vendor", ".github/workflows/release.yml").split("\0")
     inputs = {name: digest(ROOT / name) for name in paths if (ROOT / name).is_file()}
     ci = {key: os.environ[key] for key in ["GITHUB_SHA", "ImageOS", "ImageVersion", "RUNNER_ARCH"]
           if key in os.environ}

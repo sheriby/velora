@@ -783,8 +783,11 @@ async fn the_menu_is_pulled_back_inside_the_viewport(cx: &mut TestAppContext) {
         height: px(600.0),
     });
     redraw(cx);
+    // 无系统标题栏时，固定 600px 会让同一段离视口底部更远；用已布局的位置构造边界。
+    let position = block_center(&editor, 9, cx);
+    cx.simulate_resize(Size { width, height: position.y + px(60.0) });
+    redraw(cx);
     let viewport = cx.update(|window, _cx| window.viewport_size());
-    // 最后一段的中心已经在视口下沿附近：菜单原样摆会越界，落点得往回收。
     let position = block_center(&editor, 9, cx);
     assert!(
         f32::from(position.y) + 100.0 > f32::from(viewport.height),

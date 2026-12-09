@@ -36,6 +36,8 @@ jobs:
     name: Build ${{ matrix.platform }}
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action == 'package')
     runs-on: ${{ matrix.runner }}
+    # 实验性 Linux 包失败时保留失败记录，但不阻断正式平台发布。
+    continue-on-error: ${{ matrix.platform == 'linux-x64-experimental' }}
     timeout-minutes: 120
     defaults:
       run:
@@ -53,6 +55,9 @@ jobs:
           - platform: windows-x64
             runner: windows-2025
             target: x86_64-pc-windows-msvc
+          - platform: linux-x64-experimental
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -81,6 +86,10 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux-x64-experimental'
+        run: bash scripts/install-linux-build-deps.sh
 
       - name: Install Windows packaging tools
         if: matrix.platform == 'windows-x64'
@@ -124,6 +133,20 @@ jobs:
               throw "免安装版启动失败，退出码 $($process.ExitCode)。"
           }
 
+      - name: Package Linux (experimental)
+        if: matrix.platform == 'linux-x64-experimental'
+        run: bash scripts/package-linux.sh
+
+      - name: Check Linux archive launch
+        if: matrix.platform == 'linux-x64-experimental'
+        run: |
+          version="$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)"
+          name="velora-$version-linux-x64-experimental"
+          directory="$(mktemp -d)"
+          trap 'rm -rf -- "$directory"' EXIT
+          tar -xzf "dist/$name.tar.gz" -C "$directory"
+          test "$(timeout 15s "$directory/$name/velora" --version)" = "velora $version"
+
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -133,6 +156,7 @@ jobs:
             dist/*.dmg
             dist/*-setup.exe
             dist/*-portable.zip
+            dist/*-linux-x64-experimental.tar.gz
           if-no-files-found: error
 
   release:
@@ -184,6 +208,12 @@ jobs:
           for package in "${packages[@]}"; do
             test -s "$package"
           done
+          linux_package="dist/velora-$version-linux-x64-experimental.tar.gz"
+          if [[ -s "$linux_package" ]]; then
+            packages+=("$linux_package")
+          else
+            echo "::warning::未生成实验性 Linux 包，继续发布 Windows 与 macOS 包。"
+          fi
           gh release create "$RELEASE_TAG" "${packages[@]}" "${flags[@]}"
 
   update_notes:

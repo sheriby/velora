@@ -32,6 +32,8 @@ jobs:
             runner: macos-15-intel
           - platform: windows-x64
             runner: windows-2025
+          - platform: linux-x64-experimental
+            runner: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,6 +46,10 @@ jobs:
             test_bash="$(cygpath -aw "$BASH")"
           fi
           VELORA_TEST_BASH="$test_bash" python scripts/test_package_release.py
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: bash scripts/install-linux-build-deps.sh
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -82,8 +88,10 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             browser="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-          else
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
             browser="$(cygpath -u "$PROGRAMFILES")/Google/Chrome/Application/chrome.exe"
+          else
+            browser="$(command -v google-chrome || command -v google-chrome-stable)"
           fi
           test -f "$browser"
           if [[ "$RUNNER_OS" == "Windows" ]]; then browser="$(cygpath -w "$browser")"; fi

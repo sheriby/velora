@@ -18,7 +18,7 @@
 
 ## Velora 是什么
 
-原生所见即所得的 Markdown 编辑器。Rust + **GPUI Kit 0.7.3 / GPUI 快照 0.3.9**（`Cargo.toml` 的 `[patch.crates-io]` 使用 `vendor/` 中的兼容副本，说明见 `vendor/README.md`）。**单 bin crate、无 workspace**：全部代码在 `src/`，入口 `src/main.rs`，测试全是 bin 内的 `#[cfg(test)]` 模块。发布平台 macOS（ARM64 + Intel）与 Windows x64，不支持 Linux。
+原生所见即所得的 Markdown 编辑器。Rust + **GPUI Kit 0.7.3 / GPUI 快照 0.3.9**（`Cargo.toml` 的 `[patch.crates-io]` 使用 `vendor/` 中的兼容副本，说明见 `vendor/README.md`）。**单 bin crate、无 workspace**：全部代码在 `src/`，入口 `src/main.rs`，测试全是 bin 内的 `#[cfg(test)]` 模块。正式发布平台为 macOS（ARM64 + Intel）与 Windows x64；另提供实验性 Linux x64 包。
 
 ## 核心分层与所有权
 

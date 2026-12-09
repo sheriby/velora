@@ -43,7 +43,9 @@ pub(crate) fn ensure_no_other_instances() -> anyhow::Result<()> {
         .processes()
         .values()
         .filter(|process| {
-            process.pid() != current_process
+            // Linux 的进程列表还包括线程，同一可执行路径的线程不能算独立实例。
+            process.thread_kind().is_none()
+                && process.pid() != current_process
                 && (process.exe() == Some(executable.as_path())
                     || process
                         .name()
@@ -345,7 +347,7 @@ mod tests {
             url: String::new(),
             size: 7,
             digest: None,
-            platform: UpdatePlatform::current().expect("支持的系统"),
+            platform: UpdatePlatform::for_install_test(),
         };
         let plan = prepare_install(&package, &package_path, Vec::new()).expect("单实例允许更新");
         let mut probe = Probe(

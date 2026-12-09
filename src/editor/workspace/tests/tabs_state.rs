@@ -641,8 +641,8 @@ fn native_document_tabs_preserve_keyboard_selection_and_close(cx: &mut TestAppCo
         );
         assert_eq!(
             window.find(first).bounds().size.height,
-            px(47.0),
-            "标签必须填满 48px 标题栏扣除边框后的内容区"
+            px(if cfg!(target_os = "linux") { 35.0 } else { 47.0 }),
+            "标签必须填满标签行扣除边框后的内容区"
         );
     });
     let tab_focus = handle

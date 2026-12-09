@@ -640,16 +640,27 @@ async fn many_tabs_never_slide_under_the_window_controls(cx: &mut TestAppContext
     );
     #[cfg(target_os = "macos")]
     assert!(viewport.left() >= px(84.0));
-    let active_path = editor.read_with(cx, |editor, _| editor.file_path.clone());
-    cx.simulate_click(
-        gpui::point(px(32.0), viewport.center().y),
-        Modifiers::none(),
-    );
-    assert_eq!(
-        editor.read_with(cx, |editor, _| editor.file_path.clone()),
-        active_path,
-        "视口外的标签不能覆盖窗口按钮区的命中"
-    );
+    if cx.debug_bounds("window-titlebar-drag-filler").is_some() {
+        let active_path = editor.read_with(cx, |editor, _| editor.file_path.clone());
+        cx.simulate_click(
+            gpui::point(px(32.0), viewport.center().y),
+            Modifiers::none(),
+        );
+        assert_eq!(
+            editor.read_with(cx, |editor, _| editor.file_path.clone()),
+            active_path,
+            "视口外的标签不能覆盖窗口按钮区的命中"
+        );
+    } else {
+        // 系统标题栏没有应用内窗口按钮；验证滚动容器被独立标签行裁住。
+        let row = cx.debug_bounds("document-tabs-fallback").expect("独立标签行");
+        assert!(viewport.left() >= row.left() && viewport.right() <= row.right());
+    }
+    // 打开标签或点击后先让后续几何复核落地，再模拟手动浏览。
+    for _ in 0..3 {
+        redraw(cx);
+        cx.executor().advance_clock(Duration::from_millis(20));
+    }
     let max_offset = editor.read_with(cx, |editor, _| {
         editor.workspace.tabs_scroll_handle.max_offset()
     });
@@ -775,6 +786,16 @@ fn titlebar_blank_space_after_tabs_can_start_a_window_drag(cx: &mut TestAppConte
             );
         }
         let last = cx.debug_bounds("document-tab-2").expect("最后一个标签");
+        if cfg!(target_os = "linux") {
+            // Headless GPUI 在 Linux 使用系统标题栏，空白不应命中应用自己的拖动区。
+            let row = cx.debug_bounds("document-tabs-fallback").expect("独立标签行");
+            let point = gpui::point(last.right() + px(16.0), row.center().y);
+            assert!(point.x < row.right(), "夹具必须留下标签后的空白");
+            cx.simulate_mouse_move(point, None, Modifiers::none());
+            assert_eq!(cx.hit_test_window_control(), None);
+            assert!(cx.debug_bounds("window-titlebar-drag-filler").is_none());
+            continue;
+        }
         let filler = cx
             .debug_bounds("window-titlebar-drag-filler")
             .expect("标题栏拖动区");
@@ -820,6 +841,13 @@ fn titlebar_keeps_a_drag_area_when_tabs_overflow(cx: &mut TestAppContext) {
     });
     redraw(cx);
     redraw(cx);
+    if cfg!(target_os = "linux") {
+        let row = cx.debug_bounds("document-tabs-fallback").expect("独立标签行");
+        assert!(row.right() <= px(1000.0));
+        assert!(cx.debug_bounds("window-titlebar-drag-filler").is_none());
+        assert!(editor.read_with(cx, |editor, _| editor.workspace.tabs_scroll_handle.max_offset().x > px(0.0)));
+        return;
+    }
     let filler = cx
         .debug_bounds("window-titlebar-drag-filler")
         .expect("固定拖动区");

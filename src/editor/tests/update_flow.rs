@@ -22,7 +22,7 @@ struct MemoryUpdateBackend {
 
 impl MemoryUpdateBackend {
     fn new(root: PathBuf) -> Self {
-        let platform = UpdatePlatform::current().unwrap();
+        let platform = UpdatePlatform::for_install_test();
         let payload = match platform {
             UpdatePlatform::WindowsX64 => b"MZfixture".to_vec(),
             _ => b"xar!fixture".to_vec(),
@@ -62,7 +62,7 @@ impl UpdateBackend for MemoryUpdateBackend {
             &self.release,
             current,
             prereleases,
-            UpdatePlatform::current().unwrap(),
+            UpdatePlatform::for_install_test(),
         )
     }
 
