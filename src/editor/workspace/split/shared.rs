@@ -101,6 +101,7 @@ impl Editor {
         if crate::config::EditorSettings::external_change_policy(cx)
             == crate::config::ExternalChangePolicy::Manual
             || crate::components::Block::has_supported_image_extension(path)
+            || crate::editor::pdf_preview::is_pdf_path(path)
         {
             return;
         }
@@ -543,7 +544,9 @@ impl Editor {
         };
         let mut documents = std::mem::take(&mut workspace.documents);
         if let Some(source) = groups.iter().find(|group| group.entity_id() == changed) {
-            if let Some(path) = source.read(cx).active_document_path().cloned() {
+            if let Some(path) = source.read(cx).active_document_path()
+                .filter(|path| !crate::editor::pdf_preview::is_pdf_path(path)).cloned()
+            {
                 let identity = source.read(cx).buffer.identity();
                 let renamed = documents
                     .iter()

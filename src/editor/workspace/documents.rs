@@ -306,6 +306,9 @@ impl Editor {
         let Some(path) = self.active_document_path().cloned() else {
             return;
         };
+        if crate::editor::pdf_preview::is_pdf_path(&path) {
+            return;
+        }
         let file_shape = self.buffer.file_shape();
         let dirty = self.document_dirty;
         if let Some(tab) = self
@@ -350,7 +353,8 @@ impl Editor {
         self.workspace
             .open_documents
             .iter()
-            .filter(|tab| tab.dirty && untitled_document_id(&tab.path).is_none())
+            .filter(|tab| tab.dirty && untitled_document_id(&tab.path).is_none()
+                && !crate::editor::pdf_preview::is_pdf_path(&tab.path))
             .map(|tab| WorkspaceAutosaveDocument {
                 recovery_id: tab.recovery_id,
                 file_version: tab.file_version,

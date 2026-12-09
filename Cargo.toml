@@ -80,6 +80,7 @@ ignore = "0.4"
 notify = "6"
 uuid = "1.23"
 gpui-kit = "=0.7.3"
+gpui-pdf = { version = "=0.8.1", default-features = false, features = ["markup", "search"] }
 unicode-segmentation = "1.13"
 icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }
 serde = { version = "1", features = ["derive", "rc"] }

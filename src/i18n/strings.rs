@@ -640,6 +640,9 @@ pub struct I18nStrings {
     pub annotation_delete: String,
     pub annotation_enable_hint: String,
     pub annotation_selection_changed: String,
+    pub pdf_locked: String,
+    pub pdf_annotation_unavailable: String,
+    pub pdf_delete_highlight_confirm: String,
     pub format_clear: String,
     /// 选区里没有行内样式可剥时，工具栏那颗格子的悬停说明。
     pub format_clear_unavailable: String,

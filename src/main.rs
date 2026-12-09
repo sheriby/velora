@@ -578,9 +578,11 @@ fn main() {
                 continue;
             }
 
-            if crate::components::Block::is_supported_local_image_path(&absolute_path) {
+            if crate::components::Block::is_supported_local_image_path(&absolute_path)
+                || crate::editor::pdf_preview::is_pdf_path(&absolute_path)
+            {
                 if let Err(error) = app_menu::open_file_in_new_window(cx, &absolute_path) {
-                    eprintln!("打开图片失败：{error}");
+                    eprintln!("打开预览文件失败：{error}");
                 }
                 continue;
             }

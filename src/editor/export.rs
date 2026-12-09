@@ -91,6 +91,9 @@ impl Editor {
         path: &Path,
         cx: &App,
     ) -> anyhow::Result<()> {
+        if self.pdf_is_active() {
+            anyhow::bail!("PDF 预览不能作为文本导出");
+        }
         if self.image_preview.is_some() {
             anyhow::bail!("图片预览不能作为文本导出");
         }
@@ -115,7 +118,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.image_preview.is_some() {
+        if self.image_preview.is_some() || self.pdf_is_active() {
             return;
         }
         let markdown = self.current_document_source(cx);

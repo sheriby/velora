@@ -855,11 +855,11 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Entity<Editor> {
         let preserve_cached = active.as_ref().is_some_and(|path| {
-            self.active_document_path() == Some(path)
+            !crate::editor::pdf_preview::is_pdf_path(path) && (self.active_document_path() == Some(path)
                 || self
                     .split_workspace
                     .as_ref()
-                    .is_some_and(|workspace| workspace.documents.contains_key(path))
+                    .is_some_and(|workspace| workspace.documents.contains_key(path)))
         });
         let parent = cx.entity().downgrade();
         let root = self.workspace.root.clone();
@@ -957,7 +957,7 @@ impl Editor {
         }
         group.update(cx, |editor, _| editor.split_active = true);
         let mut documents = HashMap::new();
-        if let Some(path) = active {
+        if let Some(path) = active.filter(|path| !crate::editor::pdf_preview::is_pdf_path(path)) {
             group.update(cx, |editor, _| {
                 editor.buffer = shared_buffer;
                 editor.split_projection_revision = editor.buffer.revision();
@@ -972,6 +972,7 @@ impl Editor {
             documents,
         });
         self.autosave_task = None;
+        self.pdf_preview = None;
         self.file_path = None;
         self.workspace.active_document = None;
         self.document_dirty = false;
@@ -1103,19 +1104,21 @@ impl Editor {
             });
         }
         if let Some(workspace) = self.split_workspace.as_mut() {
-            let document = workspace.documents.entry(path.clone()).or_insert_with(|| {
-                let owner = source
-                    .as_ref()
-                    .filter(|source| source.read(cx).active_document_path() == Some(&path))
-                    .cloned()
-                    .unwrap_or_else(|| group.clone());
-                let buffer = owner.update(cx, |editor, _| editor.buffer.shared_view());
-                SharedDocument::new(buffer, &owner, cx)
-            });
-            group.update(cx, |editor, _| {
-                editor.buffer = document.buffer.shared_view();
-                editor.split_projection_revision = editor.buffer.revision();
-            });
+            if !crate::editor::pdf_preview::is_pdf_path(&path) {
+                let document = workspace.documents.entry(path.clone()).or_insert_with(|| {
+                    let owner = source
+                        .as_ref()
+                        .filter(|source| source.read(cx).active_document_path() == Some(&path))
+                        .cloned()
+                        .unwrap_or_else(|| group.clone());
+                    let buffer = owner.update(cx, |editor, _| editor.buffer.shared_view());
+                    SharedDocument::new(buffer, &owner, cx)
+                });
+                group.update(cx, |editor, _| {
+                    editor.buffer = document.buffer.shared_view();
+                    editor.split_projection_revision = editor.buffer.revision();
+                });
+            }
             workspace.layout.split(target, group.clone(), direction);
         }
         self.observe_editor_group(&group, cx);

@@ -45,6 +45,7 @@ mod format_ops;
 mod history;
 mod insert_ops;
 mod image_preview;
+pub(crate) mod pdf_preview;
 mod latex_completion;
 mod formula_editor;
 mod paragraph_ops;
@@ -421,6 +422,7 @@ pub struct Editor {
     /// Extra explanation line for the unsupported-preview placeholder.
     pub(super) unsupported_preview_detail: Option<String>,
     image_preview: Option<image_preview::ImageFilePreview>,
+    pdf_preview: Option<Entity<pdf_preview::PdfPreview>>,
     mermaid_preview: Option<image_preview::MermaidPreview>,
     /// Folder picked through 文件 → 打开文件 that is waiting for the user to
     /// choose between replacing this window's working set and a new window.
@@ -1130,6 +1132,7 @@ impl Editor {
             unsupported_preview_path: None,
             unsupported_preview_detail: None,
             image_preview: None,
+            pdf_preview: None,
             mermaid_preview: None,
             pending_folder_choice: None,
             show_welcome: false,

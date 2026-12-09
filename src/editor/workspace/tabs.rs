@@ -248,6 +248,13 @@ impl Editor {
         path: &Path,
         cx: &mut Context<Self>,
     ) {
+        if crate::editor::pdf_preview::is_pdf_path(path) {
+            if self.file_path.as_deref() == Some(path) {
+                self.pdf_preview = None;
+                cx.notify();
+            }
+            return;
+        }
         if crate::components::Block::has_supported_image_extension(path) {
             // 正文 img(path) 与独立预览使用不同的加载器，缓存必须分别失效。
             crate::components::document_image::invalidate_document_image(&Resource::Path(path.into()), cx);
@@ -603,6 +610,7 @@ impl Editor {
             is_markdown_file(path)
                 || is_code_file(path)
                 || crate::components::Block::has_supported_image_extension(path)
+                || crate::editor::pdf_preview::is_pdf_path(path)
         })
     }
 
@@ -783,7 +791,8 @@ impl Editor {
         // 行尾一起走），能不能读交给唯一的读盘漏斗 `encoding::load_document` 判定，
         // 入口不再各自猜编码——否则支持的编码越加越多，这里的白名单越漏。
         let image_file = !untitled && crate::components::Block::is_supported_local_image_path(&path);
-        if !untitled && !image_file && !is_likely_text_file(&path) {
+        let pdf_file = !untitled && crate::editor::pdf_preview::is_pdf_path(&path);
+        if !untitled && !image_file && !pdf_file && !is_likely_text_file(&path) {
             self.show_welcome = false;
             self.show_preview_unavailable(path.clone(), window, cx);
             return;
@@ -818,7 +827,7 @@ impl Editor {
                 .map(|tab| tab.path.clone())
                 .collect()
         };
-        let shared = self.shared_document_for_open(&path, cx);
+        let shared = if pdf_file { None } else { self.shared_document_for_open(&path, cx) };
         let mut cached = self
             .workspace
             .open_documents
@@ -848,8 +857,8 @@ impl Editor {
         let cached_file_shape = cached.as_ref().filter(|tab| tab.dirty).and_then(|tab| tab.file_shape.clone());
         // `raw` 是本次读盘拿到的原始字节；脏标签的内容来自内存而不是磁盘，
         // 那种情况没有「原样写回」的依据，留空。
-        let (markdown, origin, dirty, recovery_id, file_version) = if image_file {
-            // 图片标签只存路径，二进制内容不能进入文本缓冲区或自动保存快照。
+        let (markdown, origin, dirty, recovery_id, file_version) = if image_file || pdf_file {
+            // 二进制预览标签只存路径，二进制内容不能进入文本缓冲区或自动保存快照。
             let recovery_id = cached
                 .as_ref()
                 .map(|tab| tab.recovery_id)
@@ -933,6 +942,8 @@ impl Editor {
         if image_file {
             self.replace_document_from_markdown(String::new(), Some(path.clone()), cx);
             self.load_image_file_preview(path.clone(), cx);
+        } else if pdf_file {
+            self.replace_document_from_markdown(String::new(), Some(path.clone()), cx);
         } else if untitled {
             let kind = cached_view.map(crate::editor::file_drop::ImportKind::Restore).unwrap_or(crate::editor::file_drop::ImportKind::Open);
             self.replace_document_content(markdown, None, None, kind, cx);
@@ -992,6 +1003,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.image_preview = None;
+        self.pdf_preview = None;
         self.show_welcome = false;
         if let Some(existing) = self
             .workspace
@@ -1433,6 +1445,7 @@ impl Editor {
         }
 
         if active_was_closed {
+            self.pdf_preview = None;
             let next_path = first_closed_index.and_then(|index| {
                 self.workspace
                     .open_documents

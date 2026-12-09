@@ -24,6 +24,39 @@ fn init(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn opening_pdf_as_workspace_tab_never_saves_into_the_original(cx: &mut TestAppContext) {
+    init(cx);
+    let root = crate::editor::tests::common::temp_fixture_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir(&root).unwrap();
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let path = root.join("论文 A.PDF");
+    let original = include_bytes!("../../../../fixtures/pdf/reading.pdf");
+    fs::write(&path, original).unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    crate::editor::tests::common::redraw(cx);
+    let initial_row_plan_rebuilds = editor.read_with(cx, |editor, _| editor.row_plan_rebuilds.get());
+
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| editor.open_workspace_file(path.clone(), window, cx));
+    });
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.unsupported_preview_path.is_none(), "PDF 应打开阅读器");
+        assert_eq!(editor.active_document_path(), Some(&path));
+        assert!(editor.is_read_only());
+    });
+    crate::editor::tests::common::redraw(cx);
+    assert!(cx.debug_bounds("velora-pdf-preview").is_some());
+    assert_eq!(editor.read_with(cx, |editor, _| editor.row_plan_rebuilds.get()), initial_row_plan_rebuilds);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| editor.save_document(window, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(fs::read(path).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn gb18030(text: &str) -> Vec<u8> {
     encoding_rs::GB18030.encode(text).0.into_owned()
 }
@@ -702,4 +735,42 @@ async fn audit_retired_workspace_search_skips_its_files(cx: &mut TestAppContext)
         &root, &[path], &matcher, 200, &cx.executor(), current).await;
     assert!(hits.is_empty());
     fs::remove_dir_all(root).unwrap();
+}
+
+#[gpui::test]
+fn pdf_and_markdown_can_share_a_split_workspace(cx: &mut TestAppContext) {
+    init(cx);
+    let directory = crate::editor::pdf_preview::PdfTestDirectory::new();
+    let root = crate::file_url::canonical_path(directory.path());
+    let pdf = root.join("paper.pdf");
+    let note = root.join("notes.md");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    fs::write(&pdf, include_bytes!("../../../../fixtures/pdf/reading.pdf")).unwrap();
+    fs::write(&note, "# Reading notes").unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+
+    editor.update_in(cx, |editor, window, cx| {
+        editor.set_workspace_root(root, cx);
+        editor.on_external_paths_drop(&gpui::ExternalPaths(std::iter::once(pdf.clone()).collect()), window, cx);
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1150.0), gpui::px(760.0)));
+    crate::editor::tests::common::redraw(cx);
+    editor.update_in(cx, |editor, window, cx| {
+        editor.split_active_document(super::super::split::SplitDirection::Right, window, cx);
+    });
+    cx.run_until_parked();
+    let groups = editor.read_with(cx, |editor, _| editor.split_groups());
+    assert_eq!(groups.len(), 2);
+    groups[1].update_in(cx, |editor, window, cx| editor.open_workspace_file(note.clone(), window, cx));
+    cx.run_until_parked();
+
+    groups[0].read_with(cx, |editor, _| {
+        assert_eq!(editor.active_document_path(), Some(&pdf));
+        assert!(editor.is_read_only());
+    });
+    groups[1].read_with(cx, |editor, cx| {
+        assert_eq!(editor.active_document_path(), Some(&note));
+        assert!(!editor.is_read_only());
+        assert_eq!(editor.current_document_source(cx), "# Reading notes");
+    });
 }

@@ -170,7 +170,8 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let image_file = Block::is_supported_local_image_path(path);
-        let document = if image_file {
+        let pdf_file = super::pdf_preview::is_pdf_path(path);
+        let document = if image_file || pdf_file {
             super::encoding::LoadedDocument::from_text(String::new())
         } else {
             super::encoding::load_document(path)
@@ -190,7 +191,7 @@ impl Editor {
         if image_file {
             self.replace_document_from_markdown(String::new(), Some(path.to_path_buf()), cx);
             self.load_image_file_preview(path.to_path_buf(), cx);
-        } else if super::workspace::is_markdown_document(path) {
+        } else if pdf_file || super::workspace::is_markdown_document(path) {
             self.replace_document_from_markdown(markdown, Some(path.to_path_buf()), cx);
         } else {
             self.replace_document_from_code_source(markdown, path.to_path_buf(), cx);
@@ -271,6 +272,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.image_preview = None;
+        self.pdf_preview = None;
         self.csv_preview = None;
         self.pending_materialization_task = None;
         self.restored_row_start = None;

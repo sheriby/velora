@@ -225,6 +225,7 @@ impl Editor {
             if (!self.code_document || self.is_csv_document())
                 && !self.source_mode_fallback_required
                 && self.image_preview.is_none()
+                && !self.pdf_is_active()
             {
                 mode_controls = mode_controls.child(self.render_view_mode_toggle(theme, strings, cx));
             }

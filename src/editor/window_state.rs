@@ -443,6 +443,9 @@ impl Editor {
     }
 
     pub(crate) fn toggle_view_mode_from_ui(&mut self, cx: &mut Context<Self>) {
+        if self.pdf_is_active() {
+            return;
+        }
         if self.is_csv_document() {
             self.set_csv_table_visible(!self.csv_table_visible, cx);
             return;
@@ -488,7 +491,7 @@ impl Editor {
     }
 
     pub(crate) fn is_read_only(&self) -> bool {
-        self.reading_mode.get() || self.csv_table_is_visible()
+        self.reading_mode.get() || self.csv_table_is_visible() || self.pdf_is_active()
     }
 
     pub(crate) fn toggle_typewriter_mode(&mut self, cx: &mut Context<Self>) {
@@ -1024,7 +1027,7 @@ impl Editor {
     }
 
     pub(crate) fn toggle_view_mode(&mut self, cx: &mut Context<Self>) {
-        if self.image_preview.is_some() {
+        if self.image_preview.is_some() || self.pdf_is_active() {
             return;
         }
         self.end_block_pointer_selection_sessions(cx);

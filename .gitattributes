@@ -1,4 +1,5 @@
 fixtures/markdown-baseline.md whitespace=-blank-at-eol
 fixtures/csv-editing.csv text eol=lf
 fixtures/encodings/** -text
+fixtures/pdf/*.pdf binary
 vendor/gpui/src/platform/mac/shaders.metal whitespace=-space-before-tab

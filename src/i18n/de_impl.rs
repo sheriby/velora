@@ -979,6 +979,9 @@ impl I18nStringsDe {
             annotation_delete: self.annotation_delete.unwrap_or(defaults.annotation_delete),
             annotation_enable_hint: self.annotation_enable_hint.unwrap_or(defaults.annotation_enable_hint),
             annotation_selection_changed: self.annotation_selection_changed.unwrap_or(defaults.annotation_selection_changed),
+            pdf_locked: self.pdf_locked.unwrap_or(defaults.pdf_locked),
+            pdf_annotation_unavailable: self.pdf_annotation_unavailable.unwrap_or(defaults.pdf_annotation_unavailable),
+            pdf_delete_highlight_confirm: self.pdf_delete_highlight_confirm.unwrap_or(defaults.pdf_delete_highlight_confirm),
             format_clear: self.format_clear.unwrap_or(defaults.format_clear),
             format_clear_unavailable: self
                 .format_clear_unavailable

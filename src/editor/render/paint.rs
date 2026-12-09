@@ -78,12 +78,12 @@ impl Render for Editor {
         {
             binding.table_block.update(cx, |_, cx| cx.notify());
         }
-        if !self.split_active {
+        if !self.split_active || self.pdf_is_active() {
             self.pending_focus = None;
         } else if !self.csv_table_is_visible() {
             self.apply_pending_focus(window, cx);
         }
-        if !self.csv_table_is_visible() {
+        if !self.pdf_is_active() && !self.csv_table_is_visible() {
             self.apply_pending_scroll_into_view(window, cx);
         }
         // 命令行浮层的失焦收起：它只由 Enter/Esc 清除过，点了正文之后
@@ -101,6 +101,31 @@ impl Render for Editor {
         self.sync_pending_decision_modal(window, cx);
         if self.split_parent.is_none() { self.sync_window_edited_state(window); }
 
+        let layout_theme = cx.global::<ThemeManager>().derived_theme(cx);
+        // 字号设置 + 界面缩放（⌘+/⌘-/⌘0）都套在这份派生里；派生不变时直接
+        // 复用缓存，不每帧深拷一份约 200 字段的 Theme。
+        let theme = self.cached_paint_theme(&layout_theme, cx);
+        let strings = cx.global::<I18nManager>().strings_arc();
+        let content_area = if self.pdf_is_active() {
+            self.render_git_document(cx)
+                .unwrap_or_else(|| self.render_pdf_preview(window, cx))
+        } else {
+            let text = self.render_text_document_content(&layout_theme, &theme, &strings, window, cx);
+            self.render_git_document(cx).unwrap_or(text)
+        };
+        self.render_editor_shell(content_area, &theme, window, cx)
+    }
+}
+
+impl Editor {
+    fn render_text_document_content(
+        &mut self,
+        layout_theme: &std::sync::Arc<Theme>,
+        theme: &Theme,
+        strings: &std::sync::Arc<crate::i18n::I18nStrings>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let viewport_bounds = self.scroll_handle.bounds();
         let viewport_size = viewport_bounds.size;
         self.sync_scroll_viewport(viewport_size, cx);
@@ -109,18 +134,12 @@ impl Render for Editor {
             cx,
         );
 
-        let layout_theme = cx.global::<ThemeManager>().derived_theme(cx);
-        // 字号设置 + 界面缩放（⌘+/⌘-/⌘0）都套在这份派生里；派生不变时直接
-        // 复用缓存，不每帧深拷一份约 200 字段的 Theme。
-        let theme = self.cached_paint_theme(&layout_theme, cx);
         let fonts = crate::config::EditorSettings::fonts(cx);
         let body_font_family = if fonts.markdown_family == "theme" {
             &theme.typography.body_font_family
         } else {
             &fonts.markdown_family
         };
-        let strings = cx.global::<I18nManager>().strings_arc();
-        if self.split_parent.is_none() { self.sync_window_title(window, &strings); }
         let csv_table = self.csv_table_is_visible();
 
         let d = &theme.dimensions;
@@ -234,16 +253,6 @@ impl Render for Editor {
             && !self.code_tab_active()
             && self.cross_block_selection.is_none();
         let editor = cx.entity().downgrade();
-        // 菜单树一帧一份缓存（get_menus 在平台层深拷整棵树）；macOS 原生
-        // 菜单栏下 has_menus 本就不参与行高，直接 false，不再每帧取树。
-        let window_menus = self.window_menus(cx);
-        let has_menus = window_menus
-            .as_ref()
-            .is_some_and(|menus| !menus.is_empty());
-        let titlebar_height = if self.split_parent.is_some() { 0.0 } else { custom_titlebar_height(window, d) };
-        let menu_bar_height = if self.split_parent.is_some() { 0.0 } else {
-            in_window_menu_bar_height_for_target_os(std::env::consts::OS, has_menus, d)
-        };
         let scroll_trigger_padding = (d.block_min_height * 0.75).max(16.0);
         let mut max_scroll_y = f32::from(self.scroll_handle.max_offset().y.max(px(0.0)));
         let viewport_height = f32::from(viewport_bounds.size.height.max(px(1.0)));
@@ -314,7 +323,7 @@ impl Render for Editor {
         // floor and every block wraps a character per line; keeping those
         // measurements would leave the document permanently mis-sized.
         let width_changed = self.row_stride_width != Some(centered_width);
-        let layout_changed = self.row_stride_theme.as_ref().is_none_or(|previous| !std::sync::Arc::ptr_eq(previous, &layout_theme));
+        let layout_changed = self.row_stride_theme.as_ref().is_none_or(|previous| !std::sync::Arc::ptr_eq(previous, layout_theme));
         if width_changed || layout_changed {
             self.restored_row_start = None;
             self.row_stride_cache_clears
@@ -886,14 +895,35 @@ impl Render for Editor {
             content_area
         };
 
-        let content_area = if let Some(review) = self.render_git_document(cx) {
-            review
-        } else if csv_table {
+        if csv_table {
             self.render_csv_table(&strings, window, cx)
         } else {
             content_area
                 .children(self.render_html_browser_button(&strings, theme.colors.editor_background, cx))
                 .into_any_element()
+        }
+    }
+
+    fn render_editor_shell(
+        &mut self,
+        content_area: AnyElement,
+        theme: &std::sync::Arc<Theme>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let fonts = crate::config::EditorSettings::fonts(cx);
+        let strings = cx.global::<I18nManager>().strings_arc();
+        if self.split_parent.is_none() { self.sync_window_title(window, &strings); }
+        let d = &theme.dimensions;
+        // 菜单树一帧一份缓存（get_menus 在平台层深拷整棵树）；macOS 原生
+        // 菜单栏下 has_menus 本就不参与行高，直接 false，不再每帧取树。
+        let window_menus = self.window_menus(cx);
+        let has_menus = window_menus
+            .as_ref()
+            .is_some_and(|menus| !menus.is_empty());
+        let titlebar_height = if self.split_parent.is_some() { 0.0 } else { custom_titlebar_height(window, d) };
+        let menu_bar_height = if self.split_parent.is_some() { 0.0 } else {
+            in_window_menu_bar_height_for_target_os(std::env::consts::OS, has_menus, d)
         };
         // 浮层叠在正文上而不是顶替它：以前这里直接把 content_area 换成浮层，
         // 背后的文档整块消失（⌘P / ⇧⌘P 一开就是一块灰板）。

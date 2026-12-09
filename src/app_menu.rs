@@ -302,7 +302,9 @@ pub(crate) fn restore_last_session(cx: &mut App) -> bool {
 }
 
 pub(crate) fn open_file_in_new_window(cx: &mut App, path: &Path) -> anyhow::Result<()> {
-    if crate::components::Block::is_supported_local_image_path(path) {
+    if crate::components::Block::is_supported_local_image_path(path)
+        || crate::editor::pdf_preview::is_pdf_path(path)
+    {
         let handle = open_editor_window(cx, String::new(), None);
         handle.update(cx, |editor, window, cx| {
             editor.open_workspace_file(path.to_path_buf(), window, cx);
@@ -1107,14 +1109,16 @@ fn dispatch_menu_action_after_event(action: &dyn Action, cx: &mut App) {
         // （窗口刚开、侧栏输入框）只有这条链能接到。
         let _ = with_active_editor(cx, |editor, window, cx| editor.close_active_tab(window, cx));
     } else if action.as_any().is::<FindInDocument>() {
-        let _ = with_active_editor(cx, |editor, _, cx| editor.open_document_find(cx));
+        let _ = with_active_editor(cx, |editor, window, cx| {
+            editor.on_find_in_document(&FindInDocument, window, cx)
+        });
     } else if action.as_any().is::<FindNextMatch>() {
         let _ = with_active_editor(cx, |editor, window, cx| {
-            editor.advance_search_match(false, window, cx)
+            editor.on_find_next_match(&FindNextMatch, window, cx)
         });
     } else if action.as_any().is::<FindPreviousMatch>() {
         let _ = with_active_editor(cx, |editor, window, cx| {
-            editor.advance_search_match(true, window, cx)
+            editor.on_find_previous_match(&FindPreviousMatch, window, cx)
         });
     } else if action.as_any().is::<OpenPreferences>() {
         open_preferences_window(cx);

@@ -367,10 +367,12 @@ impl Editor {
     pub(crate) fn on_find_in_document(
         &mut self,
         _: &crate::components::FindInDocument,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_document_find(cx);
+        if !self.with_pdf_view(window, cx, |view, cx| view.toggle_search(cx)) {
+            self.open_document_find(cx);
+        }
     }
 
     pub(crate) fn on_find_next_match(
@@ -379,7 +381,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.advance_search_match(false, window, cx);
+        if !self.with_pdf_view(window, cx, |view, cx| view.next_match(cx)) {
+            self.advance_search_match(false, window, cx);
+        }
     }
 
     pub(crate) fn on_find_previous_match(
@@ -388,7 +392,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.advance_search_match(true, window, cx);
+        if !self.with_pdf_view(window, cx, |view, cx| view.prev_match(cx)) {
+            self.advance_search_match(true, window, cx);
+        }
     }
 
     fn select_document_match_after_scan(&mut self, hits: Option<&[SearchHit]>, previous_range: Option<Range<usize>>) {
