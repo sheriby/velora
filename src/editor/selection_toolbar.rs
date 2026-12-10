@@ -259,6 +259,9 @@ impl Editor {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.pdf_is_active() {
+            return self.render_pdf_selection_toolbar(theme, window, cx);
+        }
         let Some(selection) = self.selection_toolbar_anchor(cx) else {
             // 这一帧没有可锚的选区：现场收掉，下一帧不再画。这里不 notify，
             // 因为本次渲染已经把工具栏去掉了，再要一帧只会多跑一遍。
@@ -329,6 +332,144 @@ impl Editor {
         }
         Some(toolbar.into_any_element())
     }
+    fn render_pdf_selection_toolbar(
+        &mut self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !crate::config::EditorSettings::show_selection_toolbar(cx)
+            || self.context_menu.is_some()
+            || self.table_insert_dialog.is_some()
+            || self.modal_is_open()
+            || self.info_dialog.is_some()
+            || self.menu_bar_open.is_some()
+            || self.quick_open.is_some()
+            || self.command_palette.is_some()
+        {
+            self.selection_toolbar = None;
+            return None;
+        }
+        let Some(selection) = self.pdf_selection_screen_bounds(cx) else {
+            self.selection_toolbar = None;
+            return None;
+        };
+        let viewport = window.viewport_size();
+        if !Self::selection_is_on_screen(selection, viewport) {
+            self.selection_toolbar = None;
+            return None;
+        }
+        let strings = cx.global::<I18nManager>().strings_arc();
+        let border = theme.dimensions.dialog_border_width * 2.0;
+        let size = Size {
+            width: px((PANEL_PADDING * 2.0 + border + BUTTON_SIZE * 3.0 + BUTTON_GAP * 2.0).ceil()),
+            height: px(PANEL_PADDING * 2.0 + border + BUTTON_SIZE),
+        };
+        let origin = Self::toolbar_origin(selection, size, viewport);
+        let state = self.selection_toolbar.get_or_insert_default();
+        state.panel_bounds = Some(Bounds::new(origin, size));
+        state.paragraph_menu_open = false;
+
+        let add_label = document_menu_label(DocumentMenuCommand::AddAnnotation, &strings);
+        let add_tooltip = match document_menu_shortcut(DocumentMenuCommand::AddAnnotation, cx) {
+            Some(shortcut) => format!("{add_label}  {shortcut}"),
+            None => add_label.clone(),
+        };
+        let copy_label = strings.preferences_shortcut_copy.clone();
+        let copy_tooltip = if cfg!(target_os = "macos") {
+            format!("{copy_label}  ⌘C")
+        } else {
+            format!("{copy_label}  Ctrl+C")
+        };
+        let highlight_label = strings.pdf_highlight.clone();
+        let highlight_tooltip = if cfg!(target_os = "macos") {
+            format!("{highlight_label}  ⌘⇧H")
+        } else {
+            format!("{highlight_label}  Ctrl+Shift+H")
+        };
+        let highlight_button = Button::new("toolbar-highlight")
+            .ghost()
+            .small()
+            .compact()
+            .w(px(BUTTON_SIZE))
+            .h(px(BUTTON_SIZE))
+            .px(px(0.0))
+            .rounded(px(theme.dimensions.menu_item_radius))
+            .flex_shrink_0()
+            .debug_selector(|| "toolbar-highlight".into())
+            .accessibility_label(highlight_label)
+            .tooltip(highlight_tooltip)
+            .child(
+                div()
+                    .relative()
+                    .text_size(px(LETTER_SIZE))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.colors.dialog_secondary_button_text)
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(-1.5))
+                            .right(px(-1.5))
+                            .top(px(8.5))
+                            .h(px(7.0))
+                            .rounded(px(2.0))
+                            .bg(theme.colors.mark_bg),
+                    )
+                    .child("A"),
+            )
+            .on_click(cx.listener(|editor, _, _, cx| {
+                editor.add_pdf_highlight_from_selection(cx);
+            }));
+        let add_button = Button::new("toolbar-add-annotation")
+            .ghost()
+            .small()
+            .compact()
+            .w(px(BUTTON_SIZE))
+            .h(px(BUTTON_SIZE))
+            .px(px(0.0))
+            .rounded(px(theme.dimensions.menu_item_radius))
+            .flex_shrink_0()
+            .debug_selector(|| "toolbar-add-annotation".into())
+            .accessibility_label(add_label)
+            .tooltip(add_tooltip)
+            .child(
+                Icon::new(IconName::MessageSquare)
+                    .small()
+                    .text_color(theme.colors.dialog_secondary_button_text),
+            )
+            .on_click(cx.listener(|editor, _, window, cx| {
+                editor.open_pdf_annotation_prompt(window, cx);
+            }));
+        let copy_button = Button::new("toolbar-copy")
+            .ghost()
+            .small()
+            .compact()
+            .w(px(BUTTON_SIZE))
+            .h(px(BUTTON_SIZE))
+            .px(px(0.0))
+            .rounded(px(theme.dimensions.menu_item_radius))
+            .flex_shrink_0()
+            .debug_selector(|| "toolbar-copy".into())
+            .accessibility_label(copy_label)
+            .tooltip(copy_tooltip)
+            .child(
+                Icon::new(IconName::Copy)
+                    .small()
+                    .text_color(theme.colors.dialog_secondary_button_text),
+            )
+            .on_click(cx.listener(|editor, _, _, cx| {
+                editor.copy_active_pdf_selection(cx);
+            }));
+        Some(
+            Self::toolbar_panel(theme, origin, size)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(highlight_button)
+                .child(add_button)
+                .child(copy_button)
+                .into_any_element(),
+        )
+    }
+
 
     fn toolbar_panel(theme: &Theme, origin: Point<Pixels>, size: Size<Pixels>) -> Stateful<Div> {
         let c = &theme.colors;

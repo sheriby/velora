@@ -82,6 +82,15 @@ pub(super) enum ContextMenuState {
         range: std::ops::Range<usize>,
         buffer_version: (u64, u64),
     },
+    PdfAnnotation {
+        position: Point<Pixels>,
+        preview_id: EntityId,
+        annotation_id: u64,
+    },
+    PdfSelection {
+        position: Point<Pixels>,
+        preview_id: EntityId,
+    },
     /// 图片块菜单：缩放、在文件管理器中显示、复制地址。
     Image {
         position: Point<Pixels>,
@@ -245,6 +254,121 @@ impl Editor {
         if buffer_version == (self.buffer.identity(), self.buffer.revision()) {
             self.replace_annotation_note(entity_id, range, None, cx);
         }
+    }
+    pub(super) fn open_pdf_annotation_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        preview_id: EntityId,
+        annotation_id: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal_is_open() {
+            return;
+        }
+        self.dismiss_contextual_overlays(cx);
+        self.close_menu_bar(cx);
+        self.context_menu = Some(ContextMenuState::PdfAnnotation {
+            position,
+            preview_id,
+            annotation_id,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn open_pdf_selection_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        preview_id: EntityId,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal_is_open() {
+            return;
+        }
+        self.dismiss_contextual_overlays(cx);
+        self.close_menu_bar(cx);
+        self.context_menu = Some(ContextMenuState::PdfSelection {
+            position,
+            preview_id,
+        });
+        cx.notify();
+    }
+
+    fn on_edit_pdf_annotation(
+        &mut self,
+        _: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ContextMenuState::PdfAnnotation {
+            preview_id,
+            annotation_id,
+            ..
+        }) = self.context_menu.as_ref() else {
+            return;
+        };
+        let (preview_id, annotation_id) = (*preview_id, *annotation_id);
+        self.close_context_menu(cx);
+        self.open_pdf_annotation_editor(preview_id, annotation_id, window, cx);
+    }
+
+    fn on_delete_pdf_annotation(
+        &mut self,
+        _: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ContextMenuState::PdfAnnotation {
+            preview_id,
+            annotation_id,
+            ..
+        }) = self.context_menu.as_ref() else {
+            return;
+        };
+        let (preview_id, annotation_id) = (*preview_id, *annotation_id);
+        self.close_context_menu(cx);
+        self.delete_pdf_annotation(preview_id, annotation_id, cx);
+    }
+
+    fn on_add_pdf_highlight_from_menu(
+        &mut self,
+        _: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ContextMenuState::PdfSelection { preview_id, .. }) = self.context_menu.as_ref() else {
+            return;
+        };
+        let preview_id = *preview_id;
+        self.close_context_menu(cx);
+        self.add_pdf_highlight_for_preview(preview_id, cx);
+    }
+
+    fn on_add_pdf_annotation_from_menu(
+        &mut self,
+        _: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ContextMenuState::PdfSelection { preview_id, .. }) = self.context_menu.as_ref() else {
+            return;
+        };
+        let preview_id = *preview_id;
+        self.close_context_menu(cx);
+        self.open_pdf_annotation_prompt_for_preview(preview_id, window, cx);
+    }
+
+    fn on_copy_pdf_selection_from_menu(
+        &mut self,
+        _: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ContextMenuState::PdfSelection { preview_id, .. }) = self.context_menu.as_ref() else {
+            return;
+        };
+        let preview_id = *preview_id;
+        self.close_context_menu(cx);
+        self.copy_pdf_selection_for_preview(preview_id, cx);
     }
 
     /// 打开图片块右键菜单。

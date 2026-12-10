@@ -280,74 +280,30 @@ impl AnchoredNote {
         cx: &App,
     ) -> AnyElement {
         let Self { block_id, note, .. } = self;
-        let theme = cx.theme();
-        let label = &cx.global::<I18nManager>().strings().annotation_input;
         let range = note.range;
         let full_text = SharedString::from(note.text);
         let id = ElementId::from((
             ElementId::from(("annotation-bubble", block_id)),
             range.start.to_string(),
         ));
-        let inset = window.rem_size() * 0.5;
-        let icon_width = window.rem_size() * 0.75;
-        let text_width = (width - inset * 3.0 - icon_width - px(2.0)).max(px(1.0));
-        let excerpt = show_text.then(|| note_excerpt(&full_text, text_width, window, cx));
-        let has_hidden_text = excerpt.as_ref() != Some(&full_text);
         let menu_editor = editor.clone();
         let menu_range = range.clone();
-
-        let button = Button::new(id.clone())
-            .debug_selector(|| "annotation-bubble".into())
-            .accessibility_label(format!("{label} {full_text}"))
-            .cursor_default()
-            .w(width)
-            .map(|button| {
-                annotation_paper(
-                    button,
-                    marker,
-                    rems(if show_text { 0.65 } else { 0.25 }),
-                    cx,
-                )
-            })
-            .hover(|style| style.border_color(theme.ring))
-            .focus(|style| style.border_color(theme.ring))
-            .when_some(excerpt, |button, excerpt| {
-                button.min_h_8().px(inset).py_1p5().child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .items_start()
-                        .gap(inset)
-                        .child(
-                            div().flex_shrink_0().pt_0p5().child(
-                                Icon::new(IconName::MessageSquare)
-                                    .with_size(icon_width)
-                                    .text_color(theme.primary),
-                            ),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .w(text_width)
-                                .flex_shrink_0()
-                                .whitespace_normal()
-                                .line_clamp(PREVIEW_LINES)
-                                .text_size(NOTE_TEXT_SIZE)
-                                .line_height(relative(1.4))
-                                .text_color(theme.foreground)
-                                .child(excerpt),
-                        ),
-                )
-            })
-            .when(!show_text, |button| {
-                button.h_6().overflow_hidden().child(
-                    Icon::new(IconName::MessageSquare)
-                        .xsmall()
-                        .text_color(theme.primary),
-                )
-            })
-            .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+        render_annotation_bubble(
+            id,
+            "annotation-bubble",
+            full_text,
+            width,
+            show_text,
+            allow_preview,
+            marker,
+            move |_, window, cx| {
+                if let Err(error) = editor.update(cx, |editor, cx| {
+                    editor.open_annotation_note(block_id, range.clone(), window, cx);
+                }) {
+                    eprintln!("打开批注失败：{error}");
+                }
+            },
+            move |event, _, cx| {
                 cx.stop_propagation();
                 if let Err(error) = menu_editor.update(cx, |editor, cx| {
                     editor.open_annotation_context_menu(
@@ -359,21 +315,93 @@ impl AnchoredNote {
                 }) {
                     eprintln!("打开批注菜单失败：{error}");
                 }
-            })
-            .on_click(move |_, window, cx| {
-                if let Err(error) = editor.update(cx, |editor, cx| {
-                    editor.open_annotation_note(block_id, range.clone(), window, cx);
-                }) {
-                    eprintln!("打开批注失败：{error}");
-                }
-            });
+            },
+            window,
+            cx,
+        )
+    }
+}
 
-        if allow_preview && has_hidden_text {
-            note_hover_preview(ElementId::from((id, "preview")), button, full_text)
-                .into_any_element()
-        } else {
-            button.into_any_element()
-        }
+#[allow(clippy::too_many_arguments)]
+pub(in crate::editor) fn render_annotation_bubble(
+    id: ElementId,
+    selector: &'static str,
+    full_text: SharedString,
+    width: Pixels,
+    show_text: bool,
+    allow_preview: bool,
+    marker: Hsla,
+    on_left_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_right_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let label = &cx.global::<I18nManager>().strings().annotation_input;
+    let inset = window.rem_size() * 0.5;
+    let icon_width = window.rem_size() * 0.75;
+    let text_width = (width - inset * 3.0 - icon_width - px(2.0)).max(px(1.0));
+    let excerpt = show_text.then(|| note_excerpt(&full_text, text_width, window, cx));
+    let has_hidden_text = excerpt.as_ref() != Some(&full_text) && !full_text.is_empty();
+
+    let button = Button::new(id.clone())
+        .debug_selector(move || selector.into())
+        .accessibility_label(format!("{label} {full_text}"))
+        .cursor_default()
+        .w(width)
+        .map(|button| {
+            annotation_paper(
+                button,
+                marker,
+                rems(if show_text { 0.65 } else { 0.25 }),
+                cx,
+            )
+        })
+        .hover(|style| style.border_color(theme.ring))
+        .focus(|style| style.border_color(theme.ring))
+        .when_some(excerpt, |button, excerpt| {
+            button.min_h_8().px(inset).py_1p5().child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_start()
+                    .gap(inset)
+                    .child(
+                        div().flex_shrink_0().pt_0p5().child(
+                            Icon::new(IconName::MessageSquare)
+                                .with_size(icon_width)
+                                .text_color(theme.primary),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .w(text_width)
+                            .flex_shrink_0()
+                            .whitespace_normal()
+                            .line_clamp(PREVIEW_LINES)
+                            .text_size(NOTE_TEXT_SIZE)
+                            .line_height(relative(1.4))
+                            .text_color(theme.foreground)
+                            .child(excerpt),
+                    ),
+            )
+        })
+        .when(!show_text, |button| {
+            button.h_6().overflow_hidden().child(
+                Icon::new(IconName::MessageSquare)
+                    .xsmall()
+                    .text_color(theme.primary),
+            )
+        })
+        .on_mouse_down(MouseButton::Right, on_right_click)
+        .on_click(on_left_click);
+
+    if allow_preview && has_hidden_text {
+        note_hover_preview(ElementId::from((id, "preview")), button, full_text).into_any_element()
+    } else {
+        button.into_any_element()
     }
 }
 

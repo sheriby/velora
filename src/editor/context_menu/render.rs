@@ -301,6 +301,8 @@ impl Editor {
                 (*position, "table-cell-context-menu-panel")
             }
             ContextMenuState::Annotation { position, .. } => (*position, "annotation-context-menu-panel"),
+            ContextMenuState::PdfAnnotation { position, .. } => (*position, "pdf-annotation-context-menu-panel"),
+            ContextMenuState::PdfSelection { position, .. } => (*position, "pdf-selection-context-menu-panel"),
             ContextMenuState::Image { position, .. } => (*position, "image-context-menu-panel"),
             ContextMenuState::Document { .. } => return None,
         };
@@ -481,6 +483,37 @@ impl Editor {
                     vec![
                         row(&strings.annotation_delete, writable, false, Self::on_delete_annotation)
                             .icon(trash),
+                    ]
+                }
+                ContextMenuState::PdfAnnotation { preview_id, annotation_id, .. } => {
+                    target_focus = self.pdf_preview_focus_handle(*preview_id, cx);
+                    let has_note = self.pdf_annotation_has_note(*preview_id, *annotation_id, cx);
+                    let primary_label = if has_note {
+                        &strings.annotation_edit
+                    } else {
+                        &strings.annotation_command
+                    };
+                    let delete_label = if has_note {
+                        &strings.annotation_delete
+                    } else {
+                        &strings.pdf_delete_highlight
+                    };
+                    vec![
+                        row(primary_label, true, false, Self::on_edit_pdf_annotation)
+                            .icon(Icon::new(IconName::MessageSquare)),
+                        row(delete_label, true, false, Self::on_delete_pdf_annotation)
+                            .icon(trash),
+                    ]
+                }
+                ContextMenuState::PdfSelection { preview_id, .. } => {
+                    target_focus = self.pdf_preview_focus_handle(*preview_id, cx);
+                    vec![
+                        row(&strings.pdf_highlight, true, false, Self::on_add_pdf_highlight_from_menu)
+                            .icon(Icon::new(IconName::PencilLine)),
+                        row(&strings.annotation_command, true, false, Self::on_add_pdf_annotation_from_menu)
+                            .icon(Icon::new(IconName::MessageSquare)),
+                        row(&strings.preferences_shortcut_copy, true, false, Self::on_copy_pdf_selection_from_menu)
+                            .icon(Icon::new(IconName::Copy)),
                     ]
                 }
                 ContextMenuState::Image {

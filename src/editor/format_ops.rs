@@ -87,6 +87,9 @@ impl Editor {
         if self.modal_is_open() {
             return false;
         }
+        if self.pdf_is_active() {
+            return self.open_pdf_annotation_prompt(window, cx);
+        }
         let strings = cx.global::<I18nManager>().strings_arc();
         if !EditorSettings::critic_markup(cx)
             && self.view_mode == ViewMode::Rendered
@@ -535,6 +538,12 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.pdf_is_active() {
+            if self.add_pdf_highlight_from_selection(cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         self.handle_inline_format_capture(InlineFormat::Highlight, window, cx);
     }
 
