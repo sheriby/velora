@@ -140,6 +140,7 @@ fn isolated_window_frame_config(test_name: &str) -> (PathBuf, crate::config::Tes
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn quitting_the_app_remembers_each_window_frame(cx: &mut TestAppContext) {
     let (root, _root_guard) = isolated_window_frame_config("window-frame-quit");
     // roadmap A2：⌘Q 也必须记住窗口位置与大小。此前只有关闭单窗口才落盘，
@@ -180,6 +181,7 @@ async fn quitting_the_app_remembers_each_window_frame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn platform_close_remembers_the_window_frame(cx: &mut TestAppContext) {
     let (root, _root_guard) = isolated_window_frame_config("window-frame-platform-close");
     // 平台自己发起的关闭（macOS 红灯）不经过应用内任何关闭入口，
@@ -217,6 +219,7 @@ async fn platform_close_remembers_the_window_frame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn resizing_the_window_records_the_frame_without_quitting(cx: &mut TestAppContext) {
     let (root, _root_guard) = isolated_window_frame_config("window-frame-resize");
     // 窗口位置/大小不能只在关窗/退出时落盘：强杀进程、平台关闭回调缺位、或调完
@@ -252,6 +255,7 @@ async fn resizing_the_window_records_the_frame_without_quitting(cx: &mut TestApp
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn window_open_position_setting_controls_how_windows_open(cx: &mut TestAppContext) {
     let (root, _root_guard) = isolated_window_frame_config("window-open-position");
     // 锁定设置语义：「记住上次位置」恢复 frame 的位置+大小；「居中打开」只把
@@ -309,6 +313,7 @@ async fn window_open_position_setting_controls_how_windows_open(cx: &mut TestApp
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn window_frame_from_a_missing_display_keeps_its_size(cx: &mut TestAppContext) {
     let (root, _root_guard) = isolated_window_frame_config("window-frame-missing-display");
     // 副屏拔掉/分辨率变小后，记住的 frame 中心点落在任何显示器之外。gpui 的
@@ -392,6 +397,7 @@ fn every_svg_icon_sets_its_own_text_color() {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn close_window_menu_action_closes_only_active_editor_window(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
 
@@ -419,6 +425,7 @@ async fn close_window_menu_action_closes_only_active_editor_window(cx: &mut Test
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn app_menu_opened_windows_activate_and_close_independently(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
 
@@ -458,6 +465,7 @@ async fn app_menu_opened_windows_activate_and_close_independently(cx: &mut TestA
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn app_menu_opened_file_window_reinstalls_close_guard_after_registration(
     cx: &mut TestAppContext,
 ) {
@@ -573,6 +581,7 @@ async fn app_menu_opened_dirty_window_close_guard_prompts_only_that_window(
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn quit_application_allows_clean_editor_windows_to_quit(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
 
@@ -642,6 +651,7 @@ async fn quit_application_prompts_dirty_editor_without_quitting(cx: &mut TestApp
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn windows_fallback_close_window_dispatch_closes_target_editor_window(
     cx: &mut TestAppContext,
 ) {
@@ -666,6 +676,7 @@ async fn windows_fallback_close_window_dispatch_closes_target_editor_window(
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn window_close_action_closes_current_editor_before_global_menu_route(
     cx: &mut TestAppContext,
 ) {

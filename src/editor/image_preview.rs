@@ -688,6 +688,7 @@ mod theme_tests {
     }
 
     #[gpui::test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn audit_mer03_original_size_of_a_wide_diagram_keeps_native_coordinates(cx: &mut TestAppContext) {
         cx.update(|cx| {
             crate::i18n::I18nManager::init(cx);

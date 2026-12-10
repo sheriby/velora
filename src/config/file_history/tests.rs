@@ -518,6 +518,7 @@ fn manual_checkpoint_is_immediate_and_promotes_identical_automatic_content() {
 }
 
 #[test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 fn history_preferences_are_persisted_with_the_requested_defaults() {
     fixture(|path| {
         crate::config::load_or_create_app_preferences().expect("创建配置");

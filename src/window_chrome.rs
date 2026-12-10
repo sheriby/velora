@@ -591,6 +591,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     #[allow(unexpected_cfgs)]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn macos_content_view_keeps_mouse_drags_for_document_tabs() {
         use cocoa::appkit::NSView;
         use cocoa::base::nil;

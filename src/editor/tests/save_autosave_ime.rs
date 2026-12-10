@@ -1274,6 +1274,7 @@ fn edit_first_block(editor: &gpui::Entity<Editor>, cx: &mut VisualTestContext, t
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn recovery_checkpoints_keep_up_before_file_autosave_is_due(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
     let root = isolated_doc_dir(cx, "early-recovery");

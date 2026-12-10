@@ -647,6 +647,7 @@
 
     #[cfg(target_os = "macos")]
     #[test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn mac_platform_text_system_applies_per_run_font_size() {
         // 真实 CoreText 的逐段字号：步进必须按字号缩放，且 ShapedRun 要带上字号
         // 供绘制取用（测试平台的 NoopTextSystem 只是模拟这条契约）。

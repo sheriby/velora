@@ -210,6 +210,7 @@ async fn update_flow_check_result_preserves_newer_info_dialog(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn update_flow_clean_document_reaches_installer_once(cx: &mut TestAppContext) {
     let mut flow = UpdateFlow::new(cx);
     flow.check();
@@ -231,6 +232,7 @@ async fn update_flow_clean_document_reaches_installer_once(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn update_flow_saves_dirty_document_before_installing(cx: &mut TestAppContext) {
     let mut flow = UpdateFlow::new(cx);
     let expected = flow.edit();
@@ -277,6 +279,7 @@ async fn update_flow_cancel_preserves_document_without_installing(cx: &mut TestA
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn update_flow_checksum_failure_can_retry(cx: &mut TestAppContext) {
     let mut flow = UpdateFlow::new(cx);
     flow.backend.corrupt_download.store(true, Ordering::Relaxed);
@@ -301,6 +304,7 @@ async fn update_flow_checksum_failure_can_retry(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn update_flow_installer_failure_restores_retry(cx: &mut TestAppContext) {
     let mut flow = UpdateFlow::new(cx);
     flow.backend.fail_install.store(true, Ordering::Relaxed);

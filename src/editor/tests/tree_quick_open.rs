@@ -581,6 +581,7 @@ async fn source_mappings_align_with_the_real_document_text(cx: &mut TestAppConte
 /// 都会指错块。整篇 source mapping 重建是 O(文档)（1 MiB 实测一次 227ms），大纲跟随
 /// 滚动每帧都在调用链上，所以这条同时是个成本闸门。
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn clicking_an_outline_heading_keeps_that_heading_highlighted_after_scrolling(
     cx: &mut TestAppContext,
 ) {

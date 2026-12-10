@@ -264,6 +264,7 @@ fn registry_index(id: &str) -> usize {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn the_palette_runs_the_inline_format_commands(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
     for (id, document, selection, expected) in [

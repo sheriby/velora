@@ -430,6 +430,7 @@
     }
 
     #[gpui::test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     async fn shortcut_page_edit_cancel_and_reset_remain_usable(cx: &mut TestAppContext) {
         init_preferences_test_app(cx);
         let handle = cx.update(|cx| {
@@ -1211,6 +1212,7 @@
     }
 
     #[test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn saving_preferences_window_preserves_language() {
         let root = std::env::temp_dir().join(format!(
             "velora-preferences-window-{}",
@@ -1631,6 +1633,7 @@
     /// 改动」的绿色样式。此前 apply_saved_preferences 回写 saved_* 快照时漏了
     /// 这两个字段，保存后 has_unsaved_changes() 恒为真，看起来像保存没反应。
     #[gpui::test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     async fn saving_sidebar_startup_options_clears_dirty_state(cx: &mut TestAppContext) {
         init_preferences_test_app(cx);
         let handle = cx.update(|cx| {
@@ -1686,6 +1689,7 @@
     /// 保存成功后必须在固定保存区给出可见反馈；再次修改后旧的反馈要消失，
     /// 否则用户分不清当前改动到底存没存。
     #[gpui::test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     async fn saving_preferences_shows_a_visible_saved_state(cx: &mut TestAppContext) {
         init_preferences_test_app(cx);
         let handle = cx.update(|cx| {
@@ -1854,6 +1858,7 @@ async fn installing_settings_reads_the_config_file_once(cx: &mut gpui::TestAppCo
     /// 建议 23）：配置目录只读时若不回滚，界面已切、报了错、重启又变回来。
     #[gpui::test]
     #[cfg(unix)]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     async fn apply_configured_theme_rolls_back_when_persist_fails(cx: &mut TestAppContext) {
         use std::os::unix::fs::PermissionsExt;
 
@@ -1931,6 +1936,7 @@ async fn installing_settings_reads_the_config_file_once(cx: &mut gpui::TestAppCo
     /// 传进来的空表就此盖上用户配的这一段——同上那条的丢数据那一半，且更难发现：
     /// 用户改一次设置，config.toml 里那段就没了。
     #[gpui::test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     async fn saving_preferences_keeps_hand_configured_status_bar_buttons(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -2037,6 +2043,7 @@ async fn installing_settings_reads_the_config_file_once(cx: &mut gpui::TestAppCo
     }
 
     #[gpui::test]
+    #[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
     fn file_history_preferences_controls_save_and_apply_all_three_values(cx: &mut TestAppContext) {
         let root = std::env::temp_dir().join(format!("velora-history-preferences-{}", uuid::Uuid::new_v4()));
         let _config = crate::config::override_test_config_root(&root);
@@ -2119,6 +2126,7 @@ fn selection_toolbar_defaults_on_and_round_trips_off() {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn selection_toolbar_preferences_save_and_apply(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("velora-selection-toolbar-{}", uuid::Uuid::new_v4()));
     let _guard = crate::config::override_test_config_root(&root);
@@ -2155,6 +2163,7 @@ async fn selection_toolbar_preferences_save_and_apply(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn hidden_markdown_markers_preferences_save_and_apply(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("velora-hidden-markers-{}", uuid::Uuid::new_v4()));
     let _guard = crate::config::override_test_config_root(&root);
@@ -2193,6 +2202,7 @@ async fn hidden_markdown_markers_preferences_save_and_apply(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 fn critic_markup_preference_is_a_persistent_switch(cx: &mut TestAppContext) {
     use gpui_kit::test::TestWindowExt as _;
 
@@ -2237,6 +2247,7 @@ fn critic_markup_preference_is_a_persistent_switch(cx: &mut TestAppContext) {
 
 /// 网络代理：文件页的输入框要出现在页面上，保存后落盘，并进入运行时设置。
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 fn network_proxy_field_saves_to_the_preferences_file(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("velora-proxy-prefs-{}", uuid::Uuid::new_v4()));
     let _config = crate::config::override_test_config_root(&root);
@@ -2318,6 +2329,7 @@ fn folder_icon_style_defaults_to_blue_and_preserves_a_saved_choice() {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 fn folder_icon_style_select_respects_save_cancel_and_reopening(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("velora-folder-icons-{}", uuid::Uuid::new_v4()));
     let _config = crate::config::override_test_config_root(&root);
@@ -2540,6 +2552,7 @@ fn shortcut_keycaps_distinguish_forward_and_backward_delete() {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 fn saving_preferences_preserves_kit_keys_and_replaces_only_editor_shortcuts(
     cx: &mut TestAppContext,
 ) {

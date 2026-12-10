@@ -468,6 +468,7 @@ fn select_all_and_copy(cx: &mut gpui::VisualTestContext) {
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn reported_documents_copy_markdown_through_the_actual_shortcut(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
     for name in [
@@ -744,6 +745,7 @@ async fn item01_and_item08_original_encoded_files_survive_an_edit_and_save(
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 async fn item03_applying_formula_edits_preserves_tail_text_and_neighboring_formulas(
     cx: &mut TestAppContext,
 ) {

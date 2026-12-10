@@ -738,6 +738,7 @@ async fn audit_retired_workspace_search_skips_its_files(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+#[ignore = "慢用例（>1s）：本地默认跳过，CI 跑"]
 fn pdf_and_markdown_can_share_a_split_workspace(cx: &mut TestAppContext) {
     init(cx);
     let directory = crate::editor::pdf_preview::PdfTestDirectory::new();
