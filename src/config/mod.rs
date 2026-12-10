@@ -93,7 +93,7 @@ pub(crate) fn write_config_bytes_atomic(path: &Path, contents: &[u8]) -> std::io
     restrict_config_file_to_owner(&temp)?;
     file.write_all(contents)?;
     // rename 前落稳内容，避免断电后留下已替换名称的空配置。
-    file.sync_all()?;
+    sync_file_for_durability(&file)?;
     drop(file);
     match std::fs::rename(&temp, path) {
         Ok(()) => {
@@ -109,6 +109,22 @@ pub(crate) fn write_config_bytes_atomic(path: &Path, contents: &[u8]) -> std::io
     }
 }
 
+/// 将已写入临时文件的数据刷到磁盘（判据单点）。
+///
+/// 测试构建跳过真实 `sync_all`：macOS APFS 上每次刷盘都会阻塞存储栈，导致大量配置与
+/// 保存测试退化为串行 I/O 慢用例；生产构建仍严格刷盘。
+pub(crate) fn sync_file_for_durability(file: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(not(test))]
+    {
+        file.sync_all()
+    }
+    #[cfg(test)]
+    {
+        let _ = file;
+        Ok(())
+    }
+}
+
 /// rename 成功后对父目录做一次 sync（评审 P171，判据单点）。
 ///
 /// rename 的原子性只保证「旧或新二选一」，不保证「新」一定落盘：目录项变更
@@ -119,9 +135,10 @@ pub(crate) fn write_config_bytes_atomic(path: &Path, contents: &[u8]) -> std::io
 ///
 /// macOS 的 fsync 不等价 F_FULLFSYNC（语义更弱），std 不暴露 fcntl，这里是
 /// 尽力而为；Windows 刷目录句柄要 FILE_FLAG_BACKUP_SEMANTICS 打开，std
-/// 没有通道，保持现状（NTFS 的元数据经日志提交）。
+/// 没有通道，保持现状（NTFS 的元数据经日志提交）。测试构建与 `sync_file_for_durability`
+/// 同口径跳过真实刷盘。
 pub(crate) fn sync_parent_directory_after_rename(path: &Path) {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(test)))]
     {
         let Some(parent) = path.parent() else { return };
         if let Err(error) =
@@ -130,7 +147,7 @@ pub(crate) fn sync_parent_directory_after_rename(path: &Path) {
             eprintln!("同步父目录失败 '{}': {error}", parent.display());
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(not(all(unix, not(test))))]
     let _ = path;
 }
 

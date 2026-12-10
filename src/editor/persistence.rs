@@ -135,7 +135,7 @@ impl StagedDocumentWrite {
             file.set_permissions(permissions)?;
         }
         file.write_all(contents)?;
-        file.sync_all()?;
+        crate::config::sync_file_for_durability(&file)?;
         drop(file);
         #[cfg(test)]
         EXTERNAL_WRITE_AFTER_STAGE.with_borrow_mut(|target| -> std::io::Result<()> {

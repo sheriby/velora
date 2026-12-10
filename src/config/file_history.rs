@@ -449,7 +449,7 @@ fn record_snapshot(
     let mut metadata_written = false;
     let result = (|| {
         snapshot.write_all(payload)?;
-        snapshot.sync_all()?;
+        crate::config::sync_file_for_durability(&snapshot)?;
         drop(snapshot);
         write_metadata(&path, source, now)?;
         metadata_written = true;

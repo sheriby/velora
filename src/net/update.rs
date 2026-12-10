@@ -394,7 +394,7 @@ pub(crate) fn download_package(
             .error_for_status()?;
         let mut file = fs::File::create(&partial)?;
         receive_package(response, package, &mut file, cancelled, &mut progress)?;
-        file.sync_all()?;
+        crate::config::sync_file_for_durability(&file)?;
         fs::rename(&partial, &target)?;
         Ok(target)
     })();
