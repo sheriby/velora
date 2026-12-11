@@ -1,4 +1,5 @@
 use super::*;
+use std::cmp::Ordering;
 
 impl WorkspaceTreeNode {
     pub(crate) fn kind_dir(&self) -> bool {
@@ -325,8 +326,9 @@ pub(super) fn sort_workspace_children(children: &mut [WorkspaceTreeNode], sort: 
     // the key (roadmap D2). 排序键里的变体只在同一种偏好下互比。
     children.sort_by_cached_key(|node| {
         let is_file = !matches!(node.kind, WorkspaceTreeKind::Directory(_));
+        let name_key = || NaturalName(node.label.to_lowercase());
         let key = match sort {
-            TreeSortPreference::Name => TreeSortKey::Label(node.label.to_lowercase()),
+            TreeSortPreference::Name => TreeSortKey::Label(name_key()),
             TreeSortPreference::ModifiedTime => {
                 // Newest first; missing metadata sorts last（Reverse(None) 最大）。
                 let modified = fs::metadata(tree_node_path(node))
@@ -339,7 +341,7 @@ pub(super) fn sort_workspace_children(children: &mut [WorkspaceTreeNode], sort: 
                     .extension()
                     .map(|extension| extension.to_string_lossy().into_owned())
                     .unwrap_or_default(),
-                node.label.to_lowercase(),
+                name_key(),
             )),
         };
         (is_file, key)
@@ -349,9 +351,61 @@ pub(super) fn sort_workspace_children(children: &mut [WorkspaceTreeNode], sort: 
 /// 排序键：同一次排序里只会出现同一种偏好的变体。
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum TreeSortKey {
-    Label(String),
+    Label(NaturalName),
     Time(std::cmp::Reverse<Option<std::time::SystemTime>>),
-    Type((String, String)),
+    Type((String, NaturalName)),
+}
+
+#[derive(PartialEq, Eq)]
+struct NaturalName(String);
+
+impl PartialOrd for NaturalName {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for NaturalName {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let mut left = self.0.as_bytes();
+        let mut right = other.0.as_bytes();
+        while let (Some((left_byte, left_rest)), Some((right_byte, right_rest))) =
+            (left.split_first(), right.split_first())
+        {
+            let order = if left_byte.is_ascii_digit() && right_byte.is_ascii_digit() {
+                let (left_number, left_suffix) = split_name_number(left);
+                let (right_number, right_suffix) = split_name_number(right);
+                left = left_suffix;
+                right = right_suffix;
+                // 先比有效位数，再比同位数的数字，文件名里的长编号不受整数位宽限制。
+                left_number
+                    .len()
+                    .cmp(&right_number.len())
+                    .then_with(|| left_number.cmp(right_number))
+            } else {
+                left = left_rest;
+                right = right_rest;
+                left_byte.cmp(right_byte)
+            };
+            if !order.is_eq() {
+                return order;
+            }
+        }
+
+        // 数值与文字都相同才按补零后的长度打破平局，例如「第1课」先于「第01课」。
+        left.len()
+            .cmp(&right.len())
+            .then_with(|| self.0.len().cmp(&other.0.len()))
+            .then_with(|| self.0.cmp(&other.0))
+    }
+}
+
+fn split_name_number(name: &[u8]) -> (&[u8], &[u8]) {
+    let digits = name.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let (number, suffix) = name.split_at(digits);
+    let leading_zeroes = number.iter().take_while(|&&byte| byte == b'0').count();
+    let (_, significant) = number.split_at(leading_zeroes);
+    (significant, suffix)
 }
 
 

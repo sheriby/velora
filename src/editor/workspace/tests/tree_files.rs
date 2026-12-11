@@ -101,6 +101,46 @@ fn workspace_scan_includes_markdown_and_code_files() {
 }
 
 #[test]
+fn workspace_scan_compares_numbered_names_by_value() {
+    let root = std::env::temp_dir().join(format!("velora-numbered-tree-{}", uuid::Uuid::new_v4()));
+    for directory in ["第10课", "第2课", "第24课", "第1课", "第01课"] {
+        fs::create_dir_all(root.join(directory)).expect("创建课程目录");
+    }
+    for file in ["讲义第2课第10节.md", "讲义第2课第2节.md", "讲义第1课.txt"] {
+        fs::write(root.join(file), "").expect("创建讲义");
+    }
+    let scan_labels = |sort| {
+        scan_workspace_dir_level(&root, sort)
+            .expect("扫描文件树的一层")
+            .children
+            .into_iter()
+            .map(|node| node.label)
+            .collect::<Vec<_>>()
+    };
+    let by_name = scan_labels(TreeSortPreference::Name);
+    let by_type = scan_labels(TreeSortPreference::Type);
+    fs::remove_dir_all(root).expect("清理夹具");
+
+    assert_eq!(
+        (by_name, by_type),
+        (
+            [
+                "第1课", "第01课", "第2课", "第10课", "第24课",
+                "讲义第1课.txt", "讲义第2课第2节.md", "讲义第2课第10节.md",
+            ]
+            .map(String::from)
+            .to_vec(),
+            [
+                "第1课", "第01课", "第2课", "第10课", "第24课",
+                "讲义第2课第2节.md", "讲义第2课第10节.md", "讲义第1课.txt",
+            ]
+            .map(String::from)
+            .to_vec(),
+        )
+    );
+}
+
+#[test]
 fn workspace_tree_first_load_reads_only_root_children() {
     let root = std::env::temp_dir().join(format!("velora-wide-tree-{}", uuid::Uuid::new_v4()));
     for index in 0..32 {
