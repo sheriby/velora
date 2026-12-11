@@ -77,9 +77,13 @@ pub(crate) fn tree_node_path(node: &WorkspaceTreeNode) -> &Path {
 /// 内部目录既不进侧栏，也不进搜索与索引的文件清单。
 pub(crate) const SKIPPED_DIR_NAMES: [&str; 3] = [".git", "node_modules", ".worktrees"];
 
-fn is_skipped_dir(name: &std::ffi::OsStr) -> bool {
-    name.to_str()
-        .is_some_and(|name| SKIPPED_DIR_NAMES.contains(&name))
+fn is_skipped_workspace_name(name: &std::ffi::OsStr, skip_directory_names: bool) -> bool {
+    name.to_str().is_some_and(|name| {
+        (skip_directory_names && SKIPPED_DIR_NAMES.contains(&name))
+            || [".DS_Store", "Thumbs.db"]
+                .iter()
+                .any(|metadata| name.eq_ignore_ascii_case(metadata))
+    })
 }
 
 fn is_build_dir(name: &std::ffi::OsStr) -> bool {
@@ -113,7 +117,7 @@ fn workspace_path_visible(root: &Path, path: &Path) -> bool {
     path.strip_prefix(root).is_ok_and(|relative| {
         relative
             .components()
-            .all(|component| !is_skipped_dir(component.as_os_str()))
+            .all(|component| !is_skipped_workspace_name(component.as_os_str(), true))
     })
 }
 
@@ -147,13 +151,14 @@ pub(super) fn read_workspace_path_update(
     } else {
         path.clone()
     };
+    let visible = workspace_path_visible(root, &actual_path);
     let node = metadata
         .as_ref()
         .filter(|metadata| metadata.is_file() || metadata.is_dir())
-        .filter(|_| workspace_path_visible(root, &actual_path))
+        .filter(|_| visible)
         .map(|metadata| workspace_entry_node(actual_path.clone(), metadata.is_dir()));
     let indexed = update_index
-        && workspace_path_visible(root, &actual_path)
+        && visible
         && actual_path.strip_prefix(root).is_ok_and(|relative| {
             relative
                 .components()
@@ -281,12 +286,13 @@ fn scan_workspace_dir_until(
         let entry = entry?;
         let entry_path = entry.path();
         let file_type = entry.file_type()?;
+        let name = entry.file_name();
+        if is_skipped_workspace_name(&name, file_type.is_dir()) {
+            continue;
+        }
         if file_type.is_dir() {
-            if is_skipped_dir(&entry.file_name()) {
-                continue;
-            }
             // 构建产物可能有数十万项：目录可见，但只有明确展开后才读下一层。
-            children.push(if depth > 1 && !is_build_dir(&entry.file_name()) {
+            children.push(if depth > 1 && !is_build_dir(&name) {
                 scan_workspace_dir_until(&entry_path, sort, depth - 1)?
             } else {
                 workspace_entry_node(entry_path, true)
@@ -414,7 +420,7 @@ fn split_name_number(name: &[u8]) -> (&[u8], &[u8]) {
 /// 漂移。文本类消费方自己过滤（`workspace_text_files` 只要 Markdown + 代码）。
 ///
 /// 用 ripgrep 的 walker 并行走盘，但关掉 gitignore / 隐藏文件 / `.ignore` 规则：
-/// 内部目录共用 `SKIPPED_DIR_NAMES`；构建目录虽在侧栏可展开，仍不进入全局名单，
+/// 内部目录和系统元数据沿用侧栏的名称判据；构建目录虽在侧栏可展开，仍不进入全局名单，
 /// 避免每次工作区刷新都遍历大量产物。结果排序后再返回，保证同一目录的顺序稳定。
 ///
 /// 调用方负责在后台执行：~35 万文件的目录一次走盘要几秒。
@@ -447,7 +453,8 @@ pub(crate) fn collect_workspace_files_on_disk_reporting_skips(
         // 根目录自己不受跳过名单影响：工作区就叫 target 时也要能扫。
         .filter_entry(|entry| {
             entry.depth() == 0
-                || (!is_skipped_dir(entry.file_name()) && !is_build_dir(entry.file_name()))
+                || (!is_skipped_workspace_name(entry.file_name(), true)
+                    && !is_build_dir(entry.file_name()))
         })
         .build_parallel();
     walker.run(|| {

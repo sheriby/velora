@@ -218,6 +218,58 @@ async fn workspace_tree_opening_one_file_does_not_start_a_global_walk(cx: &mut T
 }
 
 #[test]
+fn workspace_scans_exclude_system_metadata_but_keep_project_dotfiles() {
+    use super::super::file_tree::read_workspace_path_update;
+
+    let root = std::env::temp_dir().join(format!("velora-system-files-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(root.join("nested")).expect("创建工作区");
+    let root = crate::file_url::canonical_path(root);
+    let nested = root.join("nested");
+    let root_metadata = [".DS_Store", "Thumbs.db"];
+    let nested_metadata = [".ds_store", "thumbs.db"];
+    for (folder, metadata) in [(&root, root_metadata), (&nested, nested_metadata)] {
+        for name in metadata {
+            fs::write(folder.join(name), "系统元数据").expect("创建系统元数据文件");
+        }
+    }
+    fs::write(root.join(".gitignore"), "drafts/").expect("创建项目配置文件");
+    fs::write(nested.join(".env"), "MODE=local").expect("创建项目配置文件");
+
+    let root_tree = scan_workspace_dir(&root, TreeSortPreference::Name).expect("扫描根目录");
+    let nested_tree = scan_workspace_dir_level(&nested, TreeSortPreference::Name).expect("展开目录");
+    let files = collect_workspace_files_on_disk(&root);
+    let updates = nested_metadata.map(|name| {
+        let update = read_workspace_path_update(&root, nested.join(name), true)
+            .expect("读取文件变动");
+        (update.node.is_some(), !update.files.is_empty())
+    });
+    fs::remove_dir_all(&root).expect("清理夹具");
+
+    let has_metadata = |tree: &WorkspaceTreeNode, metadata: [&str; 2]| {
+        tree.children
+            .iter()
+            .any(|node| metadata.contains(&node.label.as_str()))
+    };
+    assert_eq!(
+        (
+            has_metadata(&root_tree, root_metadata),
+            has_metadata(&nested_tree, nested_metadata),
+            files,
+            updates,
+        ),
+        (
+            false,
+            false,
+            vec![root.join(".gitignore"), nested.join(".env")],
+            [(false, false); 2],
+        ),
+        "根目录、展开目录、搜索名单和增量刷新应共用排除规则"
+    );
+    assert!(root_tree.children.iter().any(|node| node.label == ".gitignore"));
+    assert!(nested_tree.children.iter().any(|node| node.label == ".env"));
+}
+
+#[test]
 fn workspace_tree_lists_build_directories_without_scanning_their_contents() {
     let root = std::env::temp_dir().join(format!("velora-build-dirs-{}", uuid::Uuid::new_v4()));
     for parent in [&root, &root.join("nested")] {
