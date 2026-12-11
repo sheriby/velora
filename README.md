@@ -126,7 +126,7 @@ GitHub Releases displays the SHA-256 digest next to each package. Compare it wit
 After installation on macOS or Windows, you can set Velora as the default app for `.md` and `.markdown` files.
 
 - **macOS** — select a file in Finder, open **Get Info**, and choose Velora under **Open with**. Click **Change All** to apply the choice to that file type. To add a desktop shortcut, choose **Velora → Create Desktop Shortcut**.
-- **Windows** — open **Settings → Apps → Default apps**, search for Velora, and select the file extension. To add a desktop shortcut, select **创建桌面快捷方式** (Create Desktop Shortcut) in the installer.
+- **Windows** — open **Settings → Apps → Default apps**, search for Velora, and select the file extension. To add a desktop shortcut, check the optional box on the installer's component selection screen.
 
 ## ⚙️ Configuration
 
