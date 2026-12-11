@@ -345,7 +345,10 @@ impl Editor {
                 // 句柄还被上一个写者独占，而很多平台这一次事件就是最后一次，
                 // 于是界面永远停在旧内容上，用户连一句为什么都拿不到。
                 // 现在：先说清这一趟为什么没刷，再补一次短延时的复查。
-                self.note_unreadable_external_change(&path, &error, cx);
+                // 删除和原子替换都可能暂时读不到文件；路径消失由文件树的增量刷新处理。
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    self.note_unreadable_external_change(&path, &error, cx);
+                }
                 if may_recheck {
                     self.schedule_external_change_recheck(path, cx);
                 }

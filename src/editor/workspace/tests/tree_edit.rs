@@ -40,6 +40,70 @@ fn select_all_key() -> &'static str {
     }
 }
 
+#[gpui::test]
+async fn deleting_the_active_file_from_the_tree_removes_its_row_and_tab(cx: &mut TestAppContext) {
+    let (editor, cx, root) = tree_fixture(cx);
+    let active = root.join("active.md");
+    let remaining = root.join("remaining.md");
+    fs::write(&active, "待删除正文").expect("创建活动文件");
+    fs::write(&remaining, "保留正文").expect("创建备用文件");
+    cx.update(|window, cx| {
+        crate::config::EditorSettings::init(cx, true);
+        crate::config::EditorSettings::set_delete_policy(cx, crate::config::DeletePolicy::Permanent);
+        editor.update(cx, |editor, cx| {
+            editor.open_workspace_file(remaining.clone(), window, cx);
+        });
+    });
+    redraw(cx);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.open_workspace_file(active.clone(), window, cx);
+            editor.refresh_workspace_tree(cx);
+        });
+    });
+    redraw(cx);
+    assert_eq!(
+        editor.read_with(cx, |editor, _| editor.file_path.clone()),
+        Some(active.clone())
+    );
+    let selector = |path: &PathBuf| {
+        let id = super::super::file_node_id(path);
+        let hash = super::super::stable_node_hash(&id);
+        Box::leak(format!("workspace-node-{hash}").into_boxed_str()) as &'static str
+    };
+    let active_row = selector(&active);
+    let remaining_row = selector(&remaining);
+    let position = cx.debug_bounds(active_row).expect("活动文件行").center();
+    cx.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(position, MouseButton::Right, Modifiers::none());
+    redraw(cx);
+    let delete = workspace_menu_action_bounds(cx, WorkspaceMenuAction::Delete)
+        .expect("删除菜单项");
+    cx.simulate_click(delete.center(), Modifiers::none());
+    redraw(cx);
+    let confirm = cx
+        .debug_bounds("editor-modal-button-0")
+        .expect("删除确认按钮");
+    cx.simulate_click(confirm.center(), Modifiers::none());
+    redraw(cx);
+
+    assert!(!active.exists(), "确认后应删除活动文件");
+    assert!(
+        cx.debug_bounds(active_row).is_none(),
+        "文件树应移除已删除的文件行"
+    );
+    assert!(
+        cx.debug_bounds(remaining_row).is_some(),
+        "文件树仍应显示其他文件"
+    );
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.file_path.as_ref(), Some(&remaining));
+        assert!(
+            editor.workspace.open_documents.iter().all(|tab| tab.path != active)
+        );
+    });
+}
+
 #[test]
 fn tree_names_allow_extensions_and_unicode_but_reject_move_paths() {
     for name in ["笔记.md", "script.py", ".env", "README", "目录 📝"] {

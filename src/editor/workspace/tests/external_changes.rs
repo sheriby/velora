@@ -94,7 +94,7 @@ async fn an_external_edit_lands_in_the_view_with_the_same_size_and_mtime(
 /// 没了，新文件的时间戳还可能被贴回旧的。删除那一次事件读不到内容，必须让后面的
 /// 重建事件把新内容接上。
 #[gpui::test]
-async fn a_deleted_then_recreated_file_refreshes_the_view(cx: &mut TestAppContext) {
+async fn deleting_and_recreating_the_active_file_keeps_the_tree_available(cx: &mut TestAppContext) {
     cx.update(|cx| {
         crate::i18n::I18nManager::init(cx);
         crate::theme::ThemeManager::init(cx);
@@ -108,6 +108,8 @@ async fn a_deleted_then_recreated_file_refreshes_the_view(cx: &mut TestAppContex
     let root = crate::file_url::canonical_path(&root);
     let path = root.join("note.md");
     fs::write(&path, "# 原文\n").unwrap();
+    let sibling = root.join("sibling.md");
+    fs::write(&sibling, "# 其他文件\n").unwrap();
     cx.on_quit({
         let root = root.clone();
         move || {
@@ -126,15 +128,26 @@ async fn a_deleted_then_recreated_file_refreshes_the_view(cx: &mut TestAppContex
     cx.run_until_parked();
 
     fs::remove_file(&path).unwrap();
-    // 删除事件：这一趟读不到内容，界面保持最后一版（不能把正文清空）。
-    cx.update(|_window, cx| {
-        editor.update(cx, |editor, cx| {
-            editor.reload_externally_changed_document(&path, cx)
-        })
-    });
+    editor.update(cx, |editor, cx| editor.on_watched_path_changed(&path, cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
     editor.read_with(cx, |editor, cx| {
         assert_eq!(editor.document.markdown_text(cx), "# 原文");
+        assert_eq!(
+            editor.workspace.file_error, None,
+            "删除活动文件不能让侧栏报工作区读取失败"
+        );
     });
+    let remaining_row = format!(
+        "workspace-node-{}",
+        super::super::stable_node_hash(&super::super::file_node_id(&sibling))
+    );
+    assert!(
+        cx.debug_bounds(Box::leak(remaining_row.into_boxed_str())).is_some(),
+        "切换文件前应仍能看到工作区中的其他文件"
+    );
 
     fs::write(&path, "# 重建后的内容\n").unwrap();
     cx.update(|_window, cx| {
