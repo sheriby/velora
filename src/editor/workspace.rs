@@ -373,6 +373,13 @@ impl Render for DraggedTabPreview {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::editor) enum TabCloseMode {
+    Confirm,
+    Save,
+    Discard,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabMenuAction {
     Close,
     CloseOthers,

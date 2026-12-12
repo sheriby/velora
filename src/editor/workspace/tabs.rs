@@ -1132,16 +1132,13 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_workspace_tabs_with(paths, false, window, cx);
+        self.close_workspace_tabs_with(paths, TabCloseMode::Confirm, window, cx);
     }
 
-    /// `save_first`：先落盘再关，不弹「未保存」确认（vim 的 `:wq` / `:x` / `ZZ`）。
-    /// 落盘失败由 `finish_close_workspace_tabs` 报错并停在原页，与模态里的
-    /// 「保存并关闭」走同一条链路，判据只有一处。
-    pub(crate) fn close_workspace_tabs_with(
+    pub(in crate::editor) fn close_workspace_tabs_with(
         &mut self,
         paths: &[PathBuf],
-        save_first: bool,
+        mode: TabCloseMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1167,8 +1164,8 @@ impl Editor {
         if closing.is_empty() {
             return;
         }
-        if save_first {
-            self.finish_close_workspace_tabs(&closing, true, window, cx);
+        if mode != TabCloseMode::Confirm {
+            self.finish_close_workspace_tabs(&closing, mode == TabCloseMode::Save, window, cx);
             return;
         }
         let dirty: Vec<WorkspaceDocumentTab> = closing

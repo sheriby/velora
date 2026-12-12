@@ -11,6 +11,7 @@ use gpui::*;
 use gpui_kit::component::{ActiveTheme as _, input::Input};
 
 use crate::editor::Editor;
+use crate::editor::workspace::{SearchOptions, TabCloseMode, WorkspaceSearchScope, is_blank_search_query};
 
 use super::motion::{prev_grapheme_start, VimPosition};
 use super::{VimMode, VimSearchState, VisualKind};
@@ -30,20 +31,6 @@ pub(crate) enum CmdlineKind {
 pub(crate) struct VimCommandLine {
     pub kind: CmdlineKind,
     pub input: Entity<gpui_kit::component::input::InputState>,
-}
-
-/// `:q` / `:q!` / `:wq`（`:x`、`ZZ`）三种关闭意图。
-///
-/// 用枚举而不是布尔：`q!` 的「丢弃」与 `:wq` 的「先写再关」在旧写法里都是同一个
-/// `force: false`，两者的差别恰好是要不要落盘。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum VimClose {
-    /// 有改动弹「未保存」确认（`:q`）。
-    Ask,
-    /// 丢弃改动直接关（`:q!`）。
-    Discard,
-    /// 先落盘再关，落盘失败就停在原页（`:wq` / `:x` / `ZZ`）。
-    Save,
 }
 
 impl Editor {
@@ -107,28 +94,19 @@ impl Editor {
     fn vim_record_cmdline_history(
         &mut self,
         kind: CmdlineKind,
-        raw: &str,
-        cx: &mut Context<Self>,
+        entry: &str,
     ) {
-        let entry = match kind {
-            CmdlineKind::Search { .. } => raw.trim_start_matches(['/', '?']),
-            CmdlineKind::Command => raw.trim_start_matches(':'),
-            CmdlineKind::VisualCommand => raw.trim_start_matches(":'<,'>"),
-        }
-        .trim()
-        .to_string();
         let history = match kind {
             CmdlineKind::Search { .. } => &mut self.vim.search_history,
             CmdlineKind::Command | CmdlineKind::VisualCommand => &mut self.vim.command_history,
         };
-        if !entry.is_empty() && history.last().map(String::as_str) != Some(entry.as_str()) {
-            history.push(entry);
+        if !is_blank_search_query(entry) && history.last().map(String::as_str) != Some(entry) {
+            history.push(entry.to_string());
             if history.len() > 100 {
                 history.remove(0);
             }
         }
         self.vim.history_index = None;
-        let _ = cx;
     }
 
     /// ↑/↓ 在命令行里回溯历史：整行换成提示符 + 历史条目，光标位置交给输入框。
@@ -180,27 +158,39 @@ impl Editor {
     ) {
         let Some(state) = self.vim.cmdline.clone() else { return };
         let raw = state.input.read(cx).value();
-        self.vim_record_cmdline_history(state.kind, &raw, cx);
+        let entry = match state.kind {
+            CmdlineKind::Search { .. } => raw.trim_start_matches(['/', '?']),
+            CmdlineKind::Command => raw.trim_start_matches(':').trim(),
+            CmdlineKind::VisualCommand => raw.trim_start_matches(":'<,'>").trim(),
+        };
+        self.vim_record_cmdline_history(state.kind, entry);
         self.vim_close_cmdline_inner(cx);
         match state.kind {
             CmdlineKind::Search { reverse } => {
-                let query = raw.trim_start_matches(['/', '?']).trim().to_string();
-                self.vim_execute_search(&query, reverse, false, cx);
+                self.vim_execute_search(entry, reverse, false, cx);
             }
             CmdlineKind::Command | CmdlineKind::VisualCommand => {
                 // 可视 `:` 的范围按 vim 的 `<`/`>` 行界扩展；命令执行前
                 // 先收选区，避免执行器把选区当成普通移动的起点。
                 let visual_range = if matches!(state.kind, CmdlineKind::VisualCommand) {
                     let range = self.capture_source_selection_snapshot(cx).range;
-                    // `'<`/`'>` 按两端所在的缓冲行取范围：终点落在下一行行首
-                    // 时也算下一行，与 vim 的可视行界一致。
-                    let last = self.buffer.byte_len().saturating_sub(1);
                     let lines = if range.is_empty() {
                         None
                     } else {
+                        // V 行选区含行尾换行，独占终点可能已在下一块开头。标题等块的
+                        // 可见偏移 0 在隐藏标记之后，必须先退到原文块首，再取末个选中字节。
+                        let end = if matches!(self.vim.mode, VimMode::Visual(VisualKind::Line)) {
+                            self.cross_block_selection
+                                .filter(|selection| selection.focus.offset == 0)
+                                .and_then(|selection| self.block_source_range(selection.focus.entity_id, cx))
+                                .map_or(range.end, |span| span.start)
+                                .saturating_sub(1)
+                        } else {
+                            range.end
+                        };
                         Some((
-                            self.buffer.line_of(range.start),
-                            self.buffer.line_of(range.end.min(last)),
+                            self.vim_line_at_offset(range.start),
+                            self.vim_line_at_offset(end),
                         ))
                     };
                     if matches!(self.vim.mode, super::VimMode::Visual(_)) {
@@ -222,7 +212,7 @@ impl Editor {
         whole_word: bool,
         cx: &mut Context<Self>,
     ) {
-        if query.is_empty() {
+        if is_blank_search_query(query) {
             return;
         }
         self.vim.last_search = Some(VimSearchState {
@@ -236,43 +226,42 @@ impl Editor {
         self.find_next_document_match(reverse, cx);
     }
 
+    fn vim_search_options(whole_word: bool) -> SearchOptions {
+        // vim 的 `/` 是字面量查找：不跟面板的正则/模糊开关走，否则同一句查询
+        // 的结果随无关面板状态漂移。大小写按 vim 的 ignorecase 默认（区分）。
+        // 面板开关由这里一并写下，面板显示的口径与命中表永远是同一份。
+        SearchOptions {
+            match_case: true,
+            whole_word,
+            use_regex: false,
+            fuzzy: false,
+        }
+    }
+
     pub(super) fn vim_apply_search_query(
         &mut self,
         query: &str,
         whole_word: bool,
         cx: &mut Context<Self>,
     ) {
-        // vim 的 `/` 是字面量查找：不跟面板的正则/模糊开关走，否则同一句查询
-        // 的结果随无关面板状态漂移。大小写按 vim 的 ignorecase 默认（区分）。
-        // 面板开关由这里一并写下，面板显示的口径与命中表永远是同一份。
-        self.apply_search_options(crate::editor::workspace::SearchOptions {
-            match_case: true,
-            whole_word,
-            use_regex: false,
-            fuzzy: false,
-        });
+        self.apply_search_options(Self::vim_search_options(whole_word));
         // 查询与范围每次都按 vim 的意图写定：只在「与面板不同」时才写的话，
         // 面板刚把工作区范围留着、查询串又恰好相同，这次 `/` 会搜成全库。
         self.workspace.search_query = query.to_string();
-        self.workspace.search_scope =
-            crate::editor::workspace::WorkspaceSearchScope::Document;
+        self.workspace.search_scope = WorkspaceSearchScope::Document;
         self.schedule_workspace_search(cx);
     }
 
     /// 查询、选项与缓冲区代次都对得上现有命中表时不再重新调度整篇搜索：
     /// 连续按 n / gn 每键重新搜索一遍是纯重复。
     fn vim_ensure_search_applied(&mut self, query: &str, whole_word: bool, cx: &mut Context<Self>) {
-        let vim_options = crate::editor::workspace::SearchOptions {
-            match_case: true,
-            whole_word,
-            use_regex: false,
-            fuzzy: false,
-        };
-        if self.workspace.document_match_table_matches(
-            self.buffer.identity(),
-            query.trim(),
-            vim_options,
-        ) {
+        let options = Self::vim_search_options(whole_word);
+        // 防抖期间面板可能已写入新查询，旧表仍匹配上次的 Vim 查询。
+        if self.workspace.search_scope == WorkspaceSearchScope::Document
+            && self.workspace.search_query == query
+            && self.search_options() == options
+            && self.workspace.document_match_table_matches(self.buffer.identity(), query, options)
+        {
             return;
         }
         self.vim_apply_search_query(query, whole_word, cx);
@@ -458,6 +447,12 @@ impl Editor {
 
     // ---- `:` 命令 ----
 
+    fn vim_line_at_offset(&self, offset: usize) -> usize {
+        // 文件末尾的换行不单独占一行，末字也可能是多字节字符。
+        let last_byte = self.buffer.byte_len().saturating_sub(1);
+        self.buffer.line_of(self.buffer.floor_char_boundary(offset.min(last_byte)))
+    }
+
     fn vim_execute_command(
         &mut self,
         raw: &str,
@@ -465,20 +460,23 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut line = raw.trim().to_string();
-        if line.starts_with(':') {
-            line.remove(0);
-        }
-        if line.starts_with("'<,'>") || line.starts_with("'<, '>") {
-            line = line.trim_start_matches("'<,'>").trim_start_matches("'<, '>").to_string();
-            // 可视范围由当前可视选区决定（若无则退回当前行）。
-        }
-        let line = line.trim().to_string();
-        if line.is_empty() {
+        let raw = raw.trim();
+        let line = raw.strip_prefix(':').unwrap_or(raw).trim_start();
+        let command = if let Some(rest) = line.strip_prefix("'<,'>").or_else(|| line.strip_prefix("'<, '>")) {
+            // 手输或从历史取出的标记可能没有对应的选区，不能退成无范围的保存或退出。
+            if visual_range.is_none() {
+                self.show_message_modal("vim", format!("E16：选区范围无效，未执行 :{line}。"), cx);
+                return;
+            }
+            rest.trim_start()
+        } else {
+            line
+        };
+        if command.is_empty() {
             return;
         }
         // `:N` 跳到第 N 行（1 基），光标落在行首。
-        if let Ok(line_number) = line.trim().parse::<usize>() {
+        if let Ok(line_number) = command.parse::<usize>() {
             let line_index = line_number
                 .saturating_sub(1)
                 .min(self.buffer.line_count().saturating_sub(1));
@@ -490,24 +488,58 @@ impl Editor {
             return;
         }
         // 拆范围与命令体；手写范围优先，`'<,'>` 回落到可视选区所在行。
-        let (range, body) = Self::vim_split_cmdline_range(&line);
+        let selection = self.capture_source_selection_snapshot(cx);
+        let current_line = self.vim_line_at_offset(selection.range.start);
+        let (range, body) = Self::vim_split_cmdline_range(command, current_line);
         let range = range.or(visual_range);
         let body = body.trim();
-        let command = body.split_whitespace().next().unwrap_or("");
-        match command {
-            "w" | "write" => self.request_save_document(cx),
-            "wq" | "x" => {
-                self.vim_close_current_tab(VimClose::Save, window, cx);
+        match body {
+            "w" | "write" | "wq" | "x" => {
+                if let Some((first, last)) = range {
+                    let last_line = self.vim_line_at_offset(self.buffer.byte_len());
+                    let Some((first, last)) = resolve_ex_range((first, last), last_line) else {
+                        self.show_message_modal("vim", format!("E16：范围无效，未执行 :{line}。"), cx);
+                        return;
+                    };
+                    if first != 0 || last != last_line {
+                        self.show_message_modal(
+                            "vim",
+                            format!("E140：:{line} 只指定了部分行，未写入文件。可用 :w 保存全文。"),
+                            cx,
+                        );
+                        return;
+                    }
+                }
+                if matches!(body, "wq" | "x") {
+                    self.vim_close_current_tab(TabCloseMode::Save, window, cx);
+                } else {
+                    self.request_save_document(cx);
+                }
             }
-            "q" | "quit" => self.vim_close_current_tab(VimClose::Ask, window, cx),
-            "q!" | "quit!" => self.vim_close_current_tab(VimClose::Discard, window, cx),
+            "q" | "quit" | "q!" | "quit!" => {
+                // quit 的地址指向窗口。只有当前窗口能直接交给当前标签的关闭流程。
+                let address = line.strip_suffix(body).unwrap_or_default().trim();
+                let single_window = self.split_parent.is_none() && self.split_workspace.is_none();
+                let current_window = address == "." || (single_window && matches!(address, "1" | "$"));
+                if range.is_some() && !current_window {
+                    self.show_message_modal("vim", format!("E16：无法确定目标窗口，未执行 :{line}。"), cx);
+                    return;
+                }
+                let mode = if body.ends_with('!') { TabCloseMode::Discard } else { TabCloseMode::Confirm };
+                self.vim_close_current_tab(mode, window, cx);
+            }
             "nohl" | "noh" | "nohlsearch" => self.vim_clear_search_highlight_inner(cx),
             // 冒号行也接受命令注册表里的 id，与命令面板共享同一份命令。
-            body if crate::commands::command_by_id(body).is_some() => {
+            body if range.is_none() && crate::commands::command_by_id(body).is_some() => {
                 self.vim_execute_app_command(body, window, cx);
             }
-            body if body.starts_with('s') => {
-                self.vim_execute_substitute(range, &body[1..], window, cx);
+            _ if let Some(substitution) = body.strip_prefix('s')
+                && substitution.starts_with(|character: char| !character.is_alphanumeric() && !character.is_whitespace()) =>
+            {
+                self.vim_execute_substitute(range.unwrap_or((current_line, current_line)), substitution, cx);
+            }
+            _ if body.contains(char::is_whitespace) => {
+                self.show_message_modal("vim", format!("E488：暂不支持这些参数，未执行 :{line}。"), cx);
             }
             _ => {
                 // 与 vim 一致的可见回显：未支持的命令不能无声丢弃。
@@ -521,100 +553,76 @@ impl Editor {
     }
 
     /// 范围前缀（% / N / N,M / . / $）→ (None|Some((start_line, end_line)), 命令体)。
-    fn vim_split_cmdline_range(line: &str) -> (Option<(usize, usize)>, &str) {
+    fn vim_split_cmdline_range(line: &str, current_line: usize) -> (Option<(usize, usize)>, &str) {
         let trimmed = line.trim_start();
         if let Some(rest) = trimmed.strip_prefix('%') {
             return (Some((0, usize::MAX)), rest);
         }
-        // 找到第一个不是数字/./$/,/空格 的字符处切分。
-        let bytes = trimmed.as_bytes();
-        let mut split = 0usize;
-        let mut seen_digit = false;
-        while split < bytes.len() {
-            let ch = trimmed[split..].chars().next().unwrap_or(' ');
-            if ch.is_ascii_digit() {
-                seen_digit = true;
-                split += 1;
-            } else if (ch == '.' || ch == '$' || ch == ',') && (seen_digit || ch != '.') {
-                split += 1;
-            } else if ch == '.' && !seen_digit && split == 0 {
-                split += 1;
-            } else {
-                break;
+        fn parse_address(input: &str, current_line: usize) -> Option<(usize, &str)> {
+            let (address, rest) = input.split_at(input.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(input.len()));
+            if !address.is_empty() {
+                return Some((address.parse::<usize>().ok()?.saturating_sub(1), rest));
             }
+            if let Some(rest) = input.strip_prefix('.') {
+                return Some((current_line, rest));
+            }
+            input.strip_prefix('$').map(|rest| (usize::MAX, rest))
         }
-        if split == 0 {
+        let Some((first, rest)) = parse_address(trimmed, current_line) else {
             return (None, trimmed);
-        }
-        let range_text = trimmed[..split].trim();
-        let rest = trimmed[split..].trim_start();
-        let parse_bound = |text: &str, last_line: usize| -> Option<usize> {
-            let text = text.trim();
-            if text.is_empty() || text == "." {
-                return None;
-            }
-            if text == "$" {
-                return Some(last_line);
-            }
-            text.parse::<usize>().ok().map(|line| line.saturating_sub(1))
         };
-        // 无逗号时整体是一个界（1,N 支持「,命令」前省略）；这里只支持显式数字。
-        if let Some((left, right)) = range_text.split_once(',') {
-            // 解析需要行数上限，先返回文本，调用方补齐。
-            let parsed = (
-                parse_bound(left, usize::MAX).or(Some(0)),
-                parse_bound(right, usize::MAX),
-            );
-            // 占位：真正钳制在 substitute 执行时做。
-            return (Some((parsed.0.unwrap_or(0), parsed.1.unwrap_or(0))), rest);
+        if let Some(rest) = rest.trim_start().strip_prefix(',') {
+            let Some((last, rest)) = parse_address(rest.trim_start(), current_line) else {
+                return (None, trimmed);
+            };
+            (Some((first, last)), rest.trim_start())
+        } else {
+            (Some((first, first)), rest.trim_start())
         }
-        // 单独的 `.` 是「当前行」：范围交给执行端按光标行解释，命令体从 `s`
-        // 开始切出去；否则 `.` 会被并入命令体，`:.s/a/b` 匹配不到任何分支。
-        if range_text == "." {
-            return (None, rest);
-        }
-        if let Some(line_no) = parse_bound(range_text, usize::MAX) {
-            return (Some((line_no, line_no)), rest);
-        }
-        (None, trimmed)
     }
 
     fn vim_close_current_tab(
         &mut self,
-        mode: VimClose,
+        mode: TabCloseMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if mode == VimClose::Discard {
-            // q!：直接按干净文档处理，关闭即丢弃。
-            self.document_dirty = false;
+        if let Some(path) = self.active_tab_path().cloned() {
+            self.close_workspace_tabs_with(&[path], mode, window, cx);
+            return;
         }
-        let Some(path) = self.file_path.clone() else {
-            // 无名文档：:wq 只发起保存（会走另存面板），不抢先关窗口——落盘还没
-            // 排上就关窗口等于丢弃。
-            if mode == VimClose::Save {
-                self.request_save_document(cx);
-            } else {
+        // 独立草稿尚无标签，保存路径由异步另存流程决定。
+        match mode {
+            TabCloseMode::Save => self.request_save_document(cx),
+            TabCloseMode::Confirm => self.request_close_current_window(window, cx),
+            TabCloseMode::Discard => {
+                self.document_dirty = false;
                 self.request_close_current_window(window, cx);
             }
-            return;
-        };
-        self.close_workspace_tabs_with(&[path], mode == VimClose::Save, window, cx);
+        }
     }
 
     /// `:s/{pat}/{rep}/{flags}`：范围内正则替换，一次成型后走缓冲区写回。
     fn vim_execute_substitute(
         &mut self,
-        range: Option<(usize, usize)>,
+        range: (usize, usize),
         body: &str,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(delimiter) = body.chars().next() else { return };
-        if delimiter.is_alphanumeric() || delimiter == ' ' {
+        if self.is_read_only() {
             return;
         }
+        let Some(delimiter) = body.chars().next() else { return };
         let parts: Vec<&str> = split_escaped(&body[delimiter.len_utf8()..], delimiter);
+        if parts.len() > 3 {
+            self.show_message_modal("vim", format!("E488：替换命令含有多余参数：{body}"), cx);
+            return;
+        }
+        let last_line = self.vim_line_at_offset(self.buffer.byte_len());
+        let Some((first, last)) = resolve_ex_range(range, last_line) else {
+            self.show_message_modal("vim", "E16：范围无效，未执行替换。", cx);
+            return;
+        };
         let pattern = parts.first().copied().unwrap_or("");
         let replacement = parts.get(1).copied().unwrap_or("");
         let flags = parts.get(2).copied().unwrap_or("");
@@ -647,6 +655,7 @@ impl Editor {
         let global = flags.contains('g');
         let case_insensitive = flags.contains('i');
         let Ok(regex) = regex::RegexBuilder::new(pattern)
+            .multi_line(true)
             .case_insensitive(case_insensitive)
             .build()
         else {
@@ -655,71 +664,38 @@ impl Editor {
         // vim 的 & 与 \1..\9 展开成交换机位；反向引用交给 Rust 的 ${n} 写法。
         let replacement = vim_replacement_to_expansion(replacement, delimiter);
 
-        // 范围 → 缓冲区字节区间。
-        let snapshot = self.capture_source_selection_snapshot(cx);
-        let buffer_range = match range {
-            Some((start_line, end_line)) => {
-                let last = self.buffer.line_count().saturating_sub(1);
-                let start_line = start_line.min(last);
-                let end_line = end_line.max(start_line).min(last);
-                let start = self.buffer.line_start(start_line);
-                let end = self
-                    .buffer
-                    .line_range(end_line)
-                    .end
-                    .min(self.buffer.byte_len());
-                start..end
-            }
-            None => {
-                // 无范围 = 当前行（不含行尾换行），不是光标处那个空选区。
-                let offset = snapshot.range.start.min(self.buffer.byte_len());
-                let line = self.buffer.line_of(offset);
-                let line_range = self.buffer.line_range(line);
-                let line_text = self.buffer.slice(line_range.clone());
-                let length = line_text.trim_end_matches(['\n', '\r']).len();
-                line_range.start..line_range.start + length
-            }
-        };
-        if buffer_range.is_empty() && range.is_none() {
-            return;
-        }
-        let source = self.current_document_source(cx);
-        let Some(segment) = source.get(buffer_range.clone()) else {
-            return;
-        };
+        let buffer_range = self.buffer.line_start(first)..self.buffer.line_range(last).end;
+        let segment = self.buffer.slice(buffer_range.clone());
         let mut replaced = String::with_capacity(segment.len());
-        let mut last_match = 0usize;
-        let mut count = 0usize;
-        for matches in regex.find_iter(segment) {
-            if !global && count >= 1 {
-                break;
+        let mut copied_until = 0;
+        let mut next_eligible = 0;
+        let mut matched = false;
+        for captures in regex.captures_iter(&segment) {
+            let Some(found) = captures.get(0) else { continue };
+            if found.start() < next_eligible {
+                continue;
             }
-            replaced.push_str(&segment[last_match..matches.start()]);
-            let matched = &segment[matches.start()..matches.end()];
-            let mut expanded = String::new();
-            match regex.captures(matched) {
-                Some(captures) => captures.expand(&replacement, &mut expanded),
-                None => expanded.push_str(&replacement),
-            }
-            replaced.push_str(&expanded);
-            last_match = matches.end();
-            count += 1;
-            if matches.end() == matches.start() {
-                // 空匹配防死循环：前移一个字符。
-                if let Some(next) = segment[last_match..].chars().next() {
-                    let len = next.len_utf8();
-                    replaced.push_str(&segment[last_match..last_match + len]);
-                    last_match += len;
-                }
+            replaced.push_str(&segment[copied_until..found.start()]);
+            captures.expand(&replacement, &mut replaced);
+            copied_until = found.end();
+            matched = true;
+            if !global {
+                // 从下一行继续找首个匹配，显式跨换行的正则仍可一次消费多行。
+                let Some(newline) = segment[found.start()..].find('\n') else { break };
+                next_eligible = found.start() + newline + 1;
             }
         }
-        replaced.push_str(&segment[last_match..]);
-        if count == 0 {
+        if !matched {
             self.show_message_modal("vim", format!("E486: Pattern not found: {pattern}"), cx);
+            return;
+        }
+        replaced.push_str(&segment[copied_until..]);
+        if replaced == segment {
             return;
         }
         self.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
         self.write_back_cross_block_source_edit(buffer_range.clone(), &replaced, cx);
+        self.mark_dirty_written_back(cx);
         self.finalize_pending_undo_capture(cx);
         // 光标落回替换段首。
         self.apply_selection_snapshot_in_current_mode(
@@ -730,7 +706,6 @@ impl Editor {
             cx,
         );
         cx.notify();
-        let _ = window;
     }
 }
 
@@ -774,7 +749,14 @@ fn vim_replacement_to_expansion(replacement: &str, delimiter: char) -> String {
     out
 }
 
-fn split_escaped(text: &str, delimiter: char) -> Vec<&str> {    let mut parts = Vec::new();
+fn resolve_ex_range((first, last): (usize, usize), last_line: usize) -> Option<(usize, usize)> {
+    let resolve = |address| if address == usize::MAX { last_line } else { address };
+    let (first, last) = (resolve(first), resolve(last));
+    (first <= last && last <= last_line).then_some((first, last))
+}
+
+fn split_escaped(text: &str, delimiter: char) -> Vec<&str> {
+    let mut parts = Vec::new();
     let mut start = 0usize;
     let mut escaped = false;
     for (index, ch) in text.char_indices() {
@@ -880,7 +862,7 @@ pub(super) fn vim_save_and_close(
     window: &mut Window,
     cx: &mut Context<Editor>,
 ) {
-    editor.vim_close_current_tab(VimClose::Save, window, cx);
+    editor.vim_close_current_tab(TabCloseMode::Save, window, cx);
 }
 
 pub(super) fn vim_close_discarding(
@@ -888,7 +870,7 @@ pub(super) fn vim_close_discarding(
     window: &mut Window,
     cx: &mut Context<Editor>,
 ) {
-    editor.vim_close_current_tab(VimClose::Discard, window, cx);
+    editor.vim_close_current_tab(TabCloseMode::Discard, window, cx);
 }
 
 /// 浮层按键：Enter 提交、Esc 关闭。返回 true 表示已消费。

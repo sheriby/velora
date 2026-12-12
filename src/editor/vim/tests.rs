@@ -1669,6 +1669,33 @@ async fn visual_cmdline_substitute_applies_to_the_selected_lines(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn visual_cmdline_substitute_includes_a_final_multibyte_character(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "原文");
+    cx.simulate_keystrokes("V :");
+    cx.simulate_input("s/文/字/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "原字");
+}
+
+#[gpui::test]
+fn visual_cmdline_substitute_excludes_the_unselected_next_line(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "第一行\n\n第二行");
+    cx.simulate_keystrokes("V :");
+    cx.simulate_input("s/行/段/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "第一段\n\n第二行");
+}
+
+#[gpui::test]
+fn visual_cmdline_substitute_excludes_the_unselected_next_heading(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "第一行\n\n# 第二行");
+    cx.simulate_keystrokes("V :");
+    cx.simulate_input("s/行/段/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "第一段\n\n# 第二行");
+}
+
+#[gpui::test]
 async fn visual_cmdline_substitute_covers_all_selected_lines(cx: &mut TestAppContext) {
     let (editor, cx) = vim_editor(cx, "one two\n\nthree two");
     cx.simulate_keystrokes("v j");
@@ -2855,6 +2882,218 @@ async fn block_visual_capital_o_keeps_the_rectangle(cx: &mut TestAppContext) {
 // ---- :wq / :x / ZZ 先落盘再关 ----
 
 #[gpui::test]
+fn quit_bang_on_an_untitled_tab_keeps_the_other_document_open(cx: &mut TestAppContext) {
+    let (editor, cx, path) = vim_editor_from_file(cx, "原文\n");
+    editor.update_in(cx, |editor, window, cx| editor.new_workspace_document(window, cx));
+    redraw(cx);
+    cx.simulate_keystrokes("i");
+    cx.simulate_input("临时草稿");
+    cx.simulate_keystrokes("escape :");
+    cx.simulate_input("q!");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(cx.cx.windows().len(), 1, "关闭草稿不应关掉另一份文档的窗口");
+    assert_eq!(editor.read_with(cx, |editor, _| editor.file_path.clone()), Some(path));
+}
+
+fn assert_vim_command_keeps_unsaved_changes(cx: &mut TestAppContext, command: &str) {
+    assert_vim_command_keeps_draft_after(cx, "escape :", command);
+}
+
+fn assert_vim_command_keeps_draft_after(cx: &mut TestAppContext, keys: &str, command: &str) {
+    let original = "磁盘原文\n\n末行\n";
+    let (editor, cx, path) = vim_editor_from_file(cx, original);
+    cx.simulate_keystrokes("A");
+    cx.simulate_input("新内容");
+    cx.simulate_keystrokes(keys);
+    let draft = document_text(&editor, cx);
+    assert_ne!(draft, original);
+    cx.simulate_input(command);
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original, ":{command}");
+    assert_eq!(editor.read_with(cx, |editor, _| editor.file_path.clone()), Some(path));
+    assert_eq!(document_text(&editor, cx), draft);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.document_dirty);
+        let detail = editor.modal_spec().and_then(|modal| modal.detail.as_deref());
+        assert!(detail.is_some_and(|message| message.contains(command)), "{detail:?}");
+    });
+}
+
+#[gpui::test]
+fn vim_write_and_quit_never_discard_trailing_arguments(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "w 另一份.md");
+}
+
+#[gpui::test]
+fn vim_quit_bang_rejects_trailing_arguments(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "q! extra");
+}
+
+#[gpui::test]
+fn vim_write_rejects_arguments_to_registered_save(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "save 另一份.md");
+}
+
+#[gpui::test]
+fn vim_write_preserves_spaces_in_substitute_arguments(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "first word");
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("s/first word/new words/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "new words");
+}
+
+fn assert_rejected_substitute_leaves_text_unmodified(cx: &mut TestAppContext, command: &str) {
+    let original = "a\na\na\n";
+    let (editor, cx) = vim_editor(cx, original);
+    let was_dirty = editor.read_with(cx, |editor, _| editor.document_dirty);
+    cx.simulate_keystrokes(":");
+    cx.simulate_input(command);
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    assert_eq!(document_text(&editor, cx), original, ":{command}");
+    let state = editor.read_with(cx, |editor, _| (editor.document_dirty, editor.modal_is_open()));
+    assert_eq!(state, (was_dirty, true), ":{command}");
+}
+
+#[gpui::test]
+fn invalid_substitute_single_address_is_rejected(cx: &mut TestAppContext) {
+    assert_rejected_substitute_leaves_text_unmodified(cx, "4s/a/b/");
+}
+
+#[gpui::test]
+fn invalid_substitute_end_address_is_rejected(cx: &mut TestAppContext) {
+    assert_rejected_substitute_leaves_text_unmodified(cx, "1,4s/a/b/");
+}
+
+#[gpui::test]
+fn invalid_substitute_reversed_range_is_rejected(cx: &mut TestAppContext) {
+    assert_rejected_substitute_leaves_text_unmodified(cx, "3,1s/a/b/");
+}
+
+#[gpui::test]
+fn invalid_substitute_trailing_arguments_are_rejected(cx: &mut TestAppContext) {
+    assert_rejected_substitute_leaves_text_unmodified(cx, "%s/a/b/g/hello");
+}
+
+#[gpui::test]
+fn vim_write_rejects_partial_ranges(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, ".w");
+}
+
+#[gpui::test]
+fn vim_write_rejects_a_visual_line_ending_at_the_next_block(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_draft_after(cx, "escape V :", "w");
+}
+
+#[gpui::test]
+fn vim_write_and_quit_rejects_partial_ranges(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "1,2wq");
+}
+
+#[gpui::test]
+fn vim_write_rejects_ranges_after_the_final_newline(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "1,4w");
+}
+
+#[gpui::test]
+fn vim_quit_bang_rejects_an_unknown_window(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "2q!");
+}
+
+#[gpui::test]
+fn vim_quit_bang_rejects_a_line_range(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "1,2q!");
+}
+
+#[gpui::test]
+fn vim_quit_bang_rejects_an_unresolved_visual_range(cx: &mut TestAppContext) {
+    assert_vim_command_keeps_unsaved_changes(cx, "'<,'>q!");
+}
+
+fn assert_vim_quit_bang_closes_current_window(cx: &mut TestAppContext, command: &str) {
+    let (editor, cx, path) = vim_editor_from_file(cx, "首行\n\n末行");
+    cx.simulate_keystrokes("A");
+    cx.simulate_input("草稿");
+    cx.simulate_keystrokes("escape :");
+    cx.simulate_input(command);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_ne!(editor.read_with(cx, |editor, _| editor.file_path.clone()), Some(path.clone()));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "首行\n\n末行");
+}
+
+#[gpui::test]
+fn vim_quit_bang_accepts_the_current_window(cx: &mut TestAppContext) {
+    assert_vim_quit_bang_closes_current_window(cx, ".q!");
+}
+
+#[gpui::test]
+fn vim_quit_bang_accepts_the_last_window_in_a_single_pane(cx: &mut TestAppContext) {
+    assert_vim_quit_bang_closes_current_window(cx, "$q!");
+}
+
+fn assert_vim_write_saves_the_whole_file(cx: &mut TestAppContext, original: &str, command: &str) {
+    let (editor, cx, path) = vim_editor_from_file(cx, original);
+    cx.simulate_keystrokes("A");
+    cx.simulate_input("新内容");
+    cx.simulate_keystrokes("escape :");
+    let draft = document_text(&editor, cx);
+    assert_ne!(draft, original);
+    cx.simulate_input(command);
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), draft);
+    assert!(editor.read_with(cx, |editor, _| !editor.document_dirty && editor.modal.is_none()));
+}
+
+#[gpui::test]
+fn vim_write_accepts_the_current_line_in_a_single_line_file(cx: &mut TestAppContext) {
+    assert_vim_write_saves_the_whole_file(cx, "正文\n", ".w");
+}
+
+#[gpui::test]
+fn vim_write_accepts_an_explicit_full_range(cx: &mut TestAppContext) {
+    assert_vim_write_saves_the_whole_file(cx, "首行\n\n末行\n", "1,3w");
+}
+
+#[gpui::test]
+fn vim_write_accepts_the_percent_range(cx: &mut TestAppContext) {
+    assert_vim_write_saves_the_whole_file(cx, "首行\n\n末行", "%w");
+}
+
+#[gpui::test]
+fn vim_write_without_a_range_saves_the_whole_file(cx: &mut TestAppContext) {
+    assert_vim_write_saves_the_whole_file(cx, "首行\n\n末行", "w");
+}
+
+#[gpui::test]
+fn wq_on_an_untitled_tab_returns_to_the_other_document_after_saving(cx: &mut TestAppContext) {
+    let (editor, cx, path) = vim_editor_from_file(cx, "原文\n");
+    editor.update_in(cx, |editor, window, cx| editor.new_workspace_document(window, cx));
+    redraw(cx);
+    cx.simulate_keystrokes("i");
+    cx.simulate_input("保存的草稿");
+    cx.simulate_keystrokes("escape :");
+    cx.simulate_input("wq");
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    assert!(cx.cx.did_prompt_for_new_path());
+    let saved = path.with_file_name("saved.md");
+    cx.cx.simulate_new_path_selection(|_| Some(saved.clone()));
+    cx.run_until_parked();
+    redraw(cx);
+
+    assert_eq!(std::fs::read_to_string(saved).unwrap(), "保存的草稿");
+    assert_eq!(editor.read_with(cx, |editor, _| editor.file_path.clone()), Some(path));
+}
+
+#[gpui::test]
 async fn cmdline_wq_writes_the_dirty_document_and_closes(cx: &mut TestAppContext) {
     let (editor, cx, path) = vim_editor_from_file(cx, "alpha\n");
     cx.simulate_keystrokes("A");
@@ -3237,6 +3476,37 @@ async fn substitute_expands_the_whole_match_and_group_backreferences(
         "Aaxbc",
         "\\1 要展开成第一个分组，而不是只剩字面反斜杠"
     );
+}
+
+#[gpui::test]
+async fn vim_search_replay_restores_the_query_while_panel_results_are_pending(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "debugger\n\nbugs\n\na bug here");
+    cx.simulate_keystrokes("/");
+    cx.simulate_input("bug");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(cursor_block(&editor, &cx), 0);
+    editor.update(cx, |editor, _| {
+        // 面板输入已经更新，120ms 防抖结束前命中表仍然是上一次 Vim 查找的。
+        editor.workspace.search_query = " bug ".into();
+    });
+    cx.simulate_keystrokes("n");
+    assert_eq!(cursor_block(&editor, &cx), 1);
+}
+
+#[gpui::test]
+async fn vim_search_keeps_spaces_when_jumping_and_recalling_history(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "debugger\n\na bug here\n\nbugs\n\na bug there");
+    cx.simulate_keystrokes("/");
+    cx.simulate_input(" bug ");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(cursor_block(&editor, &cx), 1);
+    cx.simulate_keystrokes("n");
+    assert_eq!(cursor_block(&editor, &cx), 3);
+    cx.simulate_keystrokes("/ up");
+    let recalled = editor.read_with(&*cx, |editor, cx| {
+        editor.vim.cmdline.as_ref().map(|line| line.input.read(cx).value().to_string())
+    });
+    assert_eq!(recalled.as_deref(), Some("/ bug "));
 }
 
 #[gpui::test]
@@ -3884,4 +4154,70 @@ async fn explicit_numbered_register_lands_on_its_own_slot(cx: &mut TestAppContex
         1,
         "\"3dd 后 \"3p 应把 \"3 的内容粘回正文（旧实现落错位读回空，正文里没有 three）：{text:?}"
     );
+}
+
+#[gpui::test]
+async fn substitute_marks_a_clean_document_dirty(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "旧字");
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("s/旧/新/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "新字");
+    assert!(editor.read_with(cx, |editor, _| editor.document_dirty), "替换结果应进入正常保存流程");
+    cx.simulate_keystrokes("u");
+    assert_eq!(document_text(&editor, cx), "旧字");
+}
+
+#[gpui::test]
+async fn substitute_respects_reading_mode(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "原文");
+    editor.update(cx, |editor, cx| editor.toggle_reading_mode(cx));
+    redraw(cx);
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("s/原/译/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "原文");
+    assert!(editor.read_with(cx, |editor, _| editor.undo_history.is_empty()));
+}
+
+#[gpui::test]
+async fn substitute_without_g_replaces_once_on_each_addressed_line(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "aa\naa\naa");
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("%s/a/b/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "ba\nba\nba");
+}
+
+#[gpui::test]
+async fn substitute_dot_as_range_endpoint_tracks_the_cursor_line(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "a\na\na");
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("2");
+    cx.simulate_keystrokes("enter :");
+    cx.simulate_input(".,$s/a/b/g");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "a\nb\nb");
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("1,.s/^/x/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "xa\nxb\nb");
+}
+
+#[gpui::test]
+async fn substitute_line_anchors_include_empty_lines(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "中\n\n文");
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("%s/^/>/g");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), ">中\n>\n>文");
+}
+
+#[gpui::test]
+async fn substitute_can_still_match_across_addressed_lines(cx: &mut TestAppContext) {
+    let (editor, cx) = vim_editor(cx, "first\nsecond\nlast");
+    cx.simulate_keystrokes(":");
+    cx.simulate_input("%s/(first)\\n(second)/\\2 \\1/");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(document_text(&editor, cx), "second first\nlast");
 }
