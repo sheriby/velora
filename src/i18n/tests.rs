@@ -180,6 +180,28 @@ mod tests {
     }
 
     #[test]
+    fn importing_a_conflicting_language_filename_preserves_the_installed_pack() {
+        let root = std::env::temp_dir().join(format!("velora-i18n-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let dirs = VeloraConfigDirs::from_root(&root);
+        let path = root.join("import.json");
+        let mut manager = I18nManager::default();
+        std::fs::write(&path, r#"{"id":"sample","name":"初版"}"#).unwrap();
+        manager.import_language_config_with_dirs(&path, &dirs).unwrap();
+        let installed = dirs.languages_dir().join("sample.json");
+        let original = std::fs::read(&installed).unwrap();
+        std::fs::write(&path, r#"{"id":"_sample","name":"另一份"}"#).unwrap();
+        let result = manager.import_language_config_with_dirs(&path, &dirs);
+        assert_eq!(std::fs::read(&installed).unwrap(), original, "不同语言不能覆盖已安装文件");
+        assert!(result.is_err());
+        assert_eq!(manager.current_language_id(), "sample");
+        std::fs::write(&path, r#"{"id":"sample","name":"修订版"}"#).unwrap();
+        manager.import_language_config_with_dirs(&path, &dirs).unwrap();
+        assert!(std::fs::read_to_string(installed).unwrap().contains("修订版"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn custom_language_cannot_override_builtin_language_id() {
         let root = std::env::temp_dir().join(format!("velora-i18n-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("temp root should be created");

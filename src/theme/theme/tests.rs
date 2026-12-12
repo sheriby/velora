@@ -750,6 +750,28 @@ mod tests {
     }
 
     #[test]
+    fn importing_a_conflicting_theme_filename_preserves_the_installed_pack() {
+        let root = std::env::temp_dir().join(format!("velora-theme-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let dirs = VeloraConfigDirs::from_root(&root);
+        let source = root.join("import.json");
+        let mut manager = ThemeManager::default();
+        std::fs::write(&source, r#"{"name":"Night Sky","creator":"Lin"}"#).unwrap();
+        let original_id = manager.import_theme_config_with_dirs(&source, &dirs).unwrap();
+        let installed = dirs.themes_dir().join("Night_Sky_Lin.json");
+        let original = std::fs::read(&installed).unwrap();
+        std::fs::write(&source, r#"{"name":"Night_Sky","creator":"Lin"}"#).unwrap();
+        let result = manager.import_theme_config_with_dirs(&source, &dirs);
+        assert_eq!(std::fs::read(&installed).unwrap(), original, "不同主题不能覆盖已安装文件");
+        assert!(result.is_err());
+        assert_eq!(manager.current_theme_id(), original_id);
+        std::fs::write(&source, r#"{"name":"Night Sky","creator":"Lin","version":"2"}"#).unwrap();
+        assert_eq!(manager.import_theme_config_with_dirs(&source, &dirs).unwrap(), original_id);
+        assert!(std::fs::read_to_string(installed).unwrap().contains("\"version\": \"2\""));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn invalid_custom_theme_base_falls_back_to_dark() {
         let value = serde_json::json!({
             "name": "Broken Base",

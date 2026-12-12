@@ -335,11 +335,7 @@ impl ThemeManager {
             sanitize_config_file_stem(&entry.creator)
         );
         let themes_dir = dirs.themes_dir();
-        std::fs::create_dir_all(&themes_dir)?;
-        std::fs::write(
-            themes_dir.join(file_name),
-            serde_json::to_string_pretty(&normalized)?,
-        )?;
+        crate::config::store_imported_pack(&themes_dir, &file_name, &normalized, &["name", "creator"])?;
         let imported_id = entry.id.clone();
         self.upsert_custom_theme(entry);
         self.set_theme_by_id(&imported_id);
@@ -355,7 +351,7 @@ impl ThemeManager {
         let mut loaded = Vec::new();
         for entry in std::fs::read_dir(&themes_dir)? {
             let path = entry?.path();
-            if path.is_file() {
+            if crate::config::is_supported_config_file(&path) && path.is_file() {
                 match read_json_or_jsonc(&path)
                     .and_then(|value| custom_theme_from_value(value).map(|(entry, _)| entry))
                 {
@@ -456,8 +452,8 @@ fn custom_theme_from_value_with_default_base(
         bail!("theme config must be a JSON object");
     };
     let object = object_without_empty_values(std::mem::take(&mut object));
-    let name = required_string(&object, "name")?;
-    let creator = required_string(&object, "creator")?;
+    let name = crate::config::required_pack_string(&object, "name")?;
+    let creator = crate::config::required_pack_string(&object, "creator")?;
     let base_theme_id = resolved_custom_theme_base_id(&object, default_base_theme_id);
     let raw_theme_patch = object
         .get("theme")
@@ -571,18 +567,4 @@ fn filter_json_by_schema(value: &Value, schema: &Value) -> Value {
         }
         (value, _) => value.clone(),
     }
-}
-
-fn required_string(object: &Map<String, Value>, key: &str) -> anyhow::Result<String> {
-    let Some(value) = object.get(key) else {
-        bail!("missing required field '{key}'");
-    };
-    let Some(text) = value
-        .as_str()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-    else {
-        bail!("field '{key}' must be a non-empty string");
-    };
-    Ok(text.to_string())
 }

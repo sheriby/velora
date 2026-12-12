@@ -678,6 +678,45 @@ pub(crate) fn read_json_or_jsonc(path: &Path) -> anyhow::Result<Value> {
     Ok(parsed)
 }
 
+pub(crate) fn required_pack_string(object: &Map<String, Value>, key: &str) -> anyhow::Result<String> {
+    let value = object.get(key).with_context(|| format!("配置缺少必填字段「{key}」"))?;
+    value.as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .with_context(|| format!("配置字段「{key}」必须是非空字符串"))
+}
+
+/// 从不同进程导入时，文件名碰撞校验与替换必须处于同一个临界区。
+pub(crate) fn store_imported_pack(
+    directory: &Path,
+    filename: &str,
+    normalized: &Value,
+    identity_fields: &[&str],
+) -> anyhow::Result<()> {
+    std::fs::create_dir_all(directory)?;
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join(".import.lock"))?;
+    lock.lock()?;
+    let path = directory.join(filename);
+    if path.try_exists()? {
+        let installed = read_json_or_jsonc(&path)?;
+        for field in identity_fields {
+            let previous = installed.get(*field).and_then(Value::as_str).map(str::trim);
+            let incoming = normalized.get(*field).and_then(Value::as_str);
+            if previous != incoming {
+                bail!("「{}」已用于另一份配置，请修改所导入配置的「{}」后重试。", path.display(), field);
+            }
+        }
+    }
+    write_config_file_atomic(&path, &serde_json::to_string_pretty(normalized)?)?;
+    Ok(())
+}
+
 pub(crate) fn parse_jsonc_value(text: &str) -> anyhow::Result<Value> {
     let stripped = strip_jsonc_comments(text)?;
     Ok(serde_json::from_str(&stripped)?)
@@ -713,8 +752,8 @@ pub(crate) fn strip_jsonc_comments(input: &str) -> anyhow::Result<String> {
                 Some('/') => {
                     chars.next();
                     for next in chars.by_ref() {
-                        if next == '\n' {
-                            output.push('\n');
+                        if matches!(next, '\r' | '\n') {
+                            output.push(next);
                             break;
                         }
                     }
@@ -722,11 +761,13 @@ pub(crate) fn strip_jsonc_comments(input: &str) -> anyhow::Result<String> {
                 }
                 Some('*') => {
                     chars.next();
+                    // 注释分隔两侧的 JSON 词法单元，移除后不能把两个数字拼在一起。
+                    output.push(' ');
                     let mut closed = false;
                     let mut previous = '\0';
                     for next in chars.by_ref() {
-                        if next == '\n' {
-                            output.push('\n');
+                        if matches!(next, '\r' | '\n') {
+                            output.push(next);
                         }
                         if previous == '*' && next == '/' {
                             closed = true;
@@ -859,6 +900,40 @@ mod tests {
         assert_eq!(parsed["text"], "/* not a comment */");
         assert_eq!(parsed["value"], 1);
         assert!(strip_jsonc_comments(text).is_ok());
+    }
+
+    #[test]
+    fn concurrent_imports_with_a_shared_filename_keep_the_successful_pack() {
+        let directory = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(2);
+        let install = |id: &'static str| {
+            let config = json!({ "id": id });
+            start.wait();
+            super::store_imported_pack(directory.path(), "sample.json", &config, &["id"])
+                .map(|()| id)
+        };
+        let outcomes = std::thread::scope(|scope| {
+            let first = scope.spawn(|| install("sample"));
+            let second = scope.spawn(|| install("_sample"));
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        let installed: Vec<_> = outcomes.into_iter().filter_map(Result::ok).collect();
+        assert_eq!(installed.len(), 1);
+        let value = super::read_json_or_jsonc(&directory.path().join("sample.json")).unwrap();
+        assert_eq!(value["id"].as_str(), installed.first().copied());
+    }
+
+    #[test]
+    fn jsonc_comments_cannot_join_separate_tokens() {
+        for invalid in [r#"{"size": 1/* 注 */5}"#, r#"{"on": tr/**/ue}"#] {
+            assert!(parse_jsonc_value(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn jsonc_line_comments_end_at_a_carriage_return() {
+        let parsed = parse_jsonc_value("{// 说明\r\"name\": \"纸张\"\r}");
+        assert_eq!(parsed.ok(), Some(json!({"name": "纸张"})));
     }
 
     #[test]

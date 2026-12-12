@@ -112,11 +112,7 @@ impl I18nManager {
         let (pack, normalized) = custom_language_pack_from_value(raw)?;
         let file_name = format!("{}.json", sanitize_config_file_stem(&pack.id));
         let languages_dir = dirs.languages_dir();
-        std::fs::create_dir_all(&languages_dir)?;
-        std::fs::write(
-            languages_dir.join(file_name),
-            serde_json::to_string_pretty(&normalized)?,
-        )?;
+        crate::config::store_imported_pack(&languages_dir, &file_name, &normalized, &["id"])?;
         let imported_id = pack.id.clone();
         self.upsert_custom_language(pack);
         self.set_language_by_id(&imported_id);
@@ -132,7 +128,7 @@ impl I18nManager {
         let mut loaded = Vec::new();
         for entry in std::fs::read_dir(&languages_dir)? {
             let path = entry?.path();
-            if path.is_file() {
+            if crate::config::is_supported_config_file(&path) && path.is_file() {
                 match read_json_or_jsonc(&path).and_then(|value| {
                     custom_language_pack_from_value(value).map(|(pack, _normalized)| pack)
                 }) {
@@ -184,14 +180,14 @@ fn custom_language_pack_from_value(mut value: Value) -> anyhow::Result<(I18nLang
         bail!("language config must be a JSON object");
     };
     let object = object_without_empty_values(object);
-    let id = required_string(&object, "id")?;
+    let id = crate::config::required_pack_string(&object, "id")?;
     if is_builtin_language_id(&id) {
         bail!("custom language id '{id}' would override a built-in language");
     }
     if !is_valid_custom_language_id(&id) {
         bail!("custom language id '{id}' contains unsupported characters");
     }
-    let name = required_string(&object, "name")?;
+    let name = crate::config::required_pack_string(&object, "name")?;
     let mut normalized_object = Map::new();
     normalized_object.insert("id".into(), Value::String(id.clone()));
     normalized_object.insert("name".into(), Value::String(name));
@@ -216,18 +212,3 @@ fn custom_language_pack_from_value(mut value: Value) -> anyhow::Result<(I18nLang
         .with_context(|| format!("failed to parse language config '{id}'"))?;
     Ok((pack, normalized))
 }
-
-fn required_string(object: &Map<String, Value>, key: &str) -> anyhow::Result<String> {
-    let Some(value) = object.get(key) else {
-        bail!("missing required field '{key}'");
-    };
-    let Some(text) = value
-        .as_str()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-    else {
-        bail!("field '{key}' must be a non-empty string");
-    };
-    Ok(text.to_string())
-}
-
