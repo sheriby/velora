@@ -41,6 +41,149 @@ fn redraw(cx: &mut VisualTestContext) {
     }
 }
 
+#[gpui::test]
+fn save_as_clears_a_closed_conflict_in_a_single_editor(cx: &mut TestAppContext) {
+    fixture(cx, |editor, cx, path| {
+        let saved = path.with_file_name("副本.md");
+        std::fs::write(&path, "外部正文").unwrap();
+        editor.update_in(cx, |editor, window, cx| {
+            editor.buffer.edit(0..0, "草稿");
+            editor.mark_dirty_written_back(cx);
+            editor.report_external_change_conflict(path.clone(), "磁盘版本已改变".into(), cx);
+            editor.dismiss_modal(1, window, cx);
+        });
+        redraw(cx);
+        cx.cx.simulate_new_path_selection(|_| Some(saved.clone()));
+        redraw(cx);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "外部正文");
+        assert_eq!(std::fs::read_to_string(saved).unwrap(), "草稿正文\n");
+        assert!(!editor.read_with(cx, |editor, _| editor.has_external_autosave_conflict()));
+    });
+}
+
+#[gpui::test]
+fn save_as_keeps_a_shared_untitled_draft_when_relocating_images(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let saved = path.with_file_name("笔记").join("首次保存.md");
+        std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        let draft = "草稿 ![图片](./图.png)";
+        let id = host.update_in(cx, |editor, window, cx| {
+            editor.set_workspace_root(path.parent().unwrap().to_path_buf(), cx);
+            editor.new_workspace_document(window, cx);
+            editor.buffer.edit(0..0, draft);
+            editor.mark_dirty_written_back(cx);
+            let id = editor.recovery_id;
+            crate::config::save_recovery_snapshot(&crate::config::RecoverySnapshot {
+                id, source_path: None, base_version: None, markdown: draft.into(),
+            }).unwrap();
+            editor.split_active_document(SplitDirection::Right, window, cx);
+            id
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let right = groups.get(1).unwrap();
+        for target in [None, Some(saved.clone())] {
+            right.update_in(cx, |editor, window, cx| editor.save_document(window, cx));
+            redraw(cx);
+            assert!(cx.cx.did_prompt_for_new_path());
+            cx.cx.simulate_new_path_selection(|_| target.clone());
+            redraw(cx);
+            left.read_with(cx, |editor, _| {
+                assert_eq!(editor.recovery_id, id);
+                assert_eq!(editor.buffer.text(), draft);
+                assert!(editor.document_dirty && editor.file_path.is_none());
+            });
+            right.read_with(cx, |editor, _| {
+                assert_eq!(editor.file_path, target);
+                assert_eq!(editor.recovery_id != id, target.is_some());
+            });
+            assert!(crate::config::read_recovery_snapshots().unwrap().iter().any(|snapshot| {
+                snapshot.id == id && snapshot.markdown == draft && snapshot.source_path.is_none()
+            }));
+        }
+        assert_eq!(std::fs::read_to_string(saved).unwrap(), "草稿 ![图片](../图.png)");
+    });
+}
+
+#[gpui::test]
+fn save_as_clears_a_closed_conflict_after_relocating_images(cx: &mut TestAppContext) {
+    check_save_as_image_conflict(cx, false);
+}
+
+#[gpui::test]
+fn save_as_keeps_a_shared_draft_and_its_recovery_when_relocating_images(cx: &mut TestAppContext) {
+    check_save_as_image_conflict(cx, true);
+}
+
+fn check_save_as_image_conflict(cx: &mut TestAppContext, shared: bool) {
+    fixture(cx, |host, cx, path| {
+        let original = path.with_file_name("原件.md");
+        let saved = path.with_file_name("笔记").join("副本.md");
+        std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        std::fs::write(&original, "正文 ![图片](./图.png)").unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let right = groups.get(1).unwrap();
+        if shared {
+            left.update_in(cx, |editor, window, cx| editor.open_workspace_file(original.clone(), window, cx));
+            redraw(cx);
+        }
+        let id = right.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(original.clone(), window, cx);
+            editor.buffer.edit(0..0, "草稿");
+            editor.mark_dirty_written_back(cx);
+            crate::config::save_recovery_snapshot(&crate::config::RecoverySnapshot {
+                id: editor.recovery_id,
+                source_path: Some(original.clone()),
+                base_version: editor.file_version,
+                markdown: editor.buffer.text(),
+            }).unwrap();
+            editor.recovery_id
+        });
+        redraw(cx);
+        std::fs::write(&original, "外部正文").unwrap();
+        for editor in [&host, left] {
+            editor.update_in(cx, |editor, window, cx| {
+                editor.report_external_change_conflict(original.clone(), "磁盘版本已改变".into(), cx);
+                editor.dismiss_modal(2, window, cx);
+            });
+        }
+        right.update(cx, |editor, cx| {
+            editor.complete_save_request(
+                saved.clone(), editor.document_save_identity(), editor.buffer.text(), editor.buffer.file_bytes(), cx,
+            ).unwrap();
+        });
+        redraw(cx);
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "外部正文");
+        let expected = "草稿正文 ![图片](../图.png)";
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), expected);
+        right.read_with(cx, |editor, _| {
+            assert_eq!(editor.file_path.as_ref(), Some(&saved));
+            assert_eq!(editor.buffer.text(), expected);
+            assert_eq!(editor.recovery_id != id, shared);
+        });
+        if shared {
+            left.read_with(cx, |editor, _| {
+                assert_eq!(editor.file_path.as_ref(), Some(&original));
+                assert_eq!(editor.buffer.text(), "草稿正文 ![图片](./图.png)");
+                assert!(editor.document_dirty);
+                assert_eq!(editor.recovery_id, id);
+            });
+        }
+        assert_eq!(crate::config::read_recovery_snapshots().unwrap().iter().any(|snapshot| {
+            snapshot.id == id && snapshot.markdown == "草稿正文 ![图片](./图.png)"
+        }), shared);
+        for editor in [&host, left] {
+            assert_eq!(editor.read_with(cx, |editor, _| editor.has_external_autosave_conflict()), shared);
+        }
+    });
+}
+
 /// APFS 不接受任意字节的文件名，用移动成功后的同一入口模拟，再检查实际写出的会话。
 #[gpui::test]
 fn native_path_survives_session_and_split_tabs(cx: &mut TestAppContext) {

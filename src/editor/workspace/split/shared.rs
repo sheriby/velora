@@ -37,23 +37,37 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.split_workspace.is_none() {
-            return false;
-        }
-        let target = self
-            .split_groups()
-            .into_iter()
-            .find(|group| group.read(cx).file_path.as_deref() == Some(path))
-            .or_else(|| self.active_split_editor());
-        let Some(target) = target else {
+        let host = if let Some(parent) = &self.split_parent {
+            parent.clone()
+        } else if self.split_workspace.is_some() {
+            cx.entity().downgrade()
+        } else {
             return false;
         };
-        self.activate_split_group(target.entity_id(), cx);
-        let host = cx.entity().downgrade();
-        let group = target.downgrade();
         let path = path.to_path_buf();
         let handle = window.window_handle();
+        // 冲突框既可能属于窗口，也可能属于发起替换的子组。切组会读写所有子组，
+        // 必须等弹框回调退出后再定位正文，不能用发起组后台标签的旧快照备份。
         cx.defer(move |cx| {
+            let group = match host.update(cx, |editor, cx| {
+                let groups = editor.split_groups();
+                let target = groups.iter()
+                    .find(|group| group.read(cx).file_path.as_ref() == Some(&path))
+                    .or_else(|| groups.iter().find(|group| {
+                        group.read(cx).workspace.open_documents.iter().any(|tab| tab.path == path)
+                    }))
+                    .cloned()
+                    .or_else(|| editor.active_split_editor())?;
+                editor.activate_split_group(target.entity_id(), cx);
+                Some(target.downgrade())
+            }) {
+                Ok(Some(group)) => group,
+                Ok(None) => return,
+                Err(error) => {
+                    eprintln!("定位分屏冲突文档失败：{error}");
+                    return;
+                }
+            };
             let result = handle
                 .update(cx, |_, window, cx| {
                     group.update(cx, |editor, cx| {
@@ -72,15 +86,14 @@ impl Editor {
                             editor.request_save_document_as(cx);
                             return false;
                         }
-                        editor.reload_conflicted_document(&path, cx);
-                        !editor.document_dirty
+                        editor.reload_conflicted_document(&path, cx)
                     })
                 })
                 .and_then(|result| result);
             match result {
                 Ok(true) => {
                     if let Err(error) = host.update(cx, |editor, cx| {
-                        editor.clear_external_change_conflict_for(&path);
+                        editor.clear_split_conflict_for(&path, cx);
                         editor.sync_shared_groups(group.entity_id(), cx);
                         cx.notify();
                     }) {
@@ -92,6 +105,41 @@ impl Editor {
             }
         });
         true
+    }
+
+    fn clear_split_conflict_for(&mut self, path: &Path, cx: &mut Context<Self>) {
+        // 自动保存把冲突记在窗口，工作区替换把冲突记在发起组；两处都可能暂停保存。
+        self.clear_external_change_conflict_for(path);
+        for group in self.split_groups() {
+            group.update(cx, |editor, cx| {
+                if editor.has_external_autosave_conflict() {
+                    editor.clear_external_change_conflict_for(path);
+                    cx.notify();
+                }
+            });
+        }
+    }
+
+    pub(in crate::editor) fn clear_closed_save_as_conflict(&mut self, previous: PathBuf, cx: &mut Context<Self>) {
+        let Some(parent) = self.split_parent.clone() else {
+            self.clear_external_change_conflict_for(&previous);
+            return;
+        };
+        // 跨目录改写图片后新旧缓冲区身份不同，不能依靠共享缓冲区改名来解除冲突。
+        // 等保存回调退出后再查各组，仍打开的原稿保留自己的冲突。
+        cx.defer(move |cx| {
+            if let Err(error) = parent.update(cx, |host, cx| {
+                if host.split_groups().iter().any(|group| {
+                    group.read(cx).workspace.open_documents.iter().any(|tab| tab.path == previous)
+                }) {
+                    return;
+                }
+                host.clear_split_conflict_for(&previous, cx);
+                cx.notify();
+            }) {
+                eprintln!("同步另存后的分屏冲突失败：{error}");
+            }
+        });
     }
 
     pub(in crate::editor) fn reload_hidden_shared_document(
@@ -178,9 +226,9 @@ impl Editor {
         &self,
         path: &Path,
         cx: &Context<Self>,
-    ) -> anyhow::Result<Option<DiskVersion>> {
+    ) -> anyhow::Result<(Option<DiskVersion>, bool)> {
         let Some(parent) = &self.split_parent else {
-            return Ok(None);
+            return Ok((None, false));
         };
         let current = cx.entity_id();
         let target = crate::file_url::canonical_path(path);
@@ -205,7 +253,10 @@ impl Editor {
             crate::editor::persistence::verify_file_version(&tab.path, tab.file_version)?;
             expected = Some(tab.file_version);
         }
-        Ok(expected)
+        let shares_source = other_tabs.iter().any(|tab| {
+            tab.recovery_id == self.recovery_id && self.active_document_path() == Some(&tab.path)
+        });
+        Ok((expected, shares_source))
     }
 
     pub(in crate::editor) fn has_dirty_split_documents(&self, cx: &App) -> bool {
@@ -561,7 +612,7 @@ impl Editor {
                     })
                     .map(|(path, _)| path.clone());
                 if let Some(previous) = renamed {
-                    self.clear_external_change_conflict_for(&previous);
+                    self.clear_split_conflict_for(&previous, cx);
                     if let Some(document) = documents.remove(&previous) {
                         documents.insert(path.clone(), document);
                     }

@@ -1344,7 +1344,7 @@ impl Editor {
         anyhow::ensure!(identity == self.document_save_identity(),
             "文档在保存面板期间已改变，请重新保存当前内容");
         let local = self.ensure_save_as_target_is_free(&path)?;
-        let other_group = self.ensure_other_groups_save_as_target_is_free(&path, cx)?;
+        let (other_group, shares_source) = self.ensure_other_groups_save_as_target_is_free(&path, cx)?;
         let same_document = self.file_path.as_ref()
             .is_some_and(|current| canonical_write_target(current) == canonical_write_target(&path));
         let current = same_document.then(|| self.opened_file_version()).flatten();
@@ -1380,7 +1380,13 @@ impl Editor {
         } else {
             StagedDocumentWrite::prepare(&path, &saved_bytes)?.commit()?;
         }
+        let previous = self.active_document_path().filter(|_| !same_document).cloned();
         if let Some((buffer, edits)) = relocated {
+            // 改写相对路径使新副本脱离共享缓冲区。原组还在编辑原稿时，
+            // 不能让成功保存的清理步骤删掉那份草稿的恢复快照。
+            if previous.is_some() && shares_source {
+                self.recovery_id = uuid::Uuid::new_v4();
+            }
             let mut selection = self.capture_source_selection_snapshot(cx);
             self.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
             for edit in edits {
@@ -1401,7 +1407,11 @@ impl Editor {
             self.apply_selection_snapshot_in_current_mode(&selection, cx);
             self.finalize_pending_undo_capture(cx);
         }
-        anyhow::ensure!(self.apply_successful_save(path, saved_text, saved_bytes, false, cx), "文件已保存，但文件历史写入失败");
+        let history_saved = self.apply_successful_save(path, saved_text, saved_bytes, false, cx);
+        if let Some(previous) = previous {
+            self.clear_closed_save_as_conflict(previous, cx);
+        }
+        anyhow::ensure!(history_saved, "文件已保存，但文件历史写入失败");
         Ok(())
     }
 

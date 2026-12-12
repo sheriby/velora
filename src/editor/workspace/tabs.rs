@@ -445,19 +445,19 @@ impl Editor {
 
     /// 冲突框里按「重载」：放弃本地编辑、读回磁盘那一版。放弃之前先把当前内容
     /// 写成恢复快照——按下这个按钮不该丢字。
-    pub(crate) fn reload_conflicted_document(&mut self, path: &Path, cx: &mut Context<Self>) {
+    pub(crate) fn reload_conflicted_document(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
         if let Err(error) = self.stash_local_content_for_recovery(path) {
             let strings = cx.global::<crate::i18n::I18nManager>().strings();
             let title = strings.save_failed_title.clone();
             let detail = format!("{}\n\n{error:#}", strings.external_change_backup_failed);
             self.show_message_modal(title, detail, cx);
-            return;
+            return false;
         }
         let document = match crate::editor::encoding::load_document(path) {
             Ok(document) => document,
             Err(err) => {
                 self.report_document_load_failure(&err, cx);
-                return;
+                return false;
             }
         };
         let disk_version = DiskVersion::of(&document.raw);
@@ -481,6 +481,7 @@ impl Editor {
         }
         self.clear_external_change_conflict_for(path);
         cx.notify();
+        true
     }
 
     /// 打开失败要让用户看得见：侧栏那条红字只在有工作区时才会出现，而拒绝打开
