@@ -489,16 +489,7 @@ pub(crate) fn remove_recent_folder(path: &Path) -> anyhow::Result<Vec<PathBuf>> 
 }
 
 fn read_recent_folders_with_dirs(dirs: &VeloraConfigDirs) -> anyhow::Result<Vec<PathBuf>> {
-    let path = dirs.recent_folders_file();
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => {
-            return Err(err).with_context(|| format!("failed to read '{}'", path.display()));
-        }
-    };
-
-    Ok(normalize_recent_folders(text.lines().map(PathBuf::from)))
+    Ok(normalize_recent_folders(read_recent_paths(&dirs.recent_folders_file())?))
 }
 
 fn record_recent_folder_with_dirs(
@@ -524,31 +515,18 @@ fn write_recent_folders_with_dirs(
     paths: &[PathBuf],
     dirs: &VeloraConfigDirs,
 ) -> anyhow::Result<()> {
-    let file = dirs.recent_folders_file();
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create '{}'", parent.display()))?;
-    }
-    let content = paths
-        .iter()
-        .map(|path| path.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("\n");
-    std::fs::write(&file, content + "\n")
-        .with_context(|| format!("failed to write '{}'", file.display()))
+    write_recent_paths(&dirs.recent_folders_file(), paths)
 }
 
 fn normalize_recent_folders(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut normalized: Vec<PathBuf> = Vec::new();
     for path in paths {
-        let text = path.to_string_lossy();
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
+        if path.as_os_str().is_empty() {
             continue;
         }
         // 历史文件里可能留着带 `\\?\` 前缀的老记录（Windows 上 canonicalize 写的）：
         // 读的时候顺手收成正常写法，用户不必删历史来治这一列。
-        let path = crate::file_url::strip_verbatim_prefix(&PathBuf::from(trimmed));
+        let path = crate::file_url::strip_verbatim_prefix(&path);
         if !path.is_dir()
             || normalized
                 .iter()
@@ -571,16 +549,7 @@ pub(crate) fn remove_recent_file(path: &Path) -> anyhow::Result<Vec<PathBuf>> {
 pub(crate) fn read_recent_files_with_dirs(
     dirs: &VeloraConfigDirs,
 ) -> anyhow::Result<Vec<PathBuf>> {
-    let path = dirs.history_file();
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => {
-            return Err(err).with_context(|| format!("failed to read '{}'", path.display()));
-        }
-    };
-
-    Ok(normalize_recent_files(text.lines().map(PathBuf::from)))
+    Ok(normalize_recent_files(read_recent_paths(&dirs.history_file())?))
 }
 
 pub(crate) fn record_recent_file_with_dirs(
@@ -634,29 +603,56 @@ fn write_recent_files_with_dirs(
         return Ok(());
     }
 
-    if let Some(parent) = history_file.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create '{}'", parent.display()))?;
+    write_recent_paths(&history_file, &normalized)
+}
+
+// NUL 不可能出现在旧版路径中，普通路径仍使用原来的逐行格式。
+const RECENT_PATHS_HEADER: &str = "\0velora-paths-v1\n";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RecentPaths(#[serde(with = "path_serde::list")] Vec<PathBuf>);
+
+fn read_recent_paths(file: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("读取最近记录失败：{}", file.display())),
+    };
+    if let Some(json) = text.strip_prefix(RECENT_PATHS_HEADER) {
+        return Ok(serde_json::from_str::<RecentPaths>(json)?.0);
+    }
+    Ok(text.lines().map(str::trim).map(PathBuf::from).collect())
+}
+
+fn write_recent_paths(file: &Path, paths: &[PathBuf]) -> anyhow::Result<()> {
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent)?;
     }
     let mut content = String::new();
-    for path in normalized {
-        content.push_str(&path.to_string_lossy());
-        content.push('\n');
+    for path in paths {
+        if let Some(name) = path.to_str()
+            && !name.contains(['\r', '\n']) && name.trim() == name
+        {
+            content.push_str(name);
+            content.push('\n');
+        } else {
+            content = RECENT_PATHS_HEADER.to_owned();
+            content.push_str(&serde_json::to_string(&RecentPaths(paths.to_vec()))?);
+            break;
+        }
     }
-    std::fs::write(&history_file, content)
-        .with_context(|| format!("failed to write '{}'", history_file.display()))
+    write_config_file_atomic(file, &content)
+        .with_context(|| format!("写入最近记录失败：{}", file.display()))
 }
 
 fn normalize_recent_files(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut normalized: Vec<PathBuf> = Vec::new();
     for path in paths {
-        let text = path.to_string_lossy();
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
+        if path.as_os_str().is_empty() {
             continue;
         }
         // 同最近文件夹：老历史里的 `\\?\` 记录读出来就要是正常写法。
-        let path = crate::file_url::strip_verbatim_prefix(&PathBuf::from(trimmed));
+        let path = crate::file_url::strip_verbatim_prefix(&path);
         if !is_recordable_recent_file_path(&path) {
             continue;
         }
@@ -716,8 +712,7 @@ fn has_legacy_temp_fixture_name(path: &Path) -> bool {
 
 fn same_recent_path(left: &Path, right: &Path) -> bool {
     if cfg!(windows) {
-        left.to_string_lossy()
-            .eq_ignore_ascii_case(&right.to_string_lossy())
+        left.as_os_str().eq_ignore_ascii_case(right.as_os_str())
     } else {
         left == right
     }
@@ -1032,6 +1027,26 @@ mod tests {
             "My_Theme_Blue"
         );
         assert_eq!(sanitize_config_file_stem("  ...  "), "custom");
+    }
+
+    #[test]
+    fn priority_recent_files_round_trip_native_names() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = VeloraConfigDirs::from_root(root.path());
+        let paths = vec![root.path().join("甲\n乙.md "), root.path().join(super::non_unicode_file_name())];
+        super::write_recent_files_with_dirs(&paths, &dirs).unwrap();
+        assert_eq!(read_recent_files_with_dirs(&dirs).unwrap(), paths);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn priority_recent_folder_round_trips_newlines() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = VeloraConfigDirs::from_root(root.path());
+        let folder = root.path().join("甲\n乙 ");
+        std::fs::create_dir(&folder).unwrap();
+        super::record_recent_folder_with_dirs(&folder, &dirs).unwrap();
+        assert_eq!(super::read_recent_folders_with_dirs(&dirs).unwrap(), vec![folder]);
     }
 
     #[test]
