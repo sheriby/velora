@@ -293,30 +293,45 @@ impl Editor {
         may_recheck: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.cached_tab_is_dirty_for_path(path, cx) {
-            // Unsaved edits win; the save path already detects conflicts.
-            return;
-        }
         // 外部变更策略（roadmap H2）：manual 模式不自动重载，交由用户手动刷新。
         if crate::config::EditorSettings::external_change_policy(cx)
             == crate::config::ExternalChangePolicy::Manual
         {
             return;
         }
+        let Some((path, recovery_id)) = self.clean_external_reload_target(path) else {
+            return;
+        };
         let load = cx.background_spawn({
-            let path = path.to_path_buf();
+            let path = path.clone();
             async move { crate::editor::encoding::load_document(&path) }
         });
-        let path = path.to_path_buf();
-        cx.spawn(async move |this, cx| {
+        self.receive_external_document_load(path, recovery_id, load, may_recheck, cx);
+    }
+
+    pub(super) fn receive_external_document_load(
+        &mut self,
+        path: PathBuf,
+        recovery_id: uuid::Uuid,
+        load: Task<std::io::Result<crate::editor::encoding::LoadedDocument>>,
+        may_recheck: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let task = cx.spawn(async move |this, cx| {
             let document = load.await;
             if let Err(error) = this.update(cx, |editor, cx| {
-                editor.apply_externally_loaded_document(path, document, may_recheck, cx);
+                editor.workspace.external_document_loads.remove(&recovery_id);
+                if let Some((current_path, current_id)) = editor.clean_external_reload_target(&path)
+                    && current_id == recovery_id
+                {
+                    editor.apply_externally_loaded_document(current_path, document, may_recheck, cx);
+                }
             }) {
                 eprintln!("应用外部变更重载失败：{error}");
             }
-        })
-        .detach();
+        });
+        // 同一标签只接收最新事件，晚返回的旧读盘不能倒退当前正文。
+        self.workspace.external_document_loads.insert(recovery_id, task);
     }
 
     /// 后台读盘完成后的落地：现场重新取这一篇的状态——读盘的几毫秒里标签可能
@@ -328,15 +343,6 @@ impl Editor {
         may_recheck: bool,
         cx: &mut Context<Self>,
     ) {
-        let target = crate::file_url::canonical_path(&path);
-        let Some(path) = self.file_path.iter().chain(self.workspace.open_documents.iter().map(|tab| &tab.path))
-            .find(|open| crate::file_url::canonical_path(open) == target).cloned() else {
-            return;
-        };
-        if self.cached_tab_is_dirty_for_path(&path, cx) {
-            // Unsaved edits win; the save path already detects conflicts.
-            return;
-        }
         // 外部变更策略（roadmap H2）：manual 模式不自动重载，交由用户手动刷新。
         if crate::config::EditorSettings::external_change_policy(cx)
             == crate::config::ExternalChangePolicy::Manual
@@ -578,18 +584,21 @@ impl Editor {
             .map(|tab| (tab.markdown.to_string(), tab.dirty))
     }
 
-    pub(crate) fn cached_tab_is_dirty_for_path(&self, path: &Path, _: &App) -> bool {
-        // 冲突检查只需要 dirty 位，不能为了比较路径把每个标签全文克隆一遍。
+    fn clean_external_reload_target(&self, path: &Path) -> Option<(PathBuf, uuid::Uuid)> {
         let target = crate::file_url::canonical_path(path);
-        self.file_path
-            .as_deref()
-            .is_some_and(|current| crate::file_url::canonical_path(current) == target)
-            && self.document_dirty
-            || self
-                .workspace
-                .open_documents
-                .iter()
-                .any(|tab| crate::file_url::canonical_path(&tab.path) == target && tab.dirty)
+        let matches = |open: &Path| open == path || crate::file_url::canonical_path(open) == target;
+        let mut matching_tabs = self.workspace.open_documents.iter().filter(|tab| matches(&tab.path));
+        let tab = matching_tabs.next();
+        if tab.is_some_and(|tab| tab.dirty || tab.kind != DocumentKind::Text)
+            || matching_tabs.any(|tab| tab.dirty)
+        {
+            return None;
+        }
+        if let Some(active) = self.file_path.as_ref().filter(|active| matches(active)) {
+            return (!self.document_dirty && !self.is_non_text_preview())
+                .then(|| (active.clone(), self.recovery_id));
+        }
+        tab.map(|tab| (tab.path.clone(), tab.recovery_id))
     }
 
     /// Current workspace root, if set.

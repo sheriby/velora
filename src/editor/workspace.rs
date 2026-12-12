@@ -474,6 +474,7 @@ pub(super) struct WorkspaceState {
     pending_changed_paths: HashSet<PathBuf>,
     /// 在途的外部变更复查路径：同一路径一次只挂一个计时器（评审 P175）。
     pending_external_change_rechecks: HashSet<PathBuf>,
+    external_document_loads: HashMap<uuid::Uuid, Task<()>>,
     paths_refresh_task: Option<Task<()>>,
     pub(super) selected: Option<WorkspaceSelection>,
     open_documents: Vec<WorkspaceDocumentTab>,
@@ -576,6 +577,7 @@ impl Default for WorkspaceState {
             tree_refresh_task: None,
             pending_changed_paths: HashSet::new(),
             pending_external_change_rechecks: HashSet::new(),
+            external_document_loads: HashMap::new(),
             paths_refresh_task: None,
             selected: None,
             open_documents: Vec::new(),

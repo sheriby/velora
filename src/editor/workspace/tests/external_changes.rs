@@ -3,6 +3,64 @@ use gpui::{TestAppContext, px};
 use std::fs;
 use std::time::Duration;
 
+#[gpui::test]
+fn watcher_reload_ignores_late_results_for_the_same_file(cx: &mut TestAppContext) {
+    use gpui::AppContext as _;
+    use super::tabs_sessions::{init_review_workspace_app, review_workspace_fixture};
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "watch-order");
+    let path = root.join("正文.md");
+    fs::write(&path, "初版").unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| editor.open_workspace_file(path.clone(), window, cx));
+    let (send, received) = futures::channel::oneshot::channel();
+    editor.update(cx, |editor, cx| {
+        let pending = cx.background_spawn(async move { received.await.expect("旧读盘结果") });
+        editor.receive_external_document_load(path.clone(), editor.recovery_id, pending, false, cx);
+    });
+    fs::write(&path, "中间版").unwrap();
+    let intermediate = crate::editor::encoding::load_document(&path);
+    fs::write(&path, "最终版").unwrap();
+    editor.update(cx, |editor, cx| editor.reload_externally_changed_document(&path, cx));
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "最终版");
+    // 新请求可以取消旧任务，也可以在交付时丢弃旧结果。
+    drop(send.send(intermediate));
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "最终版");
+}
+
+#[gpui::test]
+fn watcher_reload_only_decodes_open_clean_documents(cx: &mut TestAppContext) {
+    use crate::editor::encoding::FULL_DECODES;
+    use super::tabs_sessions::{init_review_workspace_app, review_workspace_fixture};
+    init_review_workspace_app(cx);
+    let root = crate::file_url::canonical_path(review_workspace_fixture(cx, "watch-targets"));
+    let note = root.join("后台.md");
+    let active = root.join("活动.md");
+    let unopened = root.join("未打开.bin");
+    fs::write(&note, "旧").unwrap();
+    fs::write(&active, "另一篇").unwrap();
+    fs::write(&unopened, [0; 16]).unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        editor.buffer.edit(0..0, "未保存");
+        editor.mark_dirty_written_back(cx);
+        editor.open_workspace_file(active, window, cx);
+    });
+    cx.run_until_parked();
+    FULL_DECODES.set(0);
+    editor.update(cx, |editor, cx| {
+        editor.on_watched_path_changed(&note, cx);
+        editor.on_watched_path_changed(&unopened, cx);
+        editor.on_watched_path_changed(&root, cx);
+        assert!(editor.workspace.pending_changed_paths.contains(&unopened), "文件树仍要接收事件");
+    });
+    cx.run_until_parked();
+    assert_eq!(FULL_DECODES.get(), 0, "未打开的文件及非活动脏标签均无需解码");
+}
+
 /// 撑起可滚动的正文：每段一行，段间空行分开。给同级的标签用例复用。
 pub(super) fn long_markdown(paragraphs: usize) -> String {
     (1..=paragraphs)
