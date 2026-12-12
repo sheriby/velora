@@ -63,6 +63,7 @@ base64 = "0.23"
 regex = "1"
 csv = "1.4"
 csv-core = "0.1"
+tempfile = "3"
 # 搜索匹配层：ripgrep 的本体库（进程内调用，不起 rg 子进程）。grep-regex 把
 # regex 引擎适配成 grep-matcher 的 Matcher trait，grep-searcher 负责按行迭代、
 # 绝对字节偏移记账与提前停止。三者的传递依赖（bstr / aho-corasick /

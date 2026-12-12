@@ -4,15 +4,14 @@
 //! module owns format-specific rendering so editor code only chooses paths and
 //! supplies the current theme.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, anyhow};
-use uuid::Uuid;
+use anyhow::anyhow;
 
 use crate::config::{ExportThemePreference, export_theme_preference};
 use crate::theme::Theme;
 
+mod browser;
 pub(crate) mod html;
 mod pdf;
 mod png;
@@ -38,35 +37,6 @@ impl ExportFormat {
             Self::Png => "png",
         }
     }
-}
-
-/// 临时导出 HTML 文件；Drop 时清理，保证浏览器渲染路径不残留临时文件。
-pub(super) struct TempHtmlFile {
-    path: PathBuf,
-}
-
-impl TempHtmlFile {
-    pub(super) fn create(html: &str) -> anyhow::Result<Self> {
-        let path = unique_temp_path("velora-export").with_extension("html");
-        fs::write(&path, html)
-            .with_context(|| format!("failed to write temporary HTML '{}'", path.display()))?;
-        Ok(Self { path })
-    }
-
-    pub(super) fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempHtmlFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
-/// 生成不与其它导出任务冲突的临时路径。
-pub(super) fn unique_temp_path(prefix: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()))
 }
 
 /// 把本地路径转成 Chromium 可打开的 `file://` URL。

@@ -4,21 +4,17 @@
 //! 用无头 Chromium 打开，量取文档的完整内容尺寸后按该尺寸整页截图，得到
 //! 一张包含全文的长图（roadmap F5）。
 
-use std::fs;
 use std::path::Path;
-use std::time::Duration;
 
-use anyhow::{Context as _, anyhow};
-use chromiumoxide::browser::{Browser, BrowserConfig};
+use anyhow::Context as _;
 use chromiumoxide::cdp::browser_protocol::emulation::{
     ClearDeviceMetricsOverrideParams, SetDeviceMetricsOverrideParams,
 };
 use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, Viewport};
 use chromiumoxide::page::{Page, ScreenshotParams};
-use futures::StreamExt;
 
 use crate::export::html::render_html_with_base_dir;
-use crate::export::{TempHtmlFile, file_url_from_path, unique_temp_path};
+use crate::export::browser;
 use crate::theme::Theme;
 
 /// 长图视口宽度（CSS 像素）：正文容器上限 920px，两侧各留 40px。
@@ -26,7 +22,6 @@ pub(crate) const PNG_VIEWPORT_WIDTH: u32 = 1000;
 const PNG_VIEWPORT_HEIGHT: u32 = 1600;
 /// 设备像素比：2 倍密度让长图放大后文字仍清晰（roadmap F5「清晰度可接受」）。
 const PNG_DEVICE_SCALE_FACTOR: f64 = 2.0;
-const PNG_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// Renders the whole document as single long PNG bytes.
 pub(crate) fn render_png(
@@ -42,68 +37,7 @@ pub(crate) fn render_png(
 
 /// 从已渲染的浏览器 HTML 生成长图；供导出与测试共用。
 pub(crate) fn render_png_from_html(html: &str) -> anyhow::Result<Vec<u8>> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("velora-png-export")
-        .build()
-        .context("failed to create PNG export runtime")?;
-
-    runtime.block_on(async move {
-        tokio::time::timeout(PNG_TIMEOUT, render_png_html_async(html))
-            .await
-            .map_err(|_| anyhow!("PNG export timed out while waiting for Chromium"))?
-    })
-}
-
-async fn render_png_html_async(html: &str) -> anyhow::Result<Vec<u8>> {
-    let temp = TempHtmlFile::create(html)?;
-    render_png_from_html_file_async(temp.path()).await
-}
-
-async fn render_png_from_html_file_async(html_path: &Path) -> anyhow::Result<Vec<u8>> {
-    let user_data_dir = unique_temp_path("velora-chromium-profile");
-    fs::create_dir_all(&user_data_dir)
-        .with_context(|| format!("failed to create '{}'", user_data_dir.display()))?;
-
-    let config = BrowserConfig::builder()
-        .new_headless_mode()
-        .window_size(PNG_VIEWPORT_WIDTH, PNG_VIEWPORT_HEIGHT)
-        .user_data_dir(user_data_dir.clone())
-        .build()
-        .map_err(|err| anyhow!("failed to build Chromium browser config: {err}"))?;
-    let (mut browser, mut handler) = Browser::launch(config).await.map_err(|err| {
-        anyhow!(
-            "failed to launch Chromium for PNG export: {err}. Install Chrome, Chromium, or Edge, or set the CHROME environment variable to the browser executable path"
-        )
-    })?;
-
-    let handler_task = tokio::spawn(async move {
-        while let Some(event) = handler.next().await {
-            if event.is_err() {
-                break;
-            }
-        }
-    });
-
-    let result = async {
-        let file_url = file_url_from_path(html_path)?;
-        let page = browser
-            .new_page(file_url.as_str())
-            .await
-            .context("failed to open export HTML in Chromium")?;
-        page.wait_for_navigation()
-            .await
-            .context("Chromium did not finish loading export HTML")?;
-
-        capture_long_image(&page).await
-    }
-    .await;
-
-    let _ = browser.close().await;
-    handler_task.abort();
-    let _ = fs::remove_dir_all(&user_data_dir);
-
-    result
+    browser::render(html, "PNG", (PNG_VIEWPORT_WIDTH, PNG_VIEWPORT_HEIGHT), capture_long_image)
 }
 
 /// 量取整页内容尺寸后按该尺寸截图，得到单张长图。
