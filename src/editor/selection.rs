@@ -93,7 +93,7 @@ impl Editor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.csv_table_is_visible() {
+        if self.csv_table_is_visible() || self.is_non_text_preview() {
             cx.propagate();
             return;
         }

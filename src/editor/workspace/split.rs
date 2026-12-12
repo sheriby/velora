@@ -254,6 +254,16 @@ struct SharedDocument {
 }
 
 impl SharedDocument {
+    fn refresh_tab(&self, tab: &mut WorkspaceDocumentTab) {
+        tab.markdown = self.buffer.text_snapshot();
+        tab.file_shape = self.buffer.file_shape();
+        tab.dirty = self.dirty;
+        tab.recovery_id = self.recovery_id;
+        if let Some(version) = self.file_version {
+            tab.file_version = version;
+        }
+    }
+
     fn new(buffer: crate::editor::buffer::TextBuffer, owner: &Entity<Editor>, cx: &App) -> Self {
         let synced = (buffer.identity(), buffer.revision(), buffer.file_shape());
         let editor = owner.read(cx);
@@ -276,6 +286,10 @@ pub(crate) struct SplitWorkspace {
 }
 
 impl Editor {
+    fn active_shared_text_path(&self) -> Option<&PathBuf> {
+        self.active_document_path().filter(|_| !self.is_non_text_preview())
+    }
+
     pub(crate) fn split_active_document(
         &mut self,
         direction: SplitDirection,
@@ -284,9 +298,9 @@ impl Editor {
     ) {
         let source = self.active_split_editor().unwrap_or_else(|| cx.entity());
         let path = if source.entity_id() == cx.entity_id() {
-            self.active_document_path().cloned()
+            self.active_tab_path().cloned()
         } else {
-            source.read(cx).active_document_path().cloned()
+            source.read(cx).active_tab_path().cloned()
         };
         if let Some(path) = path {
             self.request_split_document(source.downgrade(), path, direction, true, window, cx);
@@ -442,9 +456,7 @@ impl Editor {
                 .as_ref()
                 .and_then(|workspace| workspace.documents.get(&path))
             {
-                tab.markdown = document.buffer.text_snapshot();
-                tab.dirty = document.dirty;
-                tab.file_shape = document.buffer.file_shape();
+                document.refresh_tab(&mut tab);
             }
             tab.preview = false;
             target.update(cx, |editor, cx| {
@@ -468,7 +480,7 @@ impl Editor {
             self.sync_shared_groups(target.entity_id(), cx);
             self.activate_split_group(target.entity_id(), cx);
             if !copy {
-                source.update(cx, |editor, cx| editor.detach_split_tab(&path, window, cx));
+                source.update(cx, |editor, cx| editor.detach_split_tab(&path, self, window, cx));
             }
         }
         self.remove_empty_split_groups(cx);
@@ -801,8 +813,7 @@ impl Editor {
         if let Some(workspace) = &self.split_workspace {
             for tab in &mut tabs {
                 if let Some(document) = workspace.documents.get(&tab.path) {
-                    tab.markdown = document.buffer.text_snapshot();
-                    tab.dirty = document.dirty;
+                    document.refresh_tab(tab);
                     if let Ok(view) = document.owner.read_with(cx, |editor, _| {
                         editor
                             .workspace
@@ -813,9 +824,6 @@ impl Editor {
                     }) {
                         tab.view = view;
                     }
-                    tab.recovery_id = document.recovery_id;
-                    tab.file_version = document.file_version.unwrap_or(tab.file_version);
-                    tab.file_shape = document.buffer.file_shape();
                 }
             }
         }
@@ -855,11 +863,11 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Entity<Editor> {
         let preserve_cached = active.as_ref().is_some_and(|path| {
-            !crate::editor::pdf_preview::is_pdf_path(path) && (self.active_document_path() == Some(path)
+            self.active_shared_text_path() == Some(path)
                 || self
                     .split_workspace
                     .as_ref()
-                    .is_some_and(|workspace| workspace.documents.contains_key(path)))
+                    .is_some_and(|workspace| workspace.documents.contains_key(path))
         });
         let parent = cx.entity().downgrade();
         let root = self.workspace.root.clone();
@@ -948,8 +956,7 @@ impl Editor {
             self.register_untitled_document(cx);
         }
         self.snapshot_current_document(cx);
-        let active = self.active_document_path().cloned();
-        let shared_buffer = self.buffer.shared_view();
+        let active = self.active_tab_path().cloned();
         let tabs = std::mem::take(&mut self.workspace.open_documents);
         let group = self.new_editor_group(tabs, active.clone(), window, cx);
         if active.is_none() {
@@ -957,13 +964,31 @@ impl Editor {
         }
         group.update(cx, |editor, _| editor.split_active = true);
         let mut documents = HashMap::new();
-        if let Some(path) = active.filter(|path| !crate::editor::pdf_preview::is_pdf_path(path)) {
+        if let Some(path) = self.active_shared_text_path().cloned() {
+            let shared_buffer = self.buffer.shared_view();
             group.update(cx, |editor, _| {
                 editor.buffer = shared_buffer;
                 editor.split_projection_revision = editor.buffer.revision();
             });
             let buffer = group.update(cx, |editor, _| editor.buffer.shared_view());
             documents.insert(path, SharedDocument::new(buffer, &group, cx));
+        }
+        // 首次分屏会取消原窗口的保存任务。后台脏标签也要能通过共享缓冲区的提交校验。
+        for tab in &group.read(cx).workspace.open_documents {
+            if !tab.dirty || documents.contains_key(&tab.path) {
+                continue;
+            }
+            let mut buffer = crate::editor::buffer::TextBuffer::from_text(&tab.markdown);
+            if let Some(shape) = tab.file_shape.clone() {
+                buffer.restore_file_shape(shape);
+            }
+            let document = SharedDocument {
+                dirty: true,
+                file_version: Some(tab.file_version),
+                recovery_id: tab.recovery_id,
+                ..SharedDocument::new(buffer.shared_view(), &group, cx)
+            };
+            documents.insert(tab.path.clone(), document);
         }
         self.split_workspace = Some(SplitWorkspace {
             layout: GroupNode::Editor(group.clone()),
@@ -979,6 +1004,7 @@ impl Editor {
         self.recovery_id = uuid::Uuid::new_v4();
         self.replace_document_from_markdown(String::new(), None, cx);
         self.observe_editor_group(&group, cx);
+        self.schedule_autosave(cx);
     }
 
     fn create_split(
@@ -1073,9 +1099,7 @@ impl Editor {
                 .as_ref()
                 .and_then(|workspace| workspace.documents.get(&path))
             {
-                tab.markdown = document.buffer.text_snapshot();
-                tab.dirty = document.dirty;
-                tab.file_shape = document.buffer.file_shape();
+                document.refresh_tab(&mut tab);
             }
             tabs.push(tab);
         } else if !from_tree {
@@ -1104,11 +1128,11 @@ impl Editor {
             });
         }
         if let Some(workspace) = self.split_workspace.as_mut() {
-            if !crate::editor::pdf_preview::is_pdf_path(&path) {
+            if group.read(cx).active_shared_text_path() == Some(&path) {
                 let document = workspace.documents.entry(path.clone()).or_insert_with(|| {
                     let owner = source
                         .as_ref()
-                        .filter(|source| source.read(cx).active_document_path() == Some(&path))
+                        .filter(|source| source.read(cx).active_shared_text_path() == Some(&path))
                         .cloned()
                         .unwrap_or_else(|| group.clone());
                     let buffer = owner.update(cx, |editor, _| editor.buffer.shared_view());
@@ -1124,7 +1148,7 @@ impl Editor {
         self.observe_editor_group(&group, cx);
         if !copy {
             if let Some(source) = source {
-                source.update(cx, |editor, cx| editor.detach_split_tab(&path, window, cx));
+                source.update(cx, |editor, cx| editor.detach_split_tab(&path, self, window, cx));
             }
         }
         self.activate_split_group(group.entity_id(), cx);
@@ -1133,20 +1157,22 @@ impl Editor {
         cx.notify();
     }
 
-    fn detach_split_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    fn detach_split_tab(&mut self, path: &Path, host: &Editor, window: &mut Window, cx: &mut Context<Self>) {
         self.split_initializing = true;
         self.snapshot_current_document(cx);
         self.workspace.open_documents.retain(|tab| tab.path != path);
-        if self.active_document_path().map(PathBuf::as_path) == Some(path) {
+        if self.active_tab_path().map(PathBuf::as_path) == Some(path) {
             self.file_path = None;
             self.document_dirty = false;
             self.workspace.active_document = None;
-            let next = self
-                .workspace
-                .open_documents
-                .first()
-                .map(|tab| tab.path.clone());
-            if let Some(next) = next {
+            if let Some(next) = self.workspace.open_documents.first_mut() {
+                // 初始化期间不能重入宿主，直接从宿主取得另一组刚写入的正文。
+                if let Some(document) = host.split_workspace.as_ref()
+                    .and_then(|workspace| workspace.documents.get(&next.path))
+                {
+                    document.refresh_tab(next);
+                }
+                let next = next.path.clone();
                 self.open_workspace_file(next, window, cx);
             } else {
                 self.replace_document_from_markdown(String::new(), None, cx);

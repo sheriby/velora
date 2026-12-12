@@ -7,6 +7,7 @@ use anyhow::{Context as AnyhowContext, Result};
 use gpui::*;
 
 use super::tree::PendingSourceTail;
+use super::workspace::DocumentKind;
 use super::{DocumentView, Editor, ViewMode};
 use crate::components::{Block, BlockKind, BlockRecord};
 use crate::i18n::I18nManager;
@@ -59,6 +60,7 @@ pub(super) enum ImportKind {
     Open,
     NewWorkspaceTab,
     Restore(DocumentView),
+    Preview(DocumentKind),
 }
 
 /// 有现场就交还，没有就归零——`Option<DocumentView>` 到口径的这一层转换只在这里做一次。
@@ -169,9 +171,8 @@ impl Editor {
         path: &Path,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let image_file = Block::is_supported_local_image_path(path);
-        let pdf_file = super::pdf_preview::is_pdf_path(path);
-        let document = if image_file || pdf_file {
+        let kind = DocumentKind::for_path(path);
+        let document = if kind != DocumentKind::Text {
             super::encoding::LoadedDocument::from_text(String::new())
         } else {
             super::encoding::load_document(path)
@@ -188,10 +189,9 @@ impl Editor {
         // 与工作区树打开共用同一判定：只有 .md/.markdown 按 Markdown 解析，
         // 其余（.jsonl/.log/无扩展名等）一律代码文档。此前拖拽用 is_code_file
         // 白名单，.jsonl 被误当 Markdown 解析，两条入口行为不一致。
-        if image_file {
-            self.replace_document_from_markdown(String::new(), Some(path.to_path_buf()), cx);
-            self.load_image_file_preview(path.to_path_buf(), cx);
-        } else if pdf_file || super::workspace::is_markdown_document(path) {
+        if kind != DocumentKind::Text {
+            self.replace_document_with_preview(path.to_path_buf(), kind, cx);
+        } else if super::workspace::is_markdown_document(path) {
             self.replace_document_from_markdown(markdown, Some(path.to_path_buf()), cx);
         } else {
             self.replace_document_from_code_source(markdown, path.to_path_buf(), cx);
@@ -210,6 +210,19 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.replace_document_content(markdown, file_path, None, ImportKind::Open, cx);
+    }
+
+    pub(super) fn replace_document_with_preview(
+        &mut self,
+        path: PathBuf,
+        kind: DocumentKind,
+        cx: &mut Context<Self>,
+    ) {
+        let file_path = (kind != DocumentKind::Unsupported).then(|| path.clone());
+        self.replace_document_content(String::new(), file_path, None, ImportKind::Preview(kind), cx);
+        if kind == DocumentKind::Image {
+            self.load_image_file_preview(path, cx);
+        }
     }
 
     pub(super) fn replace_document_from_code_source(
@@ -274,12 +287,18 @@ impl Editor {
         self.image_preview = None;
         self.pdf_preview = None;
         self.csv_preview = None;
+        self.unsupported_preview_path = None;
+        self.unsupported_preview_detail = None;
         self.pending_materialization_task = None;
         self.restored_row_start = None;
         // `Restore` 那份现场由调用方在换内容之前记好，这里只负责在块树重建之后交还。
         let fresh_tab = matches!(kind, ImportKind::NewWorkspaceTab);
+        self.document_kind = match &kind {
+            ImportKind::Preview(kind) => *kind,
+            _ => DocumentKind::Text,
+        };
         let mut restored_view = match kind {
-            ImportKind::Open | ImportKind::NewWorkspaceTab => None,
+            ImportKind::Open | ImportKind::NewWorkspaceTab | ImportKind::Preview(_) => None,
             ImportKind::Restore(view) => Some(view),
         };
         // P6 顺手项：LF 文档（常见日志/代码）零拷贝直通，避免两次全文分配。

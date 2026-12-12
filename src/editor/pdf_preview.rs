@@ -1252,7 +1252,7 @@ impl PdfPreview {
 
 impl Editor {
     pub(super) fn pdf_is_active(&self) -> bool {
-        self.file_path.as_deref().is_some_and(is_pdf_path)
+        self.document_kind == super::workspace::DocumentKind::Pdf && self.file_path.is_some()
     }
 
     fn ensure_pdf_preview(
@@ -1260,7 +1260,7 @@ impl Editor {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<PdfPreview>> {
-        let path = self.file_path.as_ref().filter(|path| is_pdf_path(path))?;
+        let path = self.file_path.as_ref().filter(|_| self.pdf_is_active())?;
         if let Some(preview) = &self.pdf_preview
             && preview.read(cx).path == *path
         {

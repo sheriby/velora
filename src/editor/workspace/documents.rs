@@ -171,6 +171,7 @@ impl Editor {
                             current_index
                         };
                         let tab = &mut self.workspace.open_documents[current_index];
+                        tab.kind = self.document_kind;
                         tab.recovery_id = self.recovery_id;
                         tab.file_version = file_version;
                         tab.markdown = markdown.into();
@@ -179,6 +180,7 @@ impl Editor {
                     } else {
                         let tab = &mut self.workspace.open_documents[previous_index];
                         tab.path = path.clone();
+                        tab.kind = self.document_kind;
                         tab.recovery_id = self.recovery_id;
                         tab.file_version = file_version;
                         tab.markdown = markdown.into();
@@ -187,6 +189,7 @@ impl Editor {
                     }
                 } else if let Some(current_index) = current_index {
                     let tab = &mut self.workspace.open_documents[current_index];
+                    tab.kind = self.document_kind;
                     tab.recovery_id = self.recovery_id;
                     tab.file_version = file_version;
                     tab.markdown = markdown.into();
@@ -195,6 +198,7 @@ impl Editor {
                 } else {
                     self.workspace.open_documents.push(WorkspaceDocumentTab {
                         path: path.clone(),
+                        kind: self.document_kind,
                         recovery_id: self.recovery_id,
                         file_version,
                         markdown: markdown.into(),
@@ -256,6 +260,7 @@ impl Editor {
             let file_version = self.opened_file_version().unwrap_or_default();
             self.workspace.open_documents.push(WorkspaceDocumentTab {
                 path: path.clone(),
+                kind: self.document_kind,
                 recovery_id: self.recovery_id,
                 file_version,
                 markdown: markdown.into(),
@@ -303,12 +308,12 @@ impl Editor {
     }
 
     fn write_current_document_tab(&mut self, markdown: std::sync::Arc<String>, view: Option<DocumentView>) {
+        if self.is_non_text_preview() {
+            return;
+        }
         let Some(path) = self.active_document_path().cloned() else {
             return;
         };
-        if crate::editor::pdf_preview::is_pdf_path(&path) {
-            return;
-        }
         let file_shape = self.buffer.file_shape();
         let dirty = self.document_dirty;
         if let Some(tab) = self
@@ -327,6 +332,7 @@ impl Editor {
             let file_version = self.opened_file_version().unwrap_or_default();
             self.workspace.open_documents.push(WorkspaceDocumentTab {
                 path: path.clone(),
+                kind: self.document_kind,
                 recovery_id: self.recovery_id,
                 file_version,
                 markdown,
@@ -547,6 +553,9 @@ impl Editor {
     /// 「复制为纯文本」：把选区（无选区时全文）的可见文本写进剪贴板。
     /// 与「复制为 Markdown」相反，这里去掉全部 Markdown 记号。
     pub(crate) fn copy_as_plain_text(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.is_non_text_preview() {
+            return false;
+        }
         let Some(text) = self
             .selected_plain_text(cx)
             .or_else(|| Some(self.document_plain_text(cx)))
@@ -588,6 +597,9 @@ impl Editor {
     /// 「复制为 Markdown」：把选区的源码文本（无选区时整篇）原样写进剪贴板。
     /// 与默认「复制」同一来源；「复制为纯文本」才拿渲染后的可见文本。
     pub(crate) fn copy_as_markdown(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.is_non_text_preview() {
+            return false;
+        }
         let markdown = self
             .selected_markdown_text(cx)
             .unwrap_or_else(|| self.current_document_source(cx));

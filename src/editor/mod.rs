@@ -109,6 +109,7 @@ pub struct Editor {
     reading_mode: std::rc::Rc<std::cell::Cell<bool>>,
     /// Keeps ambiguous Markdown extensions in source mode until their syntax is removed.
     source_mode_fallback_required: bool,
+    document_kind: workspace::DocumentKind,
     code_document: bool,
     /// 表格预览与 CSV 编辑共用源码块，切换时保留源码选区和撤销历史。
     csv_table_visible: bool,
@@ -992,6 +993,7 @@ impl Editor {
             editor_settings_subscription: None,
             critic_markup: crate::config::EditorSettings::critic_markup(cx),
             source_mode_fallback_required,
+            document_kind: workspace::DocumentKind::Text,
             code_document: false,
             csv_table_visible: false,
             csv_preview: None,

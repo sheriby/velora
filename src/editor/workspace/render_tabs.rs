@@ -91,7 +91,7 @@ impl Editor {
                     && (is_code_file(&path)
                         || path.extension().is_none()
                         || self.unsupported_preview_path.as_ref() == Some(&path));
-                let tab_is_image = crate::components::Block::has_supported_image_extension(&path);
+                let tab_is_image = tab.kind == DocumentKind::Image;
                 let close_label = format!("{} — {title}", strings.menu_close_tab);
                 let close_button = Button::new(("document-tab-close", path_hash))
                     .debug_selector(move || format!("document-tab-close-{index}"))

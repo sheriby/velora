@@ -1,4 +1,4 @@
-use super::super::{Editor, WorkspaceOpenMode, WorkspaceSearchScope};
+use super::super::{DocumentKind, Editor, WorkspaceOpenMode, WorkspaceSearchScope};
 use crate::components::Block;
 use gpui::{
     EntityInputHandler, Modifiers, ScrollDelta, ScrollWheelEvent,
@@ -266,6 +266,7 @@ async fn review_workspace_replace_preserves_all_supported_file_shapes(cx: &mut T
     cx.update(|window, cx| editor.update(cx, |editor, cx| {
         editor.workspace.files_on_disk = files.clone();
         editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
+            kind: DocumentKind::Text,
             path: files[0].clone(), recovery_id: uuid::Uuid::new_v4(),
             file_version: crate::config::DiskVersion::of(before.as_bytes()),
             markdown: before.replace("\r\n", "\n").into(), file_shape: None, dirty: true, preview: false, view: None,
@@ -290,6 +291,7 @@ async fn review_workspace_replace_does_not_overwrite_external_changes(cx: &mut T
     cx.update(|window, cx| editor.update(cx, |editor, cx| {
         editor.workspace.files_on_disk = vec![path.clone()];
         editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
+            kind: DocumentKind::Text,
             path: path.clone(), recovery_id: uuid::Uuid::new_v4(),
             file_version: crate::config::DiskVersion::of("old".as_bytes()),
             markdown: "old".to_owned().into(), file_shape: None, dirty: true, preview: false, view: None,
@@ -440,6 +442,7 @@ async fn review_save_and_close_keeps_tabs_when_a_write_fails(cx: &mut TestAppCon
     cx.update(|window, cx| editor.update(cx, |editor, cx| {
         for path in [&good, &blocked] {
             editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
+                kind: DocumentKind::Text,
                 path: path.clone(), recovery_id: uuid::Uuid::new_v4(),
                 file_version: crate::config::DiskVersion::of("old".as_bytes()),
                 markdown: "edited".to_owned().into(), file_shape: None, dirty: true, preview: false, view: None,
@@ -479,6 +482,7 @@ async fn closing_cached_tabs_defers_their_writes_to_the_background(cx: &mut Test
                 (&second, "old two", "new two"),
             ] {
                 editor.workspace.open_documents.push(super::super::WorkspaceDocumentTab {
+                    kind: DocumentKind::Text,
                     path: path.clone(),
                     recovery_id: uuid::Uuid::new_v4(),
                     file_version: crate::config::DiskVersion::of(previous.as_bytes()),

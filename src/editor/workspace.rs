@@ -123,9 +123,31 @@ impl Render for WorkspaceTooltip {
     }
 }
 
+/// 改名只更新路径。已打开的文本即使改成图片或 PDF 后缀，仍要保留正文与保存能力。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DocumentKind {
+    Text,
+    Image,
+    Pdf,
+    Unsupported,
+}
+
+impl DocumentKind {
+    pub(super) fn for_path(path: &Path) -> Self {
+        if crate::components::Block::is_supported_local_image_path(path) {
+            Self::Image
+        } else if crate::editor::pdf_preview::is_pdf_path(path) {
+            Self::Pdf
+        } else {
+            Self::Text
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct WorkspaceDocumentTab {
     path: PathBuf,
+    kind: DocumentKind,
     recovery_id: uuid::Uuid,
     file_version: DiskVersion,
     markdown: std::sync::Arc<String>,

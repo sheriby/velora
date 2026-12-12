@@ -4,6 +4,165 @@ use gpui::{TestAppContext, px};
 use std::fs;
 
 #[gpui::test]
+fn binary_preview_actions_do_not_use_the_previous_text_tab(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "binary-document-actions");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let note = root.join("草稿.md");
+    let binary = root.join("数据.bin");
+    let export = root.join("结果.html");
+    fs::write(&note, "磁盘版").unwrap();
+    fs::write(&binary, [0, 1, 0]).unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        editor.buffer.edit(0..0, "私有草稿");
+        editor.mark_dirty_written_back(cx);
+        editor.open_workspace_file(binary.clone(), window, cx);
+        assert_eq!(editor.unsupported_preview_path.as_ref(), Some(&binary));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("原剪贴板".into()));
+        assert!(!editor.copy_as_plain_text(cx));
+        assert!(!editor.copy_as_markdown(cx));
+    });
+    let clipboard = view.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    let exported = editor.read_with(view, |editor, cx| {
+        editor.export_document_to_path(crate::export::ExportFormat::Html, &export, cx).is_ok()
+    });
+    editor.update_in(view, |editor, window, cx| editor.save_document_as(window, cx));
+    view.run_until_parked();
+    let save_prompt = view.cx.did_prompt_for_new_path();
+    if save_prompt {
+        view.cx.simulate_new_path_selection(|_| None);
+        view.run_until_parked();
+    }
+    assert_eq!(
+        (clipboard.as_deref(), exported, export.exists(), save_prompt),
+        (Some("原剪贴板"), false, false, false),
+    );
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        assert_eq!(editor.buffer.text(), "私有草稿磁盘版");
+        assert!(editor.document_dirty);
+        assert!(editor.copy_as_markdown(cx));
+    });
+    assert_eq!(fs::read(&note).unwrap(), "磁盘版".as_bytes());
+}
+
+#[gpui::test]
+fn switching_to_binary_preview_invalidates_an_open_save_dialog(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "binary-pending-save");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let note = root.join("草稿.md");
+    let binary = root.join("数据.bin");
+    let destination = root.join("副本.md");
+    fs::write(&note, "正文").unwrap();
+    fs::write(&binary, [0, 1, 0]).unwrap();
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(view, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        editor.save_document_as(window, cx);
+    });
+    view.run_until_parked();
+    assert!(view.cx.did_prompt_for_new_path());
+    editor.update_in(view, |editor, window, cx| editor.open_workspace_file(binary.clone(), window, cx));
+    view.cx.simulate_new_path_selection(|_| Some(destination.clone()));
+    view.run_until_parked();
+    assert!(!destination.exists(), "切换标签后，原保存窗口仍将旧正文写到了所选路径");
+    editor.read_with(view, |editor, _| {
+        assert_eq!(editor.unsupported_preview_path.as_ref(), Some(&binary));
+        assert_eq!(editor.workspace.active_document.as_ref(), Some(&binary));
+        assert!(editor.file_path.is_none());
+        assert!(editor.modal.is_some(), "保存中止应有可见反馈");
+    });
+}
+
+#[gpui::test]
+fn unsupported_preview_preserves_pending_edits(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "binary-edits");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let note = root.join("笔记.md");
+    let binary = root.join("数据.bin");
+    fs::write(&note, "正文").unwrap();
+    fs::write(&binary, [0, 1, 0]).unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        editor.buffer.edit(0..0, "未保存");
+        editor.mark_dirty_written_back(cx);
+        editor.open_workspace_file(binary.clone(), window, cx);
+        assert_eq!(editor.unsupported_preview_path.as_ref(), Some(&binary));
+        editor.open_workspace_file(note, window, cx);
+        assert_eq!(editor.buffer.text(), "未保存正文");
+        assert!(editor.document_dirty);
+    });
+}
+
+#[gpui::test]
+fn closing_an_unsupported_preview_returns_to_the_text_tab(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "binary-close");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let note = root.join("笔记.md");
+    let binary = root.join("数据.bin");
+    fs::write(&note, "正文").unwrap();
+    fs::write(&binary, [0, 1, 0]).unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        editor.open_workspace_file(binary.clone(), window, cx);
+        assert_eq!(editor.unsupported_preview_path.as_ref(), Some(&binary));
+        editor.close_active_tab(window, cx);
+        assert_eq!(editor.file_path.as_ref(), Some(&note));
+        assert!(editor.workspace.open_documents.iter().all(|tab| tab.path != binary));
+    });
+}
+
+#[gpui::test]
+fn unsupported_preview_keeps_unregistered_draft_accessible(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "binary-draft");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let binary = root.join("数据.bin");
+    fs::write(&binary, [0, 1, 0]).unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "草稿".into(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.mark_dirty_written_back(cx);
+        editor.open_workspace_file(binary.clone(), window, cx);
+        assert_eq!(editor.unsupported_preview_path.as_ref(), Some(&binary));
+        let draft = editor.workspace.open_documents.iter().find(|tab| tab.dirty)
+            .expect("未注册草稿仍应作为标签保留").path.clone();
+        editor.open_workspace_file(draft, window, cx);
+        assert_eq!(editor.buffer.text(), "草稿");
+        assert!(editor.document_dirty);
+    });
+}
+
+#[gpui::test]
+fn unsupported_preview_prefers_dirty_tab_when_disk_turns_binary(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let root = review_workspace_fixture(cx, "binary-cache");
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let note = root.join("笔记.md");
+    let other = root.join("另一篇.md");
+    fs::write(&note, "正文").unwrap();
+    fs::write(&other, "另一篇").unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(note.clone(), window, cx);
+        editor.buffer.edit(0..0, "未保存");
+        editor.mark_dirty_written_back(cx);
+        editor.open_workspace_file(other, window, cx);
+        fs::write(&note, [0, 1, 0]).unwrap();
+        editor.open_workspace_file(note.clone(), window, cx);
+        assert_eq!(editor.buffer.text(), "未保存正文");
+        assert!(editor.document_dirty);
+        assert_eq!(fs::read(note).unwrap(), [0, 1, 0]);
+    });
+}
+
+#[gpui::test]
 async fn dragging_tabs_can_insert_after_the_last_tab_and_before_the_first(
     cx: &mut TestAppContext,
 ) {

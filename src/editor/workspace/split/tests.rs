@@ -585,6 +585,207 @@ fn split_window_close_guards_dirty_documents_in_every_group(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn split_preview_command_copies_the_binary_tab_and_preserves_the_dirty_note(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let binary = path.with_file_name("数据.bin");
+        std::fs::write(&binary, [0, 1, 0]).unwrap();
+        let recovery_id = host.update_in(cx, |editor, window, cx| {
+            let recovery_id = editor.recovery_id;
+            editor.buffer.edit(0..0, "未保存");
+            editor.rebuild_document_from_buffer(cx);
+            editor.mark_dirty_written_back(cx);
+            editor.open_workspace_file(binary.clone(), window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+            recovery_id
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        assert_eq!(groups.len(), 2, "二进制占位页也有可拆分的标签身份");
+        for group in &groups {
+            group.read_with(cx, |editor, _| {
+                assert_eq!(editor.active_tab_path(), Some(&binary));
+                assert_eq!(editor.unsupported_preview_path.as_ref(), Some(&binary));
+                assert!(!editor.document_dirty);
+                assert_eq!(editor.buffer.text(), "");
+            });
+        }
+        host.read_with(cx, |editor, _| {
+            assert!(editor.unsupported_preview_path.is_none());
+            assert!(!editor.split_workspace.as_ref().unwrap().documents.contains_key(&binary));
+        });
+        groups.first().unwrap().update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(path.clone(), window, cx);
+            assert_eq!(editor.recovery_id, recovery_id);
+            assert_eq!(editor.buffer.text(), "未保存正文\n");
+            assert!(editor.document_dirty);
+        });
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "正文\n");
+    });
+}
+
+const PREVIEW_PNG: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/fixtures/images/preview.png"
+));
+
+#[gpui::test]
+fn split_preview_drag_removes_the_binary_placeholder_from_the_source_group(cx: &mut TestAppContext) {
+    check_preview_drag(cx, "数据.bin", &[0, 1, 0]);
+}
+
+#[gpui::test]
+fn split_preview_drag_restores_the_latest_shared_note_in_the_source_group(cx: &mut TestAppContext) {
+    check_preview_drag(cx, "预览.png", PREVIEW_PNG);
+}
+
+fn check_preview_drag(cx: &mut TestAppContext, name: &str, bytes: &[u8]) {
+    fixture(cx, |host, cx, path| {
+        use gpui::{Modifiers, MouseButton, point, px};
+        let preview = path.with_file_name(name);
+        std::fs::write(&preview, bytes).unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let right = groups.get(1).unwrap();
+        left.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(preview.clone(), window, cx);
+        });
+        let recovery_id = right.update(cx, |editor, cx| {
+            editor.buffer.edit(0..0, "右组更新");
+            editor.rebuild_document_from_buffer(cx);
+            editor.mark_dirty_written_back(cx);
+            editor.recovery_id
+        });
+        redraw(cx);
+        let tab = cx.debug_bounds("document-tab-1").expect("左组预览标签");
+        let end = cx.debug_bounds("editor-group-1").expect("右组").center();
+        let start = point(tab.left() + px(25.0), tab.center().y);
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            start + point(px(15.0), px(0.0)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        redraw(cx);
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        redraw(cx);
+        right.read_with(cx, |editor, _| {
+            assert_eq!(editor.active_tab_path(), Some(&preview));
+            assert!(editor.image_preview.is_some() || editor.unsupported_preview_path.is_some());
+        });
+        left.read_with(cx, |editor, _| {
+            assert!(editor.workspace.open_documents.iter().all(|tab| tab.path != preview));
+            assert_eq!(editor.active_tab_path(), Some(&path), "拖走的预览不能留在源组");
+            assert!(editor.image_preview.is_none());
+            assert!(editor.unsupported_preview_path.is_none());
+            assert_eq!(editor.recovery_id, recovery_id);
+            assert_eq!(editor.buffer.text(), "右组更新正文\n");
+            assert!(editor.document_dirty);
+        });
+        assert_eq!(std::fs::read(preview).unwrap(), bytes);
+    });
+}
+
+#[gpui::test]
+fn split_preview_tree_drop_keeps_binary_out_of_shared_documents(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        use gpui::{Modifiers, MouseButton};
+        let binary = path.with_file_name("数据.bin");
+        std::fs::write(&binary, [0, 1, 0]).unwrap();
+        host.update(cx, |editor, cx| {
+            editor.set_workspace_root(path.parent().unwrap().to_owned(), cx);
+        });
+        redraw(cx);
+        let edge = cx.debug_bounds("split-drop-1").unwrap().center();
+        drag_tree_file(cx, &binary, edge);
+        cx.simulate_mouse_up(edge, MouseButton::Left, Modifiers::none());
+        redraw(cx);
+        host.read_with(cx, |editor, cx| {
+            let group = editor.active_split_editor().unwrap();
+            assert_eq!(group.read(cx).unsupported_preview_path.as_ref(), Some(&binary));
+            let documents = &editor.split_workspace.as_ref().unwrap().documents;
+            assert!(documents.contains_key(&path));
+            assert!(!documents.contains_key(&binary));
+        });
+    });
+}
+
+#[gpui::test]
+fn split_preview_migration_keeps_autosave_for_a_hidden_dirty_note(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        cx.cx.update(|cx| {
+            crate::config::EditorSettings::init(cx, true);
+            crate::config::EditorSettings::set_autosave_in_memory(true, cx);
+        });
+        let image = path.with_file_name("预览.png");
+        std::fs::write(&image, PREVIEW_PNG).unwrap();
+        let shape = crate::editor::buffer::FileShape::detect(&[0xff, 0xfe, b'a', 0]);
+        host.update_in(cx, |editor, window, cx| {
+            editor.buffer.edit(0..0, "待保存");
+            editor.buffer.restore_file_shape(shape.clone());
+            editor.rebuild_document_from_buffer(cx);
+            editor.mark_dirty_written_back(cx);
+            editor.open_workspace_file(image.clone(), window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        cx.executor().advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(std::fs::read(path).unwrap(), shape.encode("待保存正文\n"));
+        assert_eq!(std::fs::read(image).unwrap(), PREVIEW_PNG);
+    });
+}
+
+#[gpui::test]
+fn split_preview_image_copies_have_no_shared_text_buffer(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let image = path.with_file_name("预览.png");
+        std::fs::write(&image, PREVIEW_PNG).unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(image.clone(), window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        host.read_with(cx, |editor, cx| {
+            let groups = editor.split_groups();
+            assert_eq!(groups.len(), 2);
+            for group in groups {
+                let group = group.read(cx);
+                assert_eq!(group.active_tab_path(), Some(&image));
+                assert!(group.image_preview.is_some());
+                assert!(group.buffer.shared_handle().is_none());
+            }
+            assert!(!editor.split_workspace.as_ref().unwrap().documents.contains_key(&image));
+        });
+    });
+}
+
+#[gpui::test]
+fn split_preview_opening_an_image_does_not_register_a_shared_text_document(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let image = path.with_file_name("预览.png");
+        std::fs::write(&image, PREVIEW_PNG).unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        let active = host.read_with(cx, |editor, _| editor.active_split_editor().unwrap());
+        active.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(image.clone(), window, cx);
+        });
+        redraw(cx);
+        host.read_with(cx, |editor, cx| {
+            assert!(active.read(cx).image_preview.is_some());
+            let documents = &editor.split_workspace.as_ref().unwrap().documents;
+            assert!(documents.contains_key(&path));
+            assert!(!documents.contains_key(&image));
+        });
+    });
+}
+
+#[gpui::test]
 fn dragging_tabs_moves_between_groups_and_collapses_empty_groups(cx: &mut TestAppContext) {
     fixture(cx, |editor, cx, path| {
         editor.update_in(cx, |editor, window, cx| {

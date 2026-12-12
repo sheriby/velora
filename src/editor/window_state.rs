@@ -491,7 +491,11 @@ impl Editor {
     }
 
     pub(crate) fn is_read_only(&self) -> bool {
-        self.reading_mode.get() || self.csv_table_is_visible() || self.pdf_is_active()
+        self.reading_mode.get() || self.csv_table_is_visible() || self.is_non_text_preview()
+    }
+
+    pub(super) fn is_non_text_preview(&self) -> bool {
+        self.document_kind != super::workspace::DocumentKind::Text
     }
 
     pub(crate) fn toggle_typewriter_mode(&mut self, cx: &mut Context<Self>) {
@@ -1027,7 +1031,7 @@ impl Editor {
     }
 
     pub(crate) fn toggle_view_mode(&mut self, cx: &mut Context<Self>) {
-        if self.image_preview.is_some() || self.pdf_is_active() {
+        if self.is_non_text_preview() {
             return;
         }
         self.end_block_pointer_selection_sessions(cx);

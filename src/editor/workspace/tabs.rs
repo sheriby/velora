@@ -85,6 +85,7 @@ impl Editor {
             let snapshot = snapshots.iter().find(|snapshot| snapshot.id == id);
             self.workspace.open_documents.push(WorkspaceDocumentTab {
                 path: path.clone(),
+                kind: DocumentKind::Text,
                 recovery_id: id,
                 file_version: DiskVersion::default(),
                 markdown: snapshot
@@ -157,6 +158,7 @@ impl Editor {
         let markdown = self.buffer.text();
         self.workspace.open_documents.push(WorkspaceDocumentTab {
             path: path.clone(),
+            kind: DocumentKind::Text,
             recovery_id: self.recovery_id,
             file_version: DiskVersion::default(),
             markdown: markdown.clone().into(),
@@ -196,8 +198,6 @@ impl Editor {
         self.is_recovered_document = false;
         self.document_dirty = false;
         self.show_welcome = false;
-        self.unsupported_preview_path = None;
-        self.unsupported_preview_detail = None;
         self.register_untitled_document(cx);
         self.schedule_autosave(cx);
         self.pending_focus = self
@@ -248,14 +248,19 @@ impl Editor {
         path: &Path,
         cx: &mut Context<Self>,
     ) {
-        if crate::editor::pdf_preview::is_pdf_path(path) {
+        let opened_kind = self.workspace.open_documents.iter()
+            .find(|tab| tab.path == path)
+            .map(|tab| tab.kind);
+        if opened_kind == Some(DocumentKind::Pdf) {
             if self.file_path.as_deref() == Some(path) {
                 self.pdf_preview = None;
                 cx.notify();
             }
             return;
         }
-        if crate::components::Block::has_supported_image_extension(path) {
+        if opened_kind == Some(DocumentKind::Image)
+            || crate::components::Block::has_supported_image_extension(path)
+        {
             // 正文 img(path) 与独立预览使用不同的加载器，缓存必须分别失效。
             crate::components::document_image::invalidate_document_image(&Resource::Path(path.into()), cx);
             gpui::ImageSource::from(path).remove_asset(cx);
@@ -268,7 +273,9 @@ impl Editor {
                 self.load_image_file_preview(path.to_path_buf(), cx);
             }
             cx.notify();
-            return;
+            if opened_kind != Some(DocumentKind::Text) {
+                return;
+            }
         }
         self.reload_externally_changed_document_with_recheck(path, true, cx);
     }
@@ -789,15 +796,28 @@ impl Editor {
         // 只能声明「编码不支持」。解码/编码现在是对称的（`FileShape` 带 BOM 与
         // 行尾一起走），能不能读交给唯一的读盘漏斗 `encoding::load_document` 判定，
         // 入口不再各自猜编码——否则支持的编码越加越多，这里的白名单越漏。
-        let image_file = !untitled && crate::components::Block::is_supported_local_image_path(&path);
-        let pdf_file = !untitled && crate::editor::pdf_preview::is_pdf_path(&path);
-        if !untitled && !image_file && !pdf_file && !is_likely_text_file(&path) {
-            self.show_welcome = false;
+        let shared = self.shared_document_for_open(&path, cx);
+        let existing = self.workspace.open_documents.iter().find(|tab| tab.path == path);
+        let dirty_target = existing.is_some_and(|tab| tab.dirty)
+            || shared.as_ref().is_some_and(|(_, dirty, _, _)| *dirty);
+        let kind = if untitled || dirty_target || shared.is_some() {
+            DocumentKind::Text
+        } else {
+            existing.map(|tab| tab.kind)
+                .filter(|kind| *kind != DocumentKind::Unsupported)
+                .unwrap_or_else(|| DocumentKind::for_path(&path))
+        };
+        if !untitled && kind == DocumentKind::Text && !dirty_target && !is_likely_text_file(&path) {
+            // 占位预览也会切走当前文档；没有标签身份的草稿须先登记才能再切回来。
+            if self.document_dirty && self.active_document_path().is_none() {
+                self.register_untitled_document(cx);
+            } else {
+                self.snapshot_current_document(cx);
+            }
             self.show_preview_unavailable(path.clone(), window, cx);
+            self.persist_session(cx);
             return;
         }
-        self.unsupported_preview_path = None;
-        self.unsupported_preview_detail = None;
         self.show_welcome = false;
         if self.file_path.is_none() && self.document_dirty
             && self.workspace.active_document.as_ref().is_none_or(|path| untitled_document_id(path).is_none()) {
@@ -826,7 +846,6 @@ impl Editor {
                 .map(|tab| tab.path.clone())
                 .collect()
         };
-        let shared = if pdf_file { None } else { self.shared_document_for_open(&path, cx) };
         let mut cached = self
             .workspace
             .open_documents
@@ -839,7 +858,7 @@ impl Editor {
                 tab.file_shape = buffer.file_shape();
                 if let Some(version) = version { tab.file_version = *version; }
             } else {
-                cached = Some(WorkspaceDocumentTab { path: path.clone(), recovery_id: *recovery_id,
+                cached = Some(WorkspaceDocumentTab { path: path.clone(), kind: DocumentKind::Text, recovery_id: *recovery_id,
                     file_version: version.unwrap_or_default(), markdown: buffer.text_snapshot(), file_shape: buffer.file_shape(),
                     dirty: *dirty, preview: false, view: None });
             }
@@ -856,7 +875,7 @@ impl Editor {
         let cached_file_shape = cached.as_ref().filter(|tab| tab.dirty).and_then(|tab| tab.file_shape.clone());
         // `raw` 是本次读盘拿到的原始字节；脏标签的内容来自内存而不是磁盘，
         // 那种情况没有「原样写回」的依据，留空。
-        let (markdown, origin, dirty, recovery_id, file_version) = if image_file || pdf_file {
+        let (markdown, origin, dirty, recovery_id, file_version) = if kind != DocumentKind::Text {
             // 二进制预览标签只存路径，二进制内容不能进入文本缓冲区或自动保存快照。
             let recovery_id = cached
                 .as_ref()
@@ -906,6 +925,7 @@ impl Editor {
         {
             self.workspace.open_documents.push(WorkspaceDocumentTab {
                 path: path.clone(),
+                kind,
                 recovery_id,
                 file_version,
                 markdown: markdown.clone().into(),
@@ -921,6 +941,7 @@ impl Editor {
             .iter_mut()
             .find(|tab| tab.path == path)
         {
+            tab.kind = kind;
             tab.markdown = markdown.clone().into();
             tab.dirty = dirty;
             tab.file_version = file_version;
@@ -938,11 +959,8 @@ impl Editor {
             self.reveal_path_in_tree(&path);
         }
         // CSV 与普通文本共用源码导入入口，表格在正文区从缓冲区投影。
-        if image_file {
-            self.replace_document_from_markdown(String::new(), Some(path.clone()), cx);
-            self.load_image_file_preview(path.clone(), cx);
-        } else if pdf_file {
-            self.replace_document_from_markdown(String::new(), Some(path.clone()), cx);
+        if kind != DocumentKind::Text {
+            self.replace_document_with_preview(path.clone(), kind, cx);
         } else if untitled {
             let kind = cached_view.map(crate::editor::file_drop::ImportKind::Restore).unwrap_or(crate::editor::file_drop::ImportKind::Open);
             self.replace_document_content(markdown, None, None, kind, cx);
@@ -1001,20 +1019,23 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.image_preview = None;
-        self.pdf_preview = None;
         self.show_welcome = false;
-        if let Some(existing) = self
+        // 占位页也要换掉缓冲区和恢复身份，否则仍在途的另存为会把上一份草稿交给它。
+        self.replace_document_with_preview(path.clone(), DocumentKind::Unsupported, cx);
+        let recovery_id = self
             .workspace
             .open_documents
             .iter()
             .position(|tab| tab.path == path)
-        {
-            self.workspace.open_documents.remove(existing);
-        }
+            .map(|index| self.workspace.open_documents.remove(index).recovery_id)
+            .unwrap_or_else(uuid::Uuid::new_v4);
+        self.recovery_id = recovery_id;
+        self.recovery_source_path = None;
+        self.is_recovered_document = false;
         self.workspace.open_documents.push(WorkspaceDocumentTab {
             path: path.clone(),
-            recovery_id: uuid::Uuid::new_v4(),
+            kind: DocumentKind::Unsupported,
+            recovery_id,
             file_version: DiskVersion::default(),
             markdown: Default::default(),
             file_shape: None,
@@ -1027,8 +1048,6 @@ impl Editor {
         self.reveal_path_in_tree(&path);
         self.unsupported_preview_detail = detail;
         self.unsupported_preview_path = Some(path);
-        self.file_path = None;
-        self.document_dirty = false;
         window.set_window_edited(false);
         cx.notify();
     }
@@ -1042,10 +1061,15 @@ impl Editor {
         self.close_workspace_tabs(std::slice::from_ref(&path.to_path_buf()), window, cx);
     }
 
+    pub(in crate::editor) fn active_tab_path(&self) -> Option<&PathBuf> {
+        // 二进制预览和未命名草稿同样有标签身份，二者都没有可写入的 file_path。
+        self.workspace.active_document.as_ref().or(self.file_path.as_ref())
+    }
+
     /// 「关闭标签页」命令：关掉当前这一页。当前文档没有对应标签页（未保存的新文档、
     /// 恢复中的快照）时什么也不做——不顺手关窗口（误按一次不该把整窗口带走）。
     pub(crate) fn close_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.active_document_path().cloned() else {
+        let Some(path) = self.active_tab_path().cloned() else {
             return;
         };
         self.close_workspace_document(&path, window, cx);

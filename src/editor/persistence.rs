@@ -1130,7 +1130,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if super::pdf_preview::is_pdf_path(path) {
+        if self.is_non_text_preview() {
             return false;
         }
         if self.has_marked_document_text(cx) {
@@ -1507,7 +1507,7 @@ impl Editor {
             self.save_dirty_workspace_documents_and_close(window, cx);
             return;
         }
-        if self.image_preview.is_some() || self.pdf_is_active() {
+        if self.is_non_text_preview() {
             return;
         }
         if let Some(path) = self.file_path.clone() {
@@ -1528,7 +1528,7 @@ impl Editor {
     }
 
     pub(crate) fn save_document_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.image_preview.is_some() || self.pdf_is_active() {
+        if self.is_non_text_preview() {
             return;
         }
         if self.has_marked_document_text(cx) {

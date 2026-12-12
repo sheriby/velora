@@ -100,8 +100,6 @@ impl Editor {
     ) {
         if crate::config::EditorSettings::external_change_policy(cx)
             == crate::config::ExternalChangePolicy::Manual
-            || crate::components::Block::has_supported_image_extension(path)
-            || crate::editor::pdf_preview::is_pdf_path(path)
         {
             return;
         }
@@ -454,7 +452,7 @@ impl Editor {
         else {
             return;
         };
-        let Some(path) = target.read(cx).active_document_path().cloned() else {
+        let Some(path) = target.read(cx).active_shared_text_path().cloned() else {
             return;
         };
         let Some(owner) = self
@@ -470,7 +468,7 @@ impl Editor {
         }
         let history = owner.update(cx, |editor, cx| {
             editor.autosave_task = None;
-            if editor.active_document_path() == Some(&path) {
+            if editor.active_shared_text_path() == Some(&path) {
                 editor.finalize_pending_undo_capture(cx);
                 Some((
                     editor.undo_history.clone(),
@@ -544,8 +542,7 @@ impl Editor {
         };
         let mut documents = std::mem::take(&mut workspace.documents);
         if let Some(source) = groups.iter().find(|group| group.entity_id() == changed) {
-            if let Some(path) = source.read(cx).active_document_path()
-                .filter(|path| !crate::editor::pdf_preview::is_pdf_path(path)).cloned()
+            if let Some(path) = source.read(cx).active_shared_text_path().cloned()
             {
                 let identity = source.read(cx).buffer.identity();
                 let renamed = documents
@@ -573,7 +570,7 @@ impl Editor {
                                     tab.path = path.clone();
                                 }
                             }
-                            if editor.active_document_path() == Some(&previous) {
+                            if editor.active_shared_text_path() == Some(&previous) {
                                 editor.file_path =
                                     untitled_document_id(&path).is_none().then(|| path.clone());
                                 if previous.parent() != path.parent() {
@@ -599,7 +596,7 @@ impl Editor {
             let source = groups
                 .iter()
                 .find(|group| {
-                    group.read(cx).active_document_path() == Some(path)
+                    group.read(cx).active_shared_text_path() == Some(path)
                         && writer.map_or(group.entity_id() == changed, |writer| {
                             group.read(cx).buffer.shared_writer_id() == writer
                         })
@@ -623,7 +620,7 @@ impl Editor {
                 }
             }
             let state = document.owner.read_with(cx, |editor, _| {
-                if editor.active_document_path() == Some(path) {
+                if editor.active_shared_text_path() == Some(path) {
                     Some((editor.document_dirty, editor.file_version))
                 } else {
                     editor
@@ -647,7 +644,7 @@ impl Editor {
                 self.document_revision = self.document_revision.wrapping_add(1);
             }
             for group in &groups {
-                let active = group.read(cx).active_document_path() == Some(path);
+                let active = group.read(cx).active_shared_text_path() == Some(path);
                 if !active {
                     group.update(cx, |editor, _| {
                         if let Some(tab) = editor

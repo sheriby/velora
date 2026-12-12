@@ -136,7 +136,11 @@ impl Editor {
                                 editor.recovery_source_path = None;
                                 editor.is_recovered_document = false;
                                 editor.workspace.active_document = Some(tab.path.clone());
-                                if is_code_file(&tab.path) {
+                                if tab.kind == DocumentKind::Unsupported {
+                                    editor.show_preview_unavailable(tab.path, window, cx);
+                                } else if tab.kind != DocumentKind::Text {
+                                    editor.replace_document_with_preview(tab.path, tab.kind, cx);
+                                } else if is_code_file(&tab.path) {
                                     editor.restore_document_from_code_source(
                                         tab.markdown.to_string(), tab.path, view, cx,
                                     );
