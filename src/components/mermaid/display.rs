@@ -70,17 +70,13 @@ pub(crate) fn request_diagram(
             let result = result.map_err(|error| error.to_string().into());
             let requests = cx.global_mut::<DiagramRequests>();
             let views = requests.pending.remove(&key).unwrap_or_default();
-            if requests.ready.contains_key(&key) {
-                requests.order.retain(|previous| previous != &key);
-            } else if requests.ready.len() >= super::MERMAID_MEMORY_CACHE_LIMIT
-                && let Some(old) = requests.order.pop_front()
-            {
-                requests.ready.remove(&old);
-            }
-            requests.order.push_back(key.clone());
-            requests
-                .ready
-                .insert(key, CachedDiagram { result, retry_at });
+            crate::components::svg_cache::remember_render(
+                &mut requests.ready,
+                &mut requests.order,
+                key,
+                CachedDiagram { result, retry_at },
+                super::MERMAID_MEMORY_CACHE_LIMIT,
+            );
             for view in views {
                 cx.notify(view);
             }

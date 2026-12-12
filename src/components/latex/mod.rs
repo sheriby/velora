@@ -277,6 +277,8 @@ struct LatexSvgCache {
     order: VecDeque<String>,
 }
 
+static LATEX_SVG_CACHE: OnceLock<Mutex<LatexSvgCache>> = OnceLock::new();
+
 /// 把原始 `$$...$$` Markdown 块解析成它包含的 LaTeX 体——「第一个公式」的视图，
 /// 供块分类器与公式编辑器草稿提取使用。
 ///
@@ -385,14 +387,13 @@ fn render_latex_svg_to_cache(
     font_size: f32,
     math_layout: MathLayout,
 ) -> anyhow::Result<LatexSvgRender> {
-    static CACHE: OnceLock<Mutex<LatexSvgCache>> = OnceLock::new();
     let key = latex_cache_key(latex, text_color, font_size, math_layout);
-    let mut cache = CACHE.get_or_init(|| Mutex::new(LatexSvgCache::default()))
-        .lock().map_err(|error| anyhow!("LaTeX 缓存锁不可用：{error}"))?;
+    let mut cache = LATEX_SVG_CACHE
+        .get_or_init(|| Mutex::new(LatexSvgCache::default()))
+        .lock()
+        .map_err(|error| anyhow!("LaTeX 缓存锁不可用：{error}"))?;
     if let Some(rendered) = cache.renders.get(&key).cloned() {
-        // 磁盘上那份文件是 img 元素要读的东西：缓存目录被清理掉之后，内存里
-        // 还留着结果但文件已经没了，直接返回就会让公式永远加载不出来。文件
-        // 不在就按未命中走，那条路会把它重新写出来（mermaid 同款）。
+        // 已挂载的窗口持有 SVG 正文，后续请求仍要补回被清理的磁盘缓存。
         if rendered.path.is_file() {
             return Ok(rendered);
         }
@@ -411,11 +412,8 @@ fn render_latex_svg_to_cache(
     })?;
     let rendered = LatexSvgRender { path, svg: svg.into() };
     // 草稿每次编辑都会产生新键，限制进程内缓存避免长期编辑累积整份 SVG。
-    if cache.renders.len() >= 256 && let Some(oldest) = cache.order.pop_front() {
-        cache.renders.remove(&oldest);
-    }
-    cache.order.push_back(key.clone());
-    cache.renders.insert(key, rendered.clone());
+    let LatexSvgCache { renders, order, .. } = &mut *cache;
+    super::svg_cache::remember_render(renders, order, key, rendered.clone(), 256);
     Ok(rendered)
 }
 
@@ -628,6 +626,28 @@ mod tests {
         let second = render_inline_math_svg(&formula, Hsla::default(), 17.0).unwrap();
         assert_eq!(first, second);
         assert_eq!(LATEX_LAYOUT_COUNT.with(std::cell::Cell::get) - before, 1);
+    }
+
+    #[test]
+    fn rebuilding_a_deleted_formula_keeps_one_eviction_entry() {
+        let formula = format!("x_{{{}}}", uuid::Uuid::new_v4().as_u128());
+        let key = latex_cache_key(&formula, Hsla::default(), 17.0, MathLayout::Inline);
+        let first = render_inline_math_svg(&formula, Hsla::default(), 17.0).unwrap();
+        fs::remove_file(&first.path).unwrap();
+        let rebuilt = render_inline_math_svg(&formula, Hsla::default(), 17.0).unwrap();
+        assert_eq!(rebuilt, first);
+        assert!(rebuilt.path.is_file());
+        // 清理磁盘并不会清理进程内的旧键，重建时不能留下第二个淘汰位置。
+        let entries = LATEX_SVG_CACHE
+            .get()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .order
+            .iter()
+            .filter(|entry| *entry == &key)
+            .count();
+        assert_eq!(entries, 1);
     }
 
     /// 磁盘缓存必须有清理入口（评审 P217）：草稿每键都是新键，每个中间态都在
@@ -939,6 +959,16 @@ mod tests {
         let first = latex_cache_key("\\frac{1}{2}", Hsla::from(rgba(0xffffffff)), 18.0, MathLayout::Display);
         let second = latex_cache_key("\\frac{1}{2}", Hsla::from(rgba(0x000000ff)), 18.0, MathLayout::Display);
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn a_removed_cache_directory_can_render_the_next_formula() {
+        let root = std::env::temp_dir().join(format!("velora-latex-{}", uuid::Uuid::new_v4()));
+        let path = root.join("formula.svg");
+        let result = read_or_render_latex_svg_cache(&path, || Ok("<svg>x</svg>".into()));
+        assert_eq!(result.as_deref().ok(), Some("<svg>x</svg>"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "<svg>x</svg>");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

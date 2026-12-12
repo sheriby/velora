@@ -32,7 +32,7 @@ const MERMAID_MEMORY_CACHE_LIMIT: usize = 256;
 /// 形状照 `latex/mod.rs` 的 `LatexSvgCache`：`OnceLock<Mutex<..>>` + 条数上限 + 有序淘汰。
 ///
 /// 为什么不只缓存渲染结果：算显示缩放要用渲染器的**固有尺寸**，它平时只能靠读基础
-/// SVG 得到。把固有尺寸也按正文键记一份，命中那条路就一次磁盘都不碰。
+/// SVG 得到。把固有尺寸也按正文键记一份，命中时就无需再读取基础文件。
 #[derive(Default)]
 struct MermaidSvgMemoryCache {
     intrinsic: HashMap<String, MermaidSvgSize>,
@@ -51,7 +51,7 @@ fn lock_memory_cache() -> Option<std::sync::MutexGuard<'static, MermaidSvgMemory
     memory_cache().lock().ok()
 }
 
-/// 内存里问一遍：命中就整条路不碰磁盘（不建目录、不读文件、不解析 SVG）。
+/// 命中时只检查显示文件是否存在，无需重读或解析 SVG。
 fn memory_cached_render(
     base_key: &str,
     available_width: f32,
@@ -64,34 +64,34 @@ fn memory_cached_render(
     let display_key = display_cache_key(base_key, scale);
     let cache = lock_memory_cache()?;
     let rendered = cache.renders.get(&display_key)?.clone();
-    // 磁盘上那份文件是 `img` 元素要读的东西：缓存目录被清理掉之后，内存里还留着
-    // 结果但文件已经没了，直接返回就会让图永远加载不出来。文件不在就按未命中走，
-    // 那条路会把它重新写出来。一次 `is_file` 仍比两次读盘加两次建目录便宜。
+    // 已挂载的窗口持有 SVG 正文，后续请求仍要补回被清理的磁盘缓存。
     rendered.image.path.is_file().then_some(rendered)
 }
 
-fn remember_intrinsic(base_key: &str, size: MermaidSvgSize) {
-    let Some(mut cache) = lock_memory_cache() else {
-        return;
-    };
-    if cache.intrinsic.len() >= MERMAID_MEMORY_CACHE_LIMIT {
-        // 这张表每条只记固有尺寸，超上限整张清掉：最坏多读一次基础 SVG。
-        cache.intrinsic.clear();
+impl MermaidSvgMemoryCache {
+    fn remember_intrinsic(&mut self, base_key: &str, size: MermaidSvgSize) {
+        if self.intrinsic.len() >= MERMAID_MEMORY_CACHE_LIMIT
+            && !self.intrinsic.contains_key(base_key)
+        {
+            // 这张表每条只记固有尺寸，超上限整张清掉：最坏多读一次基础 SVG。
+            self.intrinsic.clear();
+        }
+        self.intrinsic.insert(base_key.to_string(), size);
     }
-    cache.intrinsic.insert(base_key.to_string(), size);
 }
 
 fn remember_render(display_key: &str, rendered: &MermaidSvgRender) {
     let Some(mut cache) = lock_memory_cache() else {
         return;
     };
-    if cache.renders.len() >= MERMAID_MEMORY_CACHE_LIMIT
-        && let Some(oldest) = cache.order.pop_front()
-    {
-        cache.renders.remove(&oldest);
-    }
-    cache.order.push_back(display_key.to_string());
-    cache.renders.insert(display_key.to_string(), rendered.clone());
+    let MermaidSvgMemoryCache { renders, order, .. } = &mut *cache;
+    super::svg_cache::remember_render(
+        renders,
+        order,
+        display_key.to_string(),
+        rendered.clone(),
+        MERMAID_MEMORY_CACHE_LIMIT,
+    );
 }
 
 impl MermaidSvgRender {
@@ -236,7 +236,6 @@ fn render_mermaid_svg_for_display_with(
 }
 
 fn render_mermaid_display_cached(source: &MermaidSource, available_width: f32, renderer: MermaidRenderer, base_key: &str) -> anyhow::Result<MermaidSvgRender> {
-    // 内存里先问一遍：命中就一次磁盘都不碰（这正是每帧渲染要付的那一笔）。
     if let Some(rendered) = memory_cached_render(base_key, available_width) {
         return Ok(rendered);
     }
@@ -244,7 +243,9 @@ fn render_mermaid_display_cached(source: &MermaidSource, available_width: f32, r
     let base_path = mermaid_base_cache_path(base_key)?;
     let base_svg = render_mermaid_to_svg_cached_with(&source.body, &base_path, renderer)?;
     let intrinsic = svg_intrinsic_size(&base_svg)?;
-    remember_intrinsic(base_key, intrinsic);
+    if let Some(mut cache) = lock_memory_cache() {
+        cache.remember_intrinsic(base_key, intrinsic);
+    }
     let scale = mermaid_display_scale(intrinsic.width, intrinsic.height, available_width);
 
     let display_key = display_cache_key(base_key, scale);
@@ -843,6 +844,24 @@ mod tests {
     static TEST_RENDERER_CALLS: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
 
     #[test]
+    fn replacing_an_intrinsic_size_keeps_other_diagrams_in_a_full_cache() {
+        let mut cache = MermaidSvgMemoryCache::default();
+        let size = MermaidSvgSize {
+            width: 32.0,
+            height: 16.0,
+        };
+        for key in 0..MERMAID_MEMORY_CACHE_LIMIT {
+            cache.remember_intrinsic(&key.to_string(), size);
+        }
+        // 同一张图按新宽度生成显示文件时，其他图仍应命中内存。
+        cache.remember_intrinsic("0", size);
+        assert_eq!(cache.intrinsic.len(), MERMAID_MEMORY_CACHE_LIMIT);
+        cache.remember_intrinsic("新图", size);
+        assert!(cache.intrinsic.len() <= MERMAID_MEMORY_CACHE_LIMIT);
+        assert_eq!(cache.intrinsic.get("新图"), Some(&size));
+    }
+
+    #[test]
     fn audit_mer02_continuous_writes_bound_both_svg_directories() {
         let root = std::env::temp_dir().join(format!("velora-diagrams-{}", uuid::Uuid::new_v4()));
         let dirs = [root.join("base"), root.join("display")];
@@ -1369,6 +1388,16 @@ mod tests {
         assert!(second.image.path.exists());
         assert_eq!(second.display_width, first.display_width);
         assert_eq!(second.display_height, first.display_height);
+
+        // 重新生成显示文件后，同键的旧记录不能提前淘汰新图。
+        let key = display_cache_key(&base_key, second.display_scale);
+        let entries = lock_memory_cache()
+            .unwrap()
+            .order
+            .iter()
+            .filter(|entry| *entry == &key)
+            .count();
+        assert_eq!(entries, 1);
 
         remove_cache_file(&second.image.path);
         remove_cache_file(&base_path);

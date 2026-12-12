@@ -1,6 +1,6 @@
-//! 生成的 SVG 共用磁盘空间维护。窗口和导出读取已经取得的正文。
+//! 生成的 SVG 共用内存淘汰规则和磁盘空间维护。窗口和导出读取已经取得的正文。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -30,6 +30,25 @@ struct Maintenance {
 
 static MAINTENANCE: LazyLock<Mutex<Maintenance>> = LazyLock::new(Mutex::default);
 
+pub(super) fn remember_render<Key: Clone + Eq + std::hash::Hash, Render>(
+    renders: &mut HashMap<Key, Render>,
+    order: &mut VecDeque<Key>,
+    key: Key,
+    render: Render,
+    limit: usize,
+) {
+    // 磁盘文件可能先于内存项被清理。重建同键时，旧位置不能挤掉新结果。
+    if renders.insert(key.clone(), render).is_some() {
+        order.retain(|previous| previous != &key);
+    }
+    order.push_back(key);
+    if renders.len() > limit
+        && let Some(oldest) = order.pop_front()
+    {
+        renders.remove(&oldest);
+    }
+}
+
 pub(super) fn root() -> PathBuf {
     #[cfg(test)]
     {
@@ -49,6 +68,9 @@ pub(super) fn root() -> PathBuf {
 pub(super) fn write(path: &Path, svg: &str, budget: Budget) -> anyhow::Result<()> {
     use anyhow::Context as _;
     let directory = path.parent().context("SVG 缓存缺少父目录")?;
+    // 系统清理器可以在应用运行时移除整个缓存目录。
+    fs::create_dir_all(directory)
+        .with_context(|| format!("无法创建 SVG 缓存目录 '{}'", directory.display()))?;
     let name = path
         .file_name()
         .context("SVG 缓存缺少文件名")?
@@ -183,6 +205,21 @@ fn remove_file(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_a_full_cache_entry_preserves_other_renders() {
+        let mut renders = HashMap::new();
+        let mut order = VecDeque::new();
+        for (key, value) in [("甲", 1), ("乙", 2), ("丙", 3), ("乙", 4)] {
+            remember_render(&mut renders, &mut order, key, value, 3);
+        }
+        assert_eq!(renders.len(), 3, "替换已有的渲染结果不能挤掉其他图");
+        for key in ["丁", "戊"] {
+            remember_render(&mut renders, &mut order, key, 5, 3);
+        }
+        assert_eq!(renders.get("乙"), Some(&4), "更新后的图应当晚于甲和丙淘汰");
+        assert_eq!(order.len(), 3);
+    }
 
     #[test]
     fn byte_budget_evicts_the_oldest_svg_and_preserves_fresh_temporary_files() {
