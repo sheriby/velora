@@ -431,6 +431,80 @@ async fn modal_enter_triggers_default_and_escape_cancels(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+async fn wikilink_completion_reopens_the_selected_file_with_duplicate_names(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root = tempfile::tempdir().unwrap();
+    let root_path = crate::file_url::canonical_path(root.path());
+    let _config = crate::config::override_test_config_root(root_path.join("config"));
+    let first = root_path.join("a/报告.md");
+    let selected = root_path.join("b/报告.md");
+    for path in [&first, &selected] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "目标").unwrap();
+    }
+    let origin = root_path.join("a/起点.md");
+    std::fs::write(&origin, "").unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.set_workspace_root(root_path.clone(), cx);
+        editor.open_workspace_file(origin, window, cx);
+        editor.focus_block(editor.document.first_root().unwrap().entity_id());
+    });
+    redraw(cx);
+    cx.simulate_input("参考[[报告");
+    cx.run_until_parked();
+    redraw(cx);
+    editor.read_with(cx, |editor, _| {
+        let completion = editor.wikilink_completion.as_ref().unwrap();
+        assert_eq!(completion.results, vec![first, selected.clone()]);
+    });
+    cx.simulate_keystrokes("down enter");
+    redraw(cx);
+    editor.update_in(cx, |editor, window, cx| {
+        let text = editor.buffer.text();
+        let target = text.trim_end().strip_prefix("参考[[").unwrap().strip_suffix("]]").unwrap();
+        editor.open_wikilink(target.into(), window, cx);
+        assert_eq!(editor.file_path.as_ref(), Some(&selected), "补全写入了 {target:?}");
+    });
+}
+
+#[gpui::test]
+fn wikilink_completion_tracks_the_active_block_and_ignores_old_candidates(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root = tempfile::tempdir().unwrap();
+    let _config = crate::config::override_test_config_root(root.path().join("config"));
+    std::fs::write(root.path().join("beta.md"), "目标").unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown(cx, "a[[be\n\n中文较长的前缀[[be".into(), None)
+    });
+    editor.update(cx, |editor, cx| {
+        editor.set_workspace_root(root.path().to_owned(), cx);
+        editor.ensure_workspace_files_walk(cx);
+    });
+    cx.run_until_parked();
+    editor.update(cx, |editor, cx| {
+        let blocks = editor.document.root_blocks();
+        let (first, second) = (blocks[0].clone(), blocks[1].clone());
+        for block in [&first, &second] {
+            editor.focus_block(block.entity_id());
+            block.update(cx, |block, cx| block.move_to(block.display_text().len(), cx));
+            editor.update_wikilink_completion_for_block(block, cx);
+        }
+        let completion = editor.wikilink_completion.as_ref().unwrap();
+        assert_eq!(completion.block_id, second.entity_id());
+        assert_eq!(completion.results.len(), 1);
+        editor.focus_block(first.entity_id());
+        editor.confirm_wikilink_completion(0, cx);
+        assert_eq!(second.read(cx).display_text(), "中文较长的前缀[[be");
+        editor.focus_block(second.entity_id());
+        editor.update_wikilink_completion_for_block(&second, cx);
+        editor.confirm_wikilink_completion(0, cx);
+        assert_eq!(first.read(cx).display_text(), "a[[be");
+        assert_eq!(second.read(cx).display_text(), "中文较长的前缀[[beta]]");
+    });
+}
+
+#[gpui::test]
 async fn typing_wikilink_opens_completion_and_enter_inserts_target(cx: &mut TestAppContext) {
     // [[ 补全端到端：输入 [[ 弹浮层 → 查询过滤 → Enter 插入 stem+]]。
     init_editor_test_app(cx);
@@ -473,7 +547,8 @@ async fn typing_wikilink_opens_completion_and_enter_inserts_target(cx: &mut Test
         "alpha 不匹配 be 查询"
     );
 
-    // Enter 插入 "beta]]" 且不换行。
+    // 查询内左移一格，确认仍须替换完整候选，不能在 ]] 后留下 e。
+    cx.simulate_keystrokes("left");
     cx.simulate_keystrokes("enter");
     redraw(cx);
     editor.read_with(cx, |editor, cx| {
@@ -533,7 +608,7 @@ async fn wikilink_completion_panel_stays_inside_the_viewport_near_the_bottom_edg
     cx.run_until_parked();
     editor.update(cx, |editor, _cx| {
         assert_eq!(
-            editor.text_files_on_disk().len(),
+            editor.text_files_on_disk().count(),
             8,
             "夹具前提：候选名单该已走盘完成"
         );

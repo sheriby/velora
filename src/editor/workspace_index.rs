@@ -1,5 +1,6 @@
 //! 工作区双链自动补全。
 
+use std::collections::BinaryHeap;
 use std::path::PathBuf;
 
 use gpui::{AnyElement, Window};
@@ -23,14 +24,28 @@ pub(crate) struct WikilinkCompletion {
 /// 补全列表容量：浮动列表最多 8 行，超出靠继续输入收敛。
 const WIKILINK_COMPLETION_LIMIT: usize = 8;
 
+#[cfg(test)]
+thread_local! {
+    static WIKILINK_RANK_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// 双链补全候选排序：前缀命中 > 词边界命中 > 子串命中，同级按文件名。
-/// 必须在截断之前调用：先截断再排序时候选取决于走盘顺序。
-fn rank_wikilink_completion(results: &mut [PathBuf], query_lower: &str) {
-    results.sort_by_key(|path| {
+/// 排序键带上原顺序，使同名候选仍按文件名单顺序显示。只复制最终入选的路径。
+fn rank_wikilink_completion<'a>(
+    paths: impl Iterator<Item = &'a PathBuf>,
+    query_lower: &str,
+) -> Vec<PathBuf> {
+    let mut top = BinaryHeap::with_capacity(WIKILINK_COMPLETION_LIMIT);
+    for (index, path) in paths.enumerate() {
+        #[cfg(test)]
+        WIKILINK_RANK_CALLS.set(WIKILINK_RANK_CALLS.get() + 1);
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().to_lowercase())
             .unwrap_or_default();
+        if !name.contains(query_lower) {
+            continue;
+        }
         let stem = path
             .file_stem()
             .map(|stem| stem.to_string_lossy().to_lowercase())
@@ -45,8 +60,16 @@ fn rank_wikilink_completion(results: &mut [PathBuf], query_lower: &str) {
         } else {
             2
         };
-        (rank, name)
-    });
+        let candidate = (rank, name, index, path);
+        if top.len() < WIKILINK_COMPLETION_LIMIT {
+            top.push(candidate);
+        } else if let Some(mut worst) = top.peek_mut()
+            && candidate < *worst
+        {
+            *worst = candidate;
+        }
+    }
+    top.into_sorted_vec().into_iter().map(|(_, _, _, path)| path.clone()).collect()
 }
 
 impl Editor {
@@ -77,23 +100,7 @@ impl Editor {
             return self.close_wikilink_completion(cx);
         }
 
-        let query_lower = query.to_lowercase();
-        // 候选范围与 `open_wikilink` 的可打开范围一致（工作区文本文件，不限于
-        // Markdown）；先收集全部匹配、按匹配质量排序，最后才截断——截断在排序
-        // 之前时，候选取决于走盘顺序，前缀命中可能整体缺席。
-        let mut results: Vec<PathBuf> = self
-            .workspace_text_files()
-            .into_iter()
-            .filter(|path| {
-                query_lower.is_empty()
-                    || path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().to_lowercase())
-                        .is_some_and(|name| name.contains(&query_lower))
-            })
-            .collect();
-        rank_wikilink_completion(&mut results, &query_lower);
-        results.truncate(WIKILINK_COMPLETION_LIMIT);
+        let results = rank_wikilink_completion(self.text_files_on_disk(), &query.to_lowercase());
 
         let unchanged = self.wikilink_completion.as_ref().is_some_and(|state| {
             state.block_id == block.entity_id()
@@ -105,13 +112,7 @@ impl Editor {
                 state.results = results;
                 state.selected = state.selected.min(state.results.len().saturating_sub(1));
             }
-            Some(state) => {
-                state.anchor = anchor;
-                state.query = query.to_string();
-                state.results = results;
-                state.selected = 0;
-            }
-            None => {
+            _ => {
                 self.wikilink_completion = Some(WikilinkCompletion {
                     block_id: block.entity_id(),
                     anchor,
@@ -197,8 +198,37 @@ impl Editor {
         }
     }
 
-    /// 用选中项替换查询串并补上 `]]`（C3 的 `open_wikilink` 按 stem 匹配，
-    /// 因此插入 stem）。带一次不可合并的 undo 捕获。
+    fn matching_wikilinks(&self, target: &str) -> impl Iterator<Item = &PathBuf> {
+        let root = self.workspace_root_path();
+        let needle = target.to_lowercase();
+        let normalized = needle.replace('\\', "/");
+        let has_directory = normalized.contains('/');
+        self.text_files_on_disk().filter(move |path| {
+            if [path.file_stem(), path.file_name()].into_iter().flatten()
+                .any(|name| name.to_string_lossy().to_lowercase() == needle)
+            {
+                return true;
+            }
+            if !has_directory {
+                return false;
+            }
+            let Some(relative) = root.and_then(|root| path.strip_prefix(root).ok()) else {
+                return false;
+            };
+            let relative = relative.to_string_lossy().replace('\\', "/").to_lowercase();
+            relative == normalized
+                || relative.rsplit_once('.').is_some_and(|(stem, _)| stem == normalized)
+        })
+    }
+
+    pub(super) fn resolve_wikilink(&self, target: &str) -> Option<PathBuf> {
+        // 完整相对路径优先，根目录的「报告.md」不能被子目录里同名的文件截走。
+        let exact = self.workspace_root_path().map(|root| root.join(target.replace('\\', "/")));
+        self.matching_wikilinks(target)
+            .min_by_key(|path| Some(*path) != exact.as_ref())
+            .cloned()
+    }
+
     pub(crate) fn confirm_wikilink_completion(
         &mut self,
         selected: usize,
@@ -211,31 +241,41 @@ impl Editor {
             cx.notify();
             return;
         };
-        let stem = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let mut target = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        // 截断后的八项不足以判重，其他目录或不同扩展名的同名候选可能未显示。
+        if self.matching_wikilinks(&target).any(|candidate| candidate != path)
+            && let Some(relative) = self.workspace_root_path().and_then(|root| path.strip_prefix(root).ok())
+        {
+            target = relative.to_string_lossy().replace('\\', "/");
+        }
         let Some(block) = self.document.block_entity_by_id(state.block_id) else {
             cx.notify();
             return;
         };
+        let end = state.anchor + state.query.len();
+        let current = block.read(cx);
+        let text = current.display_text();
+        if self.active_entity_id != Some(state.block_id)
+            || !(state.anchor..=end).contains(&current.cursor_offset())
+            || !text.get(..state.anchor).is_some_and(|prefix| prefix.ends_with("[["))
+            || text.get(state.anchor..end) != Some(state.query.as_str())
+        {
+            cx.notify();
+            return;
+        }
         block.update(cx, |block, block_cx| {
-            let end = block
-                .cursor_offset()
-                .min(state.anchor + state.query.len())
-                .max(state.anchor);
             block.prepare_undo_capture(
                 crate::components::UndoCaptureKind::NonCoalescible,
                 block_cx,
             );
             block.replace_text_in_visible_range(
                 state.anchor..end,
-                &format!("{stem}]]"),
+                &format!("{target}]]"),
                 None,
                 false,
                 block_cx,
             );
-            block.move_to(state.anchor + stem.len() + 2, block_cx);
+            block.move_to(state.anchor + target.len() + 2, block_cx);
         });
         cx.notify();
     }
@@ -375,11 +415,26 @@ mod ranking_tests {
     use super::rank_wikilink_completion;
     use std::path::PathBuf;
 
+    #[test]
+    fn wikilink_completion_ranks_each_candidate_once_and_keeps_stable_ties() {
+        let mut paths: Vec<_> = (0..512)
+            .map(|index| PathBuf::from(format!("notes-{index}/my-topic.md")))
+            .collect();
+        paths.push(PathBuf::from("last/topic.md"));
+        let expected = std::iter::once(paths.last().unwrap().clone())
+            .chain(paths.iter().take(7).cloned())
+            .collect::<Vec<_>>();
+        super::WIKILINK_RANK_CALLS.set(0);
+        let results = rank_wikilink_completion(paths.iter(), "topic");
+        assert_eq!(results, expected);
+        assert_eq!(super::WIKILINK_RANK_CALLS.get(), 513);
+    }
+
     /// 前缀命中排第一，其次词边界命中，最后才是任意位置的子串；
     /// 同级按文件名。截断发生在排序之后，前缀命中不会被走盘顺序挤掉。
     #[test]
     fn wikilink_completion_ranks_prefix_matches_before_substrings() {
-        let mut results: Vec<PathBuf> = [
+        let paths: Vec<PathBuf> = [
             "zzz-alpha.md",
             "xalpha.md",
             "notes-alpha.md",
@@ -388,7 +443,7 @@ mod ranking_tests {
         .into_iter()
         .map(PathBuf::from)
         .collect();
-        rank_wikilink_completion(&mut results, "alpha");
+        let results = rank_wikilink_completion(paths.iter(), "alpha");
         let names: Vec<&str> = results
             .iter()
             .map(|path| path.file_name().unwrap().to_str().unwrap())

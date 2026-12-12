@@ -292,37 +292,7 @@ impl Editor {
             self.workspace.pending_wikilink_open = Some((target, window.window_handle()));
             return;
         }
-        let needle = target.to_lowercase();
-        // Observant 风格的子路径双链（`[[目录/文件名]]`）：按相对工作区根的路径
-        // 比对，带不带扩展名都认。只做 stem/文件名全等的话它永远匹配不上，
-        // 随后又因名字里带 `/` 被判非法，点击就静默无动作。
-        let normalized = target.replace('\\', "/").to_lowercase();
-        let root_for_match = self.workspace.root.clone();
-        let found = self.workspace_text_files().into_iter().find(|path| {
-            let stem = path
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().to_lowercase());
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().to_lowercase());
-            if stem.as_deref() == Some(needle.as_str())
-                || name.as_deref() == Some(needle.as_str())
-            {
-                return true;
-            }
-            let Some(root) = root_for_match.as_ref() else {
-                return false;
-            };
-            let Ok(relative) = path.strip_prefix(root) else {
-                return false;
-            };
-            let relative = relative.to_string_lossy().replace('\\', "/").to_lowercase();
-            relative == normalized
-                || relative
-                    .rsplit_once('.')
-                    .is_some_and(|(without_extension, _)| without_extension == normalized)
-        });
-        if let Some(path) = found {
+        if let Some(path) = self.resolve_wikilink(&target) {
             // 链接目标按预览标签打开（与搜索结果同口径）：连着点几个链接不堆标签栏。
             self.open_workspace_file_in_mode(path, WorkspaceOpenMode::Preview, window, cx);
             return;
@@ -689,7 +659,7 @@ impl Editor {
             }
             WorkspaceSearchScope::Workspace => {
                 let mut total = 0;
-                for path in self.text_files_on_disk() {
+                for path in self.workspace_text_files() {
                     if self.file_path.as_ref() == Some(&path) {
                         total += self.document_matches(cx).map_or(0, |hits| replacement_ranges(&hits).count());
                         continue;
@@ -779,7 +749,7 @@ impl Editor {
         let replacement = self.workspace.replace_query.clone();
         let active_path = self.file_path.clone();
 
-        let files = self.text_files_on_disk();
+        let files = self.workspace_text_files();
         let mut total = 0usize;
         let mut changed_paths = Vec::new();
         // 没有打开标签的文件整批交给后台：读盘、整文替换、原子写盘都不该压在

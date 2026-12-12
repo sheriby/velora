@@ -599,12 +599,10 @@ impl Editor {
             .or_else(|| self.workspace_root_for_current_file())
     }
 
-    /// All markdown/code files of the workspace, for the quick switcher.
-    ///
     /// 读的是全局功能首次使用后后台走盘填的名单（`spawn_workspace_files_walk`），不再从侧栏那棵
     /// 树收集：树只加载展开过的层，拿它当名单会让范围随展开状态漂移。
     pub(crate) fn workspace_text_files(&self) -> Vec<PathBuf> {
-        self.text_files_on_disk()
+        self.text_files_on_disk().cloned().collect()
     }
 
     /// 快速切换用名单下标定位路径，并按原始名单顺序处理同分结果。
@@ -622,13 +620,11 @@ impl Editor {
     }
 
     /// 工作区里可作替换目标 / 双链候选的文本文件（Markdown + 代码）。
-    pub(crate) fn text_files_on_disk(&self) -> Vec<PathBuf> {
+    pub(in crate::editor) fn text_files_on_disk(&self) -> impl Iterator<Item = &PathBuf> {
         self.workspace
             .files_on_disk
             .iter()
             .filter(|path| is_markdown_file(path) || is_code_file(path))
-            .cloned()
-            .collect()
     }
 
     pub(crate) fn set_workspace_tab(&mut self, tab: WorkspaceTab, cx: &mut Context<Self>) {
