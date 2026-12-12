@@ -914,6 +914,12 @@ pub(crate) fn editor_menu_handler(action: &dyn Action) -> Option<EditorMenuHandl
         Some(|editor, _, cx| editor.open_file_history(cx))
     } else if action.as_any().is::<GitReview>() {
         Some(|editor, window, cx| editor.open_git_review(window, cx))
+    } else if action.as_any().is::<FindInDocument>() {
+        Some(|editor, window, cx| editor.on_find_in_document(&FindInDocument, window, cx))
+    } else if action.as_any().is::<FindNextMatch>() {
+        Some(|editor, window, cx| editor.on_find_next_match(&FindNextMatch, window, cx))
+    } else if action.as_any().is::<FindPreviousMatch>() {
+        Some(|editor, window, cx| editor.on_find_previous_match(&FindPreviousMatch, window, cx))
     } else {
         None
     }
@@ -940,9 +946,6 @@ fn is_editor_scoped_menu_action(action: &dyn Action) -> bool {
         || action.as_any().is::<ToggleFocusMode>()
         || action.as_any().is::<ToggleTypewriterMode>()
         || action.as_any().is::<ToggleVimMode>()
-        || action.as_any().is::<FindInDocument>()
-        || action.as_any().is::<FindNextMatch>()
-        || action.as_any().is::<FindPreviousMatch>()
 }
 
 pub(crate) fn is_window_context_menu_action(action: &dyn Action) -> bool {
@@ -1110,18 +1113,6 @@ fn dispatch_menu_action_after_event(action: &dyn Action, cx: &mut App) {
         // CloseTab 的常驻处理者挂在编辑器组节点上：焦点不在该子树内时
         // （窗口刚开、侧栏输入框）只有这条链能接到。
         let _ = with_active_editor(cx, |editor, window, cx| editor.close_active_tab(window, cx));
-    } else if action.as_any().is::<FindInDocument>() {
-        let _ = with_active_editor(cx, |editor, window, cx| {
-            editor.on_find_in_document(&FindInDocument, window, cx)
-        });
-    } else if action.as_any().is::<FindNextMatch>() {
-        let _ = with_active_editor(cx, |editor, window, cx| {
-            editor.on_find_next_match(&FindNextMatch, window, cx)
-        });
-    } else if action.as_any().is::<FindPreviousMatch>() {
-        let _ = with_active_editor(cx, |editor, window, cx| {
-            editor.on_find_previous_match(&FindPreviousMatch, window, cx)
-        });
     } else if action.as_any().is::<OpenPreferences>() {
         open_preferences_window(cx);
     } else if let Some(action) = action.as_any().downcast_ref::<OpenRecentFile>() {

@@ -7,11 +7,12 @@ mod tests;
 use super::Editor;
 use anyhow::Context as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, EntityId, EventEmitter,
-    FocusHandle, Global, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
-    RenderImage, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, EntityId, EventEmitter, FocusHandle,
+    Focusable as _, Global, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    Point, RenderImage, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div, point, px,
 };
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_pdf::{
     Document, LoadError, NormPoint, NormRect, OutlineItem, PAGE_WIDTH, PageText, PdfLink,
     extract_page_text, keep_window, outline, page_dims, page_links, parse, render_page,
@@ -394,6 +395,7 @@ enum TextSlot {
 
 struct SearchMatch {
     page: usize,
+    occurrence: usize,
     rects: Vec<NormRect>,
 }
 
@@ -468,6 +470,8 @@ pub(super) struct PdfPreview {
     sel_drag: Option<(usize, NormPoint, NormPoint)>,
     text_selection: Option<PdfTextSelection>,
     search_open: bool,
+    search_input: Entity<InputState>,
+    _search_subscription: gpui::Subscription,
     search_query: String,
     matches: Vec<SearchMatch>,
     current_match: Option<usize>,
@@ -477,7 +481,7 @@ impl PdfPreview {
     fn new(
         path: PathBuf,
         editor: WeakEntity<Editor>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let load_path = path.clone();
@@ -549,6 +553,16 @@ impl PdfPreview {
         })
         .detach();
 
+        let search_input = cx.new(|cx| InputState::new(window, cx));
+        let search_subscription = cx.subscribe(&search_input, |this, input, event, cx| {
+            if this.search_open && matches!(event, InputEvent::Change) {
+                let query = input.read(cx).value().to_string();
+                if query != this.search_query {
+                    this.search_query = query;
+                    this.on_search_query_changed(cx);
+                }
+            }
+        });
         Self {
             path,
             editor,
@@ -576,6 +590,8 @@ impl PdfPreview {
             sel_drag: None,
             text_selection: None,
             search_open: false,
+            search_input,
+            _search_subscription: search_subscription,
             search_query: String::new(),
             matches: Vec::new(),
             current_match: None,
@@ -597,6 +613,9 @@ impl PdfPreview {
         self.locked = false;
         self.load_error = None;
         self.apply_fit(cx);
+        if self.search_open {
+            self.on_search_query_changed(cx);
+        }
         cx.notify();
     }
 
@@ -747,84 +766,80 @@ impl PdfPreview {
         cx.notify();
     }
 
-    pub(super) fn toggle_search(&mut self, cx: &mut Context<Self>) {
-        self.search_open = !self.search_open;
-        if self.search_open {
-            self.ensure_all_text(cx);
-            self.recompute_matches(true, cx);
-            if let Some(index) = self.current_match {
-                self.goto_match(index, cx);
-            }
-        } else {
-            self.matches.clear();
-            self.current_match = None;
+    pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page_input = None;
+        if !self.search_open {
+            self.search_open = true;
+            self.on_search_query_changed(cx);
         }
+        self.search_input
+            .update(cx, |input, cx| input.select_all(window, cx));
+        window.focus(&self.search_input.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
-    fn close_search(&mut self, cx: &mut Context<Self>) {
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_open = false;
         self.matches.clear();
         self.current_match = None;
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
     fn on_search_query_changed(&mut self, cx: &mut Context<Self>) {
-        self.ensure_all_text(cx);
-        self.recompute_matches(true, cx);
-        if let Some(index) = self.current_match {
-            self.goto_match(index, cx);
+        self.current_match = None;
+        if self.search_query.trim().is_empty() {
+            self.matches.clear();
+            cx.notify();
+            return;
         }
-    }
-
-    fn ensure_all_text(&mut self, cx: &mut Context<Self>) {
         for page in 0..self.dims.len() {
             self.ensure_page_text(page, cx);
         }
+        self.recompute_matches(cx);
     }
 
-    fn recompute_matches(&mut self, reset_current: bool, cx: &mut Context<Self>) {
-        let prev = if reset_current {
-            None
-        } else {
-            self.current_match
-                .and_then(|index| self.matches.get(index))
-                .map(|item| (item.page, item.rects.first().map(|r| r.y).unwrap_or(0.0)))
-        };
+    fn text_loading(&self) -> bool {
+        (self.pdf.is_none() && !self.locked && self.load_error.is_none())
+            || self
+                .page_text
+                .values()
+                .any(|slot| matches!(slot, TextSlot::Loading))
+    }
+
+    fn recompute_matches(&mut self, cx: &mut Context<Self>) {
+        // 补齐前面的页会改变全局序号，同一行的命中又共享纵坐标。页内阅读顺序始终不变。
+        let previous = self
+            .current_match
+            .and_then(|index| self.matches.get(index))
+            .map(|item| (item.page, item.occurrence));
         self.matches.clear();
-        let query = self.search_query.trim().to_string();
-        if !query.is_empty() {
-            for page in 0..self.dims.len() {
-                let page_pt_h = self.dims.get(page).map_or(792.0, |dim| dim.1);
-                if let Some(TextSlot::Ready(page_text)) = self.page_text.get(&page) {
-                    for rects in page_text.find_matches(&query) {
-                        if !rects.is_empty() {
-                            self.matches.push(SearchMatch {
-                                page,
-                                rects: normalize_visual_rects(rects, page_pt_h),
-                            });
-                        }
-                    }
+        let query = self.search_query.trim();
+        for (page, &(_, height)) in self.dims.iter().enumerate() {
+            let Some(TextSlot::Ready(page_text)) = self.page_text.get(&page) else {
+                continue;
+            };
+            for (occurrence, rects) in page_text.find_matches(query).into_iter().enumerate() {
+                if !rects.is_empty() {
+                    self.matches.push(SearchMatch {
+                        page,
+                        occurrence,
+                        rects: normalize_visual_rects(rects, height),
+                    });
                 }
             }
         }
-        self.current_match = if self.matches.is_empty() {
-            None
-        } else if let Some((page, y)) = prev {
+        self.current_match = previous.and_then(|key| {
             self.matches
                 .iter()
-                .enumerate()
-                .filter(|(_, item)| item.page == page)
-                .min_by(|(_, a), (_, b)| {
-                    let da = (a.rects.first().map(|r| r.y).unwrap_or(0.0) - y).abs();
-                    let db = (b.rects.first().map(|r| r.y).unwrap_or(0.0) - y).abs();
-                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .map(|(index, _)| index)
-                .or(Some(0))
-        } else {
-            self.match_from_viewport()
-        };
+                .position(|item| (item.page, item.occurrence) == key)
+        });
+        if self.current_match.is_none()
+            && let Some(index) = self.match_from_viewport()
+        {
+            self.current_match = Some(index);
+            self.goto_match(index, cx);
+        }
         cx.notify();
     }
 
@@ -997,7 +1012,10 @@ impl PdfPreview {
                 .background_executor()
                 .spawn(async move { extract_page_text(&pdf, page) })
                 .await;
-            let _ = this.update(cx, |this, cx| {
+            let Some(this) = this.upgrade() else {
+                return;
+            };
+            this.update(cx, |this, cx| {
                 this.page_text.insert(
                     page,
                     match extracted {
@@ -1006,14 +1024,9 @@ impl PdfPreview {
                     },
                 );
                 cx.notify();
-                if this.search_open
-                    && !this.search_query.trim().is_empty()
-                    && !this
-                        .page_text
-                        .values()
-                        .any(|slot| matches!(slot, TextSlot::Loading))
+                if this.search_open && !this.search_query.trim().is_empty() && !this.text_loading()
                 {
-                    this.recompute_matches(false, cx);
+                    this.recompute_matches(cx);
                 }
             });
         })
@@ -1257,7 +1270,7 @@ impl Editor {
 
     fn ensure_pdf_preview(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<PdfPreview>> {
         let path = self.file_path.as_ref().filter(|_| self.pdf_is_active())?;
@@ -1277,7 +1290,7 @@ impl Editor {
 
     pub(super) fn render_pdf_preview(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let preview = self.ensure_pdf_preview(window, cx);
@@ -1295,14 +1308,14 @@ impl Editor {
 
     pub(super) fn with_pdf_view(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
-        callback: impl FnOnce(&mut PdfPreview, &mut Context<PdfPreview>),
+        callback: impl FnOnce(&mut PdfPreview, &mut Window, &mut Context<PdfPreview>),
     ) -> bool {
         let Some(preview) = self.ensure_pdf_preview(window, cx) else {
             return false;
         };
-        preview.update(cx, callback);
+        preview.update(cx, |preview, cx| callback(preview, window, cx));
         true
     }
 

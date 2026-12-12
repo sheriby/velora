@@ -7,16 +7,17 @@ use crate::i18n::I18nManager;
 use crate::theme::ThemeManager;
 use gpui::{
     AnyElement, App, AppContext as _, AvailableSpace, Bounds, ContentMask, Context, ElementId,
-    HitboxBehavior, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div, hsla, img, point,
-    px, size,
+    EntityInputHandler as _, HitboxBehavior, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div,
+    hsla, img, point, px, size,
 };
 use gpui_kit::{
     assets::IconName,
     component::{
         Disableable as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
+        input::{Enter as InputEnter, Escape as InputEscape, Input},
     },
 };
 use gpui_pdf::{LinkTarget, NormRect};
@@ -124,13 +125,25 @@ impl Render for PdfPreview {
             )
         };
 
+        let search_bar = self.render_search_bar(&velora_theme, &strings, window, cx);
         div()
             .id("velora-pdf-preview")
+            .relative()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.handle_key_down(event, window, cx);
+                }
+            }))
             .debug_selector(|| "velora-pdf-preview".into())
             .size_full()
             .min_w(px(0.0))
             .min_h(px(0.0))
             .child(content)
+            .children(
+                search_bar
+                    .map(|bar| deferred(div().absolute().top(px(44.0)).right(px(12.0)).child(bar))),
+            )
     }
 }
 
@@ -338,7 +351,6 @@ impl PdfPreview {
             strings,
             cx,
         );
-        let search_bar = self.render_search_bar(bg, border, muted, fg, strings, cx);
         let toc_panel = self.render_toc_panel(bg, border, surface, muted, fg, cx);
         let scrollbar = self.render_scrollbar(muted, cx);
         let scroll_top_btn = self.render_scroll_top_button(bg, border, fg, strings, cx);
@@ -374,8 +386,7 @@ impl PdfPreview {
             scroll_column = scroll_column.pr(px(ANNOTATION_RAIL_RESERVE));
         }
 
-        let mut root = div()
-            .track_focus(&self.focus)
+        div()
             .size_full()
             .flex()
             .flex_col()
@@ -439,9 +450,6 @@ impl PdfPreview {
                     cx.notify();
                 }),
             )
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                this.handle_key_down(event, window, cx);
-            }))
             .child(header)
             .child(
                 div()
@@ -460,19 +468,8 @@ impl PdfPreview {
                             .children(scrollbar)
                             .children(scroll_top_btn),
                     ),
-            );
-
-        if let Some(bar) = search_bar {
-            root = root.child(deferred(
-                div()
-                    .absolute()
-                    .top(px(44.0))
-                    .right(px(12.0))
-                    .child(bar),
-            ));
-        }
-
-        root.into_any_element()
+            )
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -711,32 +708,42 @@ impl PdfPreview {
                     "pdf-find",
                     IconName::Search,
                     self.search_open,
-                    shortcut_hint(&strings.preferences_shortcut_find_in_document, "⌘F", "Ctrl+F"),
+                    strings.preferences_shortcut_find_in_document.clone(),
                 )
-                .on_click(cx.listener(|this, _, _window, cx| this.toggle_search(cx))),
+                .accessibility_label(strings.preferences_shortcut_find_in_document.clone())
+                .tooltip_with_action(
+                    strings.preferences_shortcut_find_in_document.clone(),
+                    &crate::components::FindInDocument,
+                    None,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.search_open {
+                        this.close_search(window, cx);
+                    } else {
+                        this.open_search(window, cx);
+                    }
+                })),
             )
             .into_any_element()
     }
 
     fn render_search_bar(
         &self,
-        bg: Hsla,
-        border: Hsla,
-        muted: Hsla,
-        fg: Hsla,
+        theme: &crate::theme::Theme,
         strings: &crate::i18n::I18nStrings,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !self.search_open {
             return None;
         }
+        let bg = theme.colors.editor_background;
+        let border = theme.colors.dialog_border;
+        let muted = theme.colors.dialog_muted;
+        let fg = theme.colors.text_default;
         let count = if self.search_query.trim().is_empty() {
             "0 / 0".to_string()
-        } else if self
-            .page_text
-            .values()
-            .any(|slot| matches!(slot, TextSlot::Loading))
-        {
+        } else if self.text_loading() {
             "…".to_string()
         } else if self.matches.is_empty() {
             strings.workspace_no_document_find_results.clone()
@@ -747,34 +754,43 @@ impl PdfPreview {
                 self.matches.len()
             )
         };
-        let has_query = !self.search_query.is_empty();
-        let caret = || {
-            div()
-                .w(px(1.5))
-                .h(px(13.0))
-                .rounded(px(1.0))
-                .bg(fg)
-        };
+        let placeholder = &strings.workspace_document_find_placeholder;
+        if self
+            .search_input
+            .read(cx)
+            .presentation()
+            .placeholder()
+            .as_ref()
+            != placeholder
+        {
+            self.search_input.update(cx, |input, cx| {
+                input.set_placeholder(placeholder.clone(), window, cx);
+            });
+        }
         let field = div()
-            .min_w(px(140.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(1.0));
-        let field = if has_query {
-            field
-                .text_color(fg)
-                .child(SharedString::from(self.search_query.clone()))
-                .child(caret())
-        } else {
-            field
-                .child(caret())
-                .child(
-                    div()
-                        .text_color(muted)
-                        .child(strings.workspace_document_find_placeholder.clone()),
-                )
-        };
+            .w_40()
+            .child(
+                Input::new(&self.search_input)
+                    .id("pdf-find-query")
+                    .accessibility_id("pdf-find-query")
+                    .aria_label(placeholder.clone())
+                    .small(),
+            )
+            .on_action(cx.listener(|this, action: &InputEnter, window, cx| {
+                if this.search_input.update(cx, |input, cx| {
+                    input.marked_text_range(window, cx).is_some()
+                }) {
+                    return;
+                }
+                if action.shift {
+                    this.prev_match(cx);
+                } else {
+                    this.next_match(cx);
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &InputEscape, window, cx| this.close_search(window, cx)),
+            );
         let solid_bg = Hsla { a: 1.0, ..bg };
         Some(
             div()
@@ -796,6 +812,10 @@ impl PdfPreview {
                 .child(
                     Button::new("pdf-find-prev")
                         .ghost()
+                        .accessibility_label(
+                            strings.preferences_shortcut_find_previous_match.clone(),
+                        )
+                        .disabled(self.matches.is_empty())
                         .xsmall()
                         .compact()
                         .w(px(22.0))
@@ -808,6 +828,8 @@ impl PdfPreview {
                 .child(
                     Button::new("pdf-find-next")
                         .ghost()
+                        .accessibility_label(strings.preferences_shortcut_find_next_match.clone())
+                        .disabled(self.matches.is_empty())
                         .xsmall()
                         .compact()
                         .w(px(22.0))
@@ -820,6 +842,7 @@ impl PdfPreview {
                 .child(
                     Button::new("pdf-find-close")
                         .ghost()
+                        .accessibility_label(strings.file_history_close.clone())
                         .xsmall()
                         .compact()
                         .w(px(22.0))
@@ -827,7 +850,7 @@ impl PdfPreview {
                         .px(px(0.0))
                         .tooltip(strings.file_history_close.clone())
                         .child(Icon::new(IconName::Close).xsmall().text_color(fg))
-                        .on_click(cx.listener(|this, _, _w, cx| this.close_search(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
                 )
                 .into_any_element(),
         )
@@ -1098,24 +1121,10 @@ impl PdfPreview {
             cx.stop_propagation();
             return;
         }
-        if secondary && key == "f" {
-            self.toggle_search(cx);
-            cx.stop_propagation();
-            return;
-        }
-        if secondary && key == "g" {
-            if event.keystroke.modifiers.shift {
-                self.prev_match(cx);
-            } else {
-                self.next_match(cx);
-            }
-            cx.stop_propagation();
-            return;
-        }
         if self.search_open {
             match key {
                 "escape" => {
-                    self.close_search(cx);
+                    self.close_search(window, cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -1128,25 +1137,7 @@ impl PdfPreview {
                     cx.stop_propagation();
                     return;
                 }
-                "backspace" => {
-                    self.search_query.pop();
-                    self.on_search_query_changed(cx);
-                    cx.stop_propagation();
-                    return;
-                }
-                _ => {
-                    if let Some(ch) = event
-                        .keystroke
-                        .key_char
-                        .as_ref()
-                        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
-                    {
-                        self.search_query.push_str(ch);
-                        self.on_search_query_changed(cx);
-                        cx.stop_propagation();
-                        return;
-                    }
-                }
+                _ => {}
             }
         }
         if secondary && key == "c" && self.copy_selection(cx) {

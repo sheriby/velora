@@ -1,6 +1,7 @@
 use crate::config::DiskVersion;
 use super::*;
 use crate::components::UndoCaptureKind;
+use crate::editor::pdf_preview::PdfPreview;
 use super::input_handler::replacement_ranges;
 
 impl Editor {
@@ -340,7 +341,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.with_pdf_view(window, cx, |view, cx| view.toggle_search(cx)) {
+        if !self.with_pdf_view(window, cx, PdfPreview::open_search) {
             self.open_document_find(cx);
         }
     }
@@ -351,7 +352,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.with_pdf_view(window, cx, |view, cx| view.next_match(cx)) {
+        if !self.with_pdf_view(window, cx, |view, _, cx| view.next_match(cx)) {
             self.advance_search_match(false, window, cx);
         }
     }
@@ -362,7 +363,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.with_pdf_view(window, cx, |view, cx| view.prev_match(cx)) {
+        if !self.with_pdf_view(window, cx, |view, _, cx| view.prev_match(cx)) {
             self.advance_search_match(true, window, cx);
         }
     }

@@ -339,16 +339,249 @@ fn pdf_scroll_top_and_overlays_render_without_panic(cx: &mut gpui::TestAppContex
     redraw(visual);
     visual.update(|window, cx| {
         editor.update(cx, |editor, cx| {
-            editor.with_pdf_view(window, cx, |preview, cx| {
+            editor.with_pdf_view(window, cx, |preview, window, cx| {
                 preview.set_zoom(2.0, cx);
                 preview.scroll.set_offset(point(px(0.0), px(-600.0)));
-                preview.toggle_search(cx);
+                preview.open_search(window, cx);
                 cx.notify();
             });
         });
     });
     redraw(visual);
     redraw(visual);
+}
+
+fn open_pdf_for_find<'a>(
+    cx: &'a mut gpui::TestAppContext,
+    directory: &PdfTestDirectory,
+    bytes: &[u8],
+) -> (gpui::Entity<Editor>, &'a mut gpui::VisualTestContext) {
+    crate::editor::tests::common::init_editor_test_app(cx);
+    let path = directory.path().join("查找.pdf");
+    fs::write(&path, bytes).unwrap();
+    let (editor, visual) =
+        cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(visual, |editor, window, cx| {
+        window.activate_window();
+        editor.open_workspace_file(path, window, cx);
+    });
+    (editor, visual)
+}
+
+#[gpui::test]
+fn pdf_find_accepts_clipboard_text_and_restores_document_focus(cx: &mut gpui::TestAppContext) {
+    use crate::editor::tests::common::redraw;
+    use gpui::{ClipboardItem, EntityInputHandler as _};
+
+    let directory = PdfTestDirectory::new();
+    let _config = crate::config::override_test_config_root(directory.path().join("config"));
+    let (editor, visual) = open_pdf_for_find(
+        cx,
+        &directory,
+        include_bytes!("../../../fixtures/pdf/reading.pdf"),
+    );
+    redraw(visual);
+    editor.update_in(visual, |editor, window, cx| {
+        editor.on_find_in_document(&crate::components::FindInDocument, window, cx);
+        cx.write_to_clipboard(ClipboardItem::new_string("中文🙂".into()));
+    });
+    redraw(visual);
+    visual.simulate_keystrokes("secondary-v");
+    let preview = editor.read_with(visual, |editor, _| editor.pdf_preview.clone().unwrap());
+    let query = |visual: &gpui::VisualTestContext| {
+        preview.read_with(visual, |view, _| view.search_query.clone())
+    };
+    assert_eq!(query(visual), "中文🙂");
+
+    visual.simulate_keystrokes("shift-left");
+    let search_input = preview.read_with(visual, |view, _| view.search_input.clone());
+    search_input.update_in(visual, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "zi", None, window, cx);
+    });
+    assert_eq!(query(visual), "中文🙂");
+    search_input.update_in(visual, |input, window, cx| {
+        input.replace_text_in_range(None, "字", window, cx);
+    });
+    assert_eq!(query(visual), "中文字");
+
+    preview.update_in(visual, |view, window, cx| window.focus(&view.focus, cx));
+    visual.simulate_keystrokes("secondary-f");
+    visual.simulate_input("Velora");
+    assert_eq!(query(visual), "Velora");
+    visual.simulate_keystrokes("escape");
+    preview.update_in(visual, |view, window, _| {
+        assert!(!view.search_open);
+        assert!(view.focus_handle().is_focused(window));
+    });
+}
+
+#[gpui::test]
+fn pdf_find_toolbar_and_menu_actions_share_the_focused_input(cx: &mut gpui::TestAppContext) {
+    use crate::app_menu::{dispatch_menu_action, dispatch_menu_action_for_editor};
+    use crate::components::{FindInDocument, FindNextMatch, FindPreviousMatch};
+    use crate::editor::tests::common::redraw;
+    use gpui_kit::test::TestWindowExt as _;
+
+    let directory = PdfTestDirectory::new();
+    let _config = crate::config::override_test_config_root(directory.path().join("config"));
+    let (editor, visual) = open_pdf_for_find(
+        cx,
+        &directory,
+        include_bytes!("../../../fixtures/pdf/reading.pdf"),
+    );
+    redraw(visual);
+    redraw(visual);
+    let preview = editor.read_with(visual, |editor, _| editor.pdf_preview.clone().unwrap());
+    let current = |visual: &gpui::VisualTestContext| {
+        preview.read_with(visual, |view, _| view.current_match)
+    };
+    visual.update(|window, cx| {
+        window.click("pdf-find", cx);
+        assert_eq!(
+            window.find("pdf-find-query").role(),
+            Some(gpui::Role::TextInput)
+        );
+        window.input("e", cx);
+    });
+    visual.update(|window, cx| window.click("pdf-find-next", cx));
+    assert_eq!(current(visual), Some(1));
+    visual.update(|window, cx| window.click("pdf-find-prev", cx));
+    assert_eq!(current(visual), Some(0));
+    let target = editor.downgrade();
+    visual
+        .update(|window, cx| dispatch_menu_action_for_editor(&FindNextMatch, &target, window, cx));
+    let next = current(visual);
+    visual.update(|window, cx| window.click("pdf-find-close", cx));
+    preview.update_in(visual, |view, window, _| {
+        assert!(!view.search_open);
+        assert!(view.focus_handle().is_focused(window));
+    });
+    visual.update(|window, cx| window.click("pdf-find", cx));
+    let count = preview.read_with(visual, |view, _| view.matches.len());
+    visual.update(|window, cx| {
+        dispatch_menu_action_for_editor(&FindPreviousMatch, &target, window, cx)
+    });
+    let previous = current(visual);
+    visual.update(|window, cx| window.click("pdf-find", cx));
+    visual
+        .update(|window, cx| dispatch_menu_action_for_editor(&FindInDocument, &target, window, cx));
+    redraw(visual);
+    let reopened = preview.read_with(visual, |view, _| view.search_open);
+    assert_eq!((next, previous, reopened), (Some(1), Some(count - 1), true));
+    visual.update(|_, cx| dispatch_menu_action(&FindNextMatch, cx));
+    visual.run_until_parked();
+    assert_eq!(current(visual), Some(1));
+    visual.update(|_, cx| dispatch_menu_action(&FindPreviousMatch, cx));
+    visual.run_until_parked();
+    assert_eq!(current(visual), Some(0));
+    visual.update(|_, cx| dispatch_menu_action(&FindInDocument, cx));
+    visual.run_until_parked();
+    visual.simulate_input("Velora");
+    assert_eq!(
+        preview.read_with(visual, |view, _| view.search_query.clone()),
+        "Velora"
+    );
+}
+
+#[gpui::test]
+fn pdf_find_empty_query_keeps_offscreen_text_lazy(cx: &mut gpui::TestAppContext) {
+    use crate::editor::tests::common::redraw;
+
+    let directory = PdfTestDirectory::new();
+    let _config = crate::config::override_test_config_root(directory.path().join("config"));
+    let (editor, visual) = open_pdf_for_find(
+        cx,
+        &directory,
+        include_bytes!("../../../fixtures/pdf/search-pages.pdf"),
+    );
+    redraw(visual);
+    editor.update_in(visual, |editor, window, cx| {
+        let preview = editor.pdf_preview.clone().unwrap();
+        let cached = preview.read(cx).page_text.len();
+        assert!(cached < preview.read(cx).dims.len(), "末页应在预读范围外");
+        editor.on_find_in_document(&crate::components::FindInDocument, window, cx);
+        assert_eq!(preview.read(cx).page_text.len(), cached);
+    });
+}
+
+#[gpui::test]
+fn pdf_find_finishing_offscreen_pages_preserves_second_match_on_same_line(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::editor::tests::common::redraw;
+
+    let directory = PdfTestDirectory::new();
+    let _config = crate::config::override_test_config_root(directory.path().join("config"));
+    let (editor, visual) = open_pdf_for_find(
+        cx,
+        &directory,
+        include_bytes!("../../../fixtures/pdf/search-pages.pdf"),
+    );
+    redraw(visual);
+    editor.update_in(visual, |editor, window, cx| {
+        editor.on_find_in_document(&crate::components::FindInDocument, window, cx);
+    });
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    visual.update(|window, cx| {
+        window.dispatch_keystroke(gpui::Keystroke::parse("e").unwrap(), cx);
+    });
+    visual.update(|window, cx| {
+        window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+    });
+    let preview = editor.read_with(visual, |editor, _| editor.pdf_preview.clone().unwrap());
+    let partial_count = preview.read_with(visual, |view, _| {
+        assert_eq!(view.current_match, Some(1));
+        view.matches.len()
+    });
+    redraw(visual);
+    preview.read_with(visual, |view, _| {
+        assert!(view.matches.len() > partial_count, "不可见页的结果应已补入");
+        assert_eq!(view.current_match, Some(1));
+    });
+}
+
+#[gpui::test]
+fn pdf_find_query_entered_during_load_navigates_to_offscreen_match(cx: &mut gpui::TestAppContext) {
+    use crate::editor::tests::common::redraw;
+
+    let directory = PdfTestDirectory::new();
+    let _config = crate::config::override_test_config_root(directory.path().join("config"));
+    let (editor, visual) = open_pdf_for_find(
+        cx,
+        &directory,
+        include_bytes!("../../../fixtures/pdf/search-pages.pdf"),
+    );
+    editor.update_in(visual, |editor, window, cx| {
+        editor.on_find_in_document(&crate::components::FindInDocument, window, cx);
+    });
+    let preview = editor.read_with(visual, |editor, _| editor.pdf_preview.clone().unwrap());
+    // 先画出加载画面并输入，后台解析留到下一次泵执行器，固定两者的先后次序。
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    visual.update(|window, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("Last".into()));
+        window.dispatch_keystroke(gpui::Keystroke::parse("secondary-v").unwrap(), cx);
+    });
+    preview.read_with(visual, |preview, _| {
+        assert!(preview.pdf.is_none());
+        assert_eq!(preview.search_query, "Last");
+    });
+    redraw(visual);
+    redraw(visual);
+    preview.read_with(visual, |preview, _| {
+        assert_eq!(preview.matches.len(), 2);
+        assert_eq!(preview.current_page_index(), 7);
+        assert_eq!(preview.current_match, Some(0));
+    });
+    visual.simulate_keystrokes("enter");
+    assert_eq!(
+        preview.read_with(visual, |view, _| view.current_match),
+        Some(1)
+    );
+    visual.simulate_keystrokes("shift-enter");
+    assert_eq!(
+        preview.read_with(visual, |view, _| view.current_match),
+        Some(0)
+    );
 }
 
 #[gpui::test]
