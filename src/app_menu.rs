@@ -230,25 +230,27 @@ pub(crate) fn open_workspace_window(cx: &mut App, root: PathBuf) -> anyhow::Resu
 pub(crate) fn restore_last_session(cx: &mut App) -> bool {
     let session = match read_session() {
         Ok(session) => session,
-        Err(_) => return false,
+        Err(error) => {
+            eprintln!("读取上次会话失败：{error:#}");
+            return false;
+        }
     };
-    let root = session.root.as_ref().map(PathBuf::from).filter(|root| root.is_dir());
-    if root.is_none() && !session.tabs.iter().any(|path| crate::editor::workspace::untitled_document_id(Path::new(path)).is_some()) {
+    let root = session.root.filter(|root| root.is_dir());
+    if root.is_none() && !session.tabs.iter().any(|path| crate::editor::workspace::untitled_document_id(path).is_some()) {
         return false;
     }
     let mut tabs: Vec<PathBuf> = session
         .tabs
-        .iter()
-        .map(PathBuf::from)
+        .into_iter()
         .filter(|path| path.is_file() || crate::editor::workspace::untitled_document_id(path).is_some())
         .collect();
     let restore_order = tabs.clone();
-    let restored_active = session.active.as_ref().map(PathBuf::from);
+    let restored_active = session.active;
     // Reorder so the previously active tab opens last and ends up focused.
-    if let Some(active) = session.active.as_ref().map(PathBuf::from) {
-        if active.is_file() || crate::editor::workspace::untitled_document_id(&active).is_some() {
-            tabs.retain(|tab| tab != &active);
-            tabs.push(active);
+    if let Some(active) = &restored_active {
+        if active.is_file() || crate::editor::workspace::untitled_document_id(active).is_some() {
+            tabs.retain(|tab| tab != active);
+            tabs.push(active.clone());
         }
     }
 

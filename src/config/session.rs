@@ -2,7 +2,7 @@
 
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::PathBuf;
 
 use super::VeloraConfigDirs;
 
@@ -10,12 +10,12 @@ use super::VeloraConfigDirs;
 /// launch (roadmap A4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub(crate) struct SessionState {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) root: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) tabs: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) active: Option<String>,
+    #[serde(default, with = "super::path_serde", skip_serializing_if = "Option::is_none")]
+    pub(crate) root: Option<PathBuf>,
+    #[serde(default, with = "super::path_serde::list", skip_serializing_if = "Vec::is_empty")]
+    pub(crate) tabs: Vec<PathBuf>,
+    #[serde(default, with = "super::path_serde", skip_serializing_if = "Option::is_none")]
+    pub(crate) active: Option<PathBuf>,
     /// Sidebar width remembered for this workspace root (roadmap E7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sidebar_width: Option<u16>,
@@ -33,7 +33,13 @@ pub(crate) struct SessionState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum EditorGroupLayout {
-    Editor { tabs: Vec<String>, active: Option<String>, focused: bool },
+    Editor {
+        #[serde(with = "super::path_serde::list")]
+        tabs: Vec<PathBuf>,
+        #[serde(default, with = "super::path_serde")]
+        active: Option<PathBuf>,
+        focused: bool,
+    },
     Split { vertical: bool, ratio: u16, first: Box<Self>, second: Box<Self> },
 }
 
@@ -41,29 +47,29 @@ impl SessionState {
     /// 以用户认得的写法取回会话里的路径。
     ///
     /// 老会话里可能留着带 `\\?\` 的 Windows 路径（当年 `canonicalize` 写进去的）：侧栏
-    /// 宽度记忆是按根路径**字符串**比对的，写法不一致就找不回；恢复出的标签路径也会跟
+    /// 宽度记忆是按根路径比对的，写法不一致就找不回；恢复出的标签路径也会跟
     /// 着进界面。剥前缀的判据只存一处（`file_url::strip_verbatim_prefix`）。
     fn normalize_paths(&mut self) {
-        let normalize = |text: &str| {
-            crate::file_url::strip_verbatim_prefix(Path::new(text))
-                .to_string_lossy()
-                .into_owned()
-        };
-        self.root = self.root.as_deref().map(normalize);
-        for tab in &mut self.tabs {
-            *tab = normalize(tab);
-        }
-        self.active = self.active.as_deref().map(normalize);
-        fn normalize_groups(layout: &mut EditorGroupLayout, normalize: &impl Fn(&str) -> String) {
-            match layout {
-                EditorGroupLayout::Editor { tabs, active, .. } => {
-                    for tab in tabs { *tab = normalize(tab); }
-                    *active = active.as_deref().map(normalize);
-                }
-                EditorGroupLayout::Split { first, second, .. } => { normalize_groups(first, normalize); normalize_groups(second, normalize); }
+        fn normalize<'a>(paths: impl IntoIterator<Item = &'a mut PathBuf>) {
+            for path in paths {
+                *path = crate::file_url::strip_verbatim_prefix(path);
             }
         }
-        if let Some(layout) = &mut self.editor_groups { normalize_groups(layout, &normalize); }
+        fn normalize_groups(layout: &mut EditorGroupLayout) {
+            match layout {
+                EditorGroupLayout::Editor { tabs, active, .. } => {
+                    normalize(tabs.iter_mut().chain(active));
+                }
+                EditorGroupLayout::Split { first, second, .. } => {
+                    normalize_groups(first);
+                    normalize_groups(second);
+                }
+            }
+        }
+        normalize(self.root.iter_mut().chain(&mut self.tabs).chain(&mut self.active));
+        if let Some(layout) = &mut self.editor_groups {
+            normalize_groups(layout);
+        }
     }
 }
 
@@ -132,16 +138,20 @@ fn session_file(dirs: &VeloraConfigDirs) -> std::path::PathBuf {
 mod tests {
     use super::{SessionState, read_session_with_dirs, save_session_with_dirs};
     use crate::config::VeloraConfigDirs;
+    use std::path::Path;
 
     #[test]
     fn audit_session_late_old_write_preserves_newest_snapshot() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dirs = VeloraConfigDirs::from_root(&root);
         let order = super::SessionWriteOrder::default();
-        let state = |name: &str| SessionState { active: Some(name.to_string()), ..Default::default() };
+        let state = |name: &str| SessionState { active: Some(name.into()), ..Default::default() };
         order.write(2, &state("新标签"), &dirs).unwrap();
         order.write(1, &state("旧标签"), &dirs).unwrap();
-        assert_eq!(read_session_with_dirs(&dirs).unwrap().active.as_deref(), Some("新标签"));
+        assert_eq!(
+            read_session_with_dirs(&dirs).unwrap().active.as_deref(),
+            Some(Path::new("新标签"))
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -164,9 +174,12 @@ mod tests {
         std::fs::write(super::session_file(&dirs), legacy.to_string()).expect("write session");
 
         let session = read_session_with_dirs(&dirs).expect("read session");
-        assert_eq!(session.root.as_deref(), Some(r"C:\notes"));
-        assert_eq!(session.tabs, vec![r"C:\notes\a.md", r"\\server\share\b.md"]);
-        assert_eq!(session.active.as_deref(), Some(r"C:\notes\a.md"));
+        assert_eq!(session.root.as_deref(), Some(Path::new(r"C:\notes")));
+        assert_eq!(
+            session.tabs,
+            [Path::new(r"C:\notes\a.md"), Path::new(r"\\server\share\b.md")]
+        );
+        assert_eq!(session.active.as_deref(), Some(Path::new(r"C:\notes\a.md")));
 
         let _ = std::fs::remove_dir_all(root);
     }
@@ -226,9 +239,28 @@ mod tests {
             editor_groups: None,
         };
         save_session_with_dirs(&session, &dirs).expect("save session");
+        let encoded: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(super::session_file(&dirs)).unwrap()).unwrap();
+        assert_eq!(encoded["root"], "/tmp/workspace");
+        assert_eq!(
+            encoded["tabs"],
+            serde_json::json!(["/tmp/workspace/a.md", "/tmp/workspace/b.md"])
+        );
+        assert_eq!(encoded["active"], "/tmp/workspace/b.md");
         let loaded = read_session_with_dirs(&dirs).expect("read session");
         assert_eq!(loaded, session);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn session_rejects_another_platforms_native_path() {
+        #[cfg(unix)]
+        let foreign = serde_json::json!({ "Windows": [0xd800u16] });
+        #[cfg(windows)]
+        let foreign = serde_json::json!({ "Unix": [255] });
+        let encoded = serde_json::json!({ "tabs": [foreign] });
+        let error = serde_json::from_value::<SessionState>(encoded).unwrap_err();
+        assert!(error.to_string().contains("当前系统的原生路径"), "{error}");
     }
 
     #[test]

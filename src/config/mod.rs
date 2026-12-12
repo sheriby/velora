@@ -35,6 +35,80 @@ pub(crate) use recovery::save_recovery_snapshot_with_dir;
 pub(crate) use session::save_session;
 pub(crate) use session::{EditorGroupLayout, SessionState, SessionWriteOrder, read_session};
 
+/// 保留旧版 JSON 字符串。只有无法用 Unicode 表示的路径才交给 serde 的
+/// OsString 编码，带平台标记，避免把其他系统的原生字节误认成本机文件名。
+mod path_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::ffi::{OsStr, OsString};
+    use std::path::{Path, PathBuf};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged, expecting = "路径字符串或当前系统的原生路径")]
+    enum StoredPath<Text = String, Native = OsString> {
+        Text(Text),
+        Native(Native),
+    }
+
+    fn encode(path: &Path) -> StoredPath<&str, &OsStr> {
+        match path.to_str() {
+            Some(text) => StoredPath::Text(text),
+            None => StoredPath::Native(path.as_os_str()),
+        }
+    }
+
+    fn decode(path: StoredPath) -> PathBuf {
+        match path {
+            StoredPath::Text(text) => text.into(),
+            StoredPath::Native(name) => name.into(),
+        }
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        path: &Option<PathBuf>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        path.as_deref().map(encode).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<PathBuf>, D::Error> {
+        Ok(Option::<StoredPath>::deserialize(deserializer)?.map(decode))
+    }
+
+    pub(super) mod list {
+        use super::*;
+
+        pub(crate) fn serialize<S: Serializer>(
+            paths: &[PathBuf],
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            serializer.collect_seq(paths.iter().map(|path| encode(path)))
+        }
+
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Vec<PathBuf>, D::Error> {
+            let paths = Vec::<StoredPath>::deserialize(deserializer)?;
+            Ok(paths.into_iter().map(decode).collect())
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn non_unicode_file_name() -> std::ffi::OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        std::ffi::OsString::from_vec(b"notes-\xff.md".to_vec())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt as _;
+        std::ffi::OsString::from_wide(&[0xd800, b'.' as u16, b'm' as u16, b'd' as u16])
+    }
+}
+
 /// 配置目录里落盘的文件一律收成 0600（Unix）：同目录还有 recovery/*.json（未保存
 /// 正文全文）、session.json（工作区绝对路径）与 .history/*.md（每个版本全文），
 /// 默认 umask 的 0644 会让同机其他本地用户读到。Windows 的用户目录本身带按用户

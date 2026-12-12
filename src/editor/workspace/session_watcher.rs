@@ -40,18 +40,14 @@ impl Editor {
         let active = active_group.as_ref().and_then(|group| group.read(cx).active_document_path().cloned())
             .or_else(|| self.workspace.active_document.clone());
         let session = crate::config::SessionState {
-            root: self
-                .workspace
-                .root
-                .as_ref()
-                .map(|path| path.to_string_lossy().into_owned()),
+            root: self.workspace.root.clone(),
             tabs: self
                 .workspace
                 .open_documents
                 .iter()
-                .map(|tab| tab.path.to_string_lossy().into_owned())
+                .map(|tab| tab.path.clone())
                 .collect(),
-            active: active.as_ref().map(|path| path.to_string_lossy().into_owned()),
+            active,
             sidebar_width: self.workspace.panel_width.map(|width| width.round() as u16),
             sidebar_tab: Some(self.workspace.sidebar_memory_tab.session_key().to_string()),
             sidebar_open: Some(self.workspace.is_open),
@@ -160,7 +156,7 @@ impl Editor {
             .map_err(|error| eprintln!("读取上次的会话失败：{error}"))
             .ok();
         if let Some(session) = session.as_ref()
-            && session.root.as_deref() == Some(root.to_string_lossy().as_ref())
+            && session.root.as_ref() == Some(&root)
             && let Some(width) = session.sidebar_width
         {
             self.workspace.panel_width = Some(width as f32);

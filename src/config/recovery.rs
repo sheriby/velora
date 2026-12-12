@@ -45,6 +45,7 @@ pub(crate) struct RecoverySnapshot {
     #[serde(default, rename = "base_bytes_sha256", skip_serializing_if = "Option::is_none")]
     pub(crate) base_version: Option<DiskVersion>,
     pub(crate) id: Uuid,
+    #[serde(default, with = "super::path_serde")]
     pub(crate) source_path: Option<PathBuf>,
     pub(crate) markdown: String,
 }
@@ -178,6 +179,35 @@ mod tests {
             source_path: Some(Path::new("/notes/draft.md").to_path_buf()),
             markdown: "# 恢复内容".to_string(),
         }
+    }
+
+    /// 来源路径不能用 UTF-8 表示时，也要能写下草稿并原样找回来源。
+    #[test]
+    fn native_path_survives_recovery_snapshot() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut snapshot = test_snapshot();
+        snapshot.source_path = Some(directory.path().join(crate::config::non_unicode_file_name()));
+        let saved = save_recovery_snapshot_with_dir(&snapshot, directory.path());
+        assert!(saved.is_ok(), "草稿落盘失败：{saved:?}");
+        assert_eq!(
+            read_recovery_snapshots_from_dir(directory.path()).unwrap(),
+            vec![snapshot]
+        );
+    }
+
+    #[test]
+    fn recovery_source_path_keeps_the_legacy_string_and_null_formats() {
+        let mut snapshot = test_snapshot();
+        let value = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(value["source_path"], "/notes/draft.md");
+        snapshot.source_path = None;
+        let mut value = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(value.get("source_path"), Some(&serde_json::Value::Null));
+        value.as_object_mut().unwrap().remove("source_path");
+        assert_eq!(
+            serde_json::from_value::<RecoverySnapshot>(value).unwrap(),
+            snapshot
+        );
     }
 
     #[test]

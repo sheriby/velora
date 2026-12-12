@@ -41,6 +41,39 @@ fn redraw(cx: &mut VisualTestContext) {
     }
 }
 
+/// APFS 不接受任意字节的文件名，用移动成功后的同一入口模拟，再检查实际写出的会话。
+#[gpui::test]
+fn native_path_survives_session_and_split_tabs(cx: &mut TestAppContext) {
+    use crate::config::EditorGroupLayout;
+    fixture(cx, |host, cx, path| {
+        let root = path.with_file_name(crate::config::non_unicode_file_name());
+        let destination = root.join("notes.md");
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        host.update(cx, |editor, cx| {
+            editor.workspace.root = Some(root.clone());
+            editor.apply_workspace_move(&path, &destination, false, cx);
+        });
+        cx.run_until_parked();
+        let session = crate::config::read_session().unwrap();
+        let EditorGroupLayout::Split { first, second, .. } = session.editor_groups.unwrap() else {
+            panic!("应保存分屏布局");
+        };
+        assert_eq!(session.root, Some(root));
+        assert_eq!(session.active.as_ref(), Some(&destination));
+        assert_eq!(session.tabs, std::slice::from_ref(&destination));
+        for group in [first, second] {
+            let EditorGroupLayout::Editor { tabs, active, .. } = *group else {
+                panic!("分屏应各有一个编辑组");
+            };
+            assert_eq!(active.as_ref(), Some(&destination));
+            assert_eq!(tabs, std::slice::from_ref(&destination));
+        }
+    });
+}
+
 fn check_inline_rename(cx: &mut TestAppContext, directory: bool) {
     fixture(cx, |editor, cx, path| {
         let root = path.parent().unwrap();

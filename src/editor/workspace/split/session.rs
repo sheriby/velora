@@ -11,13 +11,9 @@ impl GroupNode {
                         .workspace
                         .open_documents
                         .iter()
-                        .map(|tab| tab.path.to_string_lossy().into_owned())
+                        .map(|tab| tab.path.clone())
                         .collect(),
-                    active: editor
-                        .workspace
-                        .active_document
-                        .as_ref()
-                        .map(|path| path.to_string_lossy().into_owned()),
+                    active: editor.workspace.active_document.clone(),
                     focused: group.entity_id() == active,
                 }
             }
@@ -86,26 +82,25 @@ impl Editor {
                 let group = self.new_editor_group(Vec::new(), None, window, cx);
                 group.update(cx, |editor, cx| {
                     editor.split_initializing = true;
-                    let order = tabs.iter().map(PathBuf::from).collect::<Vec<_>>();
-                    editor.restore_untitled_tabs(&order, cx);
-                    for path in tabs.iter().map(PathBuf::from).filter(|path| {
+                    editor.restore_untitled_tabs(tabs, cx);
+                    for path in tabs.iter().filter(|path| {
                         path.is_file()
                             || crate::editor::workspace::untitled_document_id(path).is_some()
                     }) {
-                        editor.open_workspace_file(path, window, cx);
+                        editor.open_workspace_file(path.clone(), window, cx);
                     }
-                    if let Some(path) = active.as_ref().map(PathBuf::from).filter(|path| {
+                    if let Some(path) = active.as_ref().filter(|path| {
                         path.is_file()
                             || crate::editor::workspace::untitled_document_id(path).is_some()
                     }) {
                         editor.open_workspace_file_in_mode(
-                            path,
+                            path.clone(),
                             WorkspaceOpenMode::Activate,
                             window,
                             cx,
                         );
                     }
-                    editor.restore_workspace_tab_order(&order, cx);
+                    editor.restore_workspace_tab_order(tabs, cx);
                     editor.split_initializing = false;
                     editor.split_projection_revision = editor.buffer.revision();
                 });
