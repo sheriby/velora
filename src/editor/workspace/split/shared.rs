@@ -222,6 +222,92 @@ impl Editor {
         }
     }
 
+    pub(in crate::editor::workspace) fn publish_workspace_replacement(
+        &mut self,
+        path: &Path,
+        updated: String,
+        shape: Option<crate::editor::buffer::FileShape>,
+        version: DiskVersion,
+        ranges: &[Range<usize>],
+        cx: &mut Context<Self>,
+    ) {
+        let markdown = std::sync::Arc::new(updated);
+        let refresh_tab = |editor: &mut Editor| {
+            if let Some(tab) = editor.workspace.open_documents.iter_mut().find(|tab| tab.path == path) {
+                editor.workspace.external_document_loads.remove(&tab.recovery_id);
+                tab.markdown = markdown.clone();
+                tab.file_version = version;
+                tab.file_shape = shape.clone();
+                tab.dirty = false;
+                if let Some(view) = &mut tab.view {
+                    view.editing_state = None;
+                    view.row_layout = None;
+                }
+            }
+        };
+        let Some(parent) = &self.split_parent else {
+            refresh_tab(self);
+            return;
+        };
+        let current = cx.entity_id();
+        // 当前组正在处理确认回调，不能经窗口根再次读写它。
+        if let Err(error) = parent.update(cx, |parent, cx| {
+            let others = parent.split_groups().into_iter()
+                .filter(|group| group.entity_id() != current)
+                .collect::<Vec<_>>();
+            let Some(document) = parent.split_workspace.as_mut()
+                .and_then(|workspace| workspace.documents.get_mut(path)) else { return };
+            let owner = document.owner.entity_id();
+            let writer = others.iter().filter(|group| {
+                group.read(cx).active_shared_text_path().is_some_and(|active| active == path)
+            }).min_by_key(|group| group.entity_id() != owner);
+            if let Some(writer) = writer {
+                // 撤销记录只由最近的编辑组持有。该组已切到后台时，先把标签里的记录交给写入组。
+                let history = if writer.entity_id() == owner {
+                    None
+                } else {
+                    let previous = if owner == current {
+                        Some(&*self)
+                    } else {
+                        others.iter().find(|group| group.entity_id() == owner).map(|group| group.read(cx))
+                    };
+                    previous.and_then(|editor| editor.workspace.open_documents.iter().find(|tab| tab.path == path))
+                        .and_then(|tab| tab.view.as_ref())
+                        .and_then(|view| view.editing_state.clone())
+                };
+                // 同一缓冲区只写一次，其他正在展示此文件的组由共享增量刷新。
+                writer.update(cx, |editor, cx| {
+                    if let Some(history) = history {
+                        editor.restore_document_editing_state(&history, None, false, true, cx);
+                    }
+                    editor.apply_document_replacements(ranges, &self.workspace.replace_query, cx);
+                    editor.document_dirty = false;
+                    editor.file_version = Some(version);
+                    editor.pending_window_edited = false;
+                    editor.pending_window_unedited = true;
+                });
+                document.owner = writer.downgrade();
+            } else {
+                // 后台标签没有活动投影，按已写入的正文恢复共享缓冲区，避免切回时取到旧稿。
+                document.buffer = crate::editor::buffer::TextBuffer::from_text(&markdown).shared_view();
+            }
+            if let Some(shape) = shape.clone() {
+                document.buffer.restore_file_shape(shape);
+            }
+            document.file_version = Some(version);
+            document.dirty = false;
+            for group in others {
+                group.update(cx, |editor, cx| {
+                    refresh_tab(editor);
+                    cx.notify();
+                });
+            }
+        }) {
+            eprintln!("同步分屏替换结果失败：{error}");
+        }
+        refresh_tab(self);
+    }
+
     pub(in crate::editor) fn ensure_other_groups_save_as_target_is_free(
         &self,
         path: &Path,

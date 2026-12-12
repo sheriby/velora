@@ -4,6 +4,13 @@ use crate::components::UndoCaptureKind;
 use crate::editor::pdf_preview::PdfPreview;
 use super::input_handler::replacement_ranges;
 
+struct WorkspaceReplaceSource {
+    markdown: std::sync::Arc<String>,
+    file_version: DiskVersion,
+    file_shape: Option<crate::editor::buffer::FileShape>,
+    draft_id: Option<uuid::Uuid>,
+}
+
 impl Editor {
     pub(crate) fn search_options(&self) -> SearchOptions {
         SearchOptions {
@@ -583,7 +590,7 @@ impl Editor {
         if !hits.iter().any(|hit| hit.range == range) {
             return false;
         }
-        self.apply_document_replacements(&[range], cx);
+        self.apply_document_replacements(&[range], &self.workspace.replace_query.clone(), cx);
         true
     }
 
@@ -597,16 +604,20 @@ impl Editor {
         }
         let Some(hits) = self.document_matches(cx) else { return 0 };
         let ranges = replacement_ranges(&hits).collect::<Vec<_>>();
-        self.apply_document_replacements(&ranges, cx);
+        self.apply_document_replacements(&ranges, &self.workspace.replace_query.clone(), cx);
         self.workspace.document_active_range = None;
         ranges.len()
     }
 
-    fn apply_document_replacements(&mut self, ranges: &[std::ops::Range<usize>], cx: &mut Context<Self>) {
+    pub(super) fn apply_document_replacements(
+        &mut self,
+        ranges: &[Range<usize>],
+        replacement: &str,
+        cx: &mut Context<Self>,
+    ) {
         if ranges.is_empty() {
             return;
         }
-        let replacement = self.workspace.replace_query.clone();
         self.prepare_undo_capture(UndoCaptureKind::NonCoalescible, cx);
         // 把相邻命中之间的小段原文带入同一次编辑。稀疏命中分开记账，撤销不保留整篇原文。
         let groups = ranges.chunk_by(|left, right| right.start.saturating_sub(left.end) <= 4096);
@@ -617,7 +628,7 @@ impl Editor {
             let mut cursor = first.start;
             for hit in group {
                 updated.push_str(&self.buffer.slice(cursor..hit.start));
-                updated.push_str(&replacement);
+                updated.push_str(replacement);
                 cursor = hit.end;
             }
             let range = first.start..last.end;
@@ -637,6 +648,26 @@ impl Editor {
         }
         self.mark_dirty_written_back(cx);
         self.finalize_pending_undo_capture(cx);
+    }
+
+    fn workspace_replace_source(&self, path: &Path, cx: &App) -> Option<WorkspaceReplaceSource> {
+        // 分屏的后台标签只同步版本和脏位，正文可能停在上一次切走时。即使本组没开
+        // 这个文件，计数和写入也必须取共享正文，并用那一份正文的磁盘版本检查冲突。
+        if let Some((buffer, dirty, version, recovery_id)) = self.shared_document_for_open(path, cx) {
+            return Some(WorkspaceReplaceSource {
+                markdown: buffer.text_snapshot(),
+                file_version: version.unwrap_or_default(),
+                file_shape: buffer.file_shape(),
+                draft_id: dirty.then_some(recovery_id),
+            });
+        }
+        let tab = self.workspace.open_documents.iter().find(|tab| tab.path == path && tab.dirty)?;
+        Some(WorkspaceReplaceSource {
+            markdown: tab.markdown.clone(),
+            file_version: tab.file_version,
+            file_shape: tab.file_shape.clone(),
+            draft_id: Some(tab.recovery_id),
+        })
     }
 
     pub(crate) fn request_replace_all_matches(&mut self, cx: &mut Context<Self>) {
@@ -665,25 +696,13 @@ impl Editor {
                         total += self.document_matches(cx).map_or(0, |hits| replacement_ranges(&hits).count());
                         continue;
                     }
-                    let source = if let Some(tab) = self
-                        .workspace
-                        .open_documents
-                        .iter()
-                        .find(|tab| tab.path == path && tab.dirty)
-                    {
-                        tab.markdown.to_string()
+                    if let Some(source) = self.workspace_replace_source(&path, cx) {
+                        total += count_matches_in_source(&source.markdown, &matcher);
+                    } else if let Some(source) = cached_file_source(&path) {
+                        total += count_matches_in_source(&source, &matcher);
                     } else {
-                        // 与侧栏搜索共用内容缓存（mtime+len 校验）：刚搜过的文件
-                        // 在确认阶段零读盘，不再整篇重新解码一遍。
-                        match cached_file_source(&path) {
-                            Some(source) => source.to_string(),
-                            None => {
-                                eprintln!("统计替换匹配失败（{}）：无法读取", path.display());
-                                continue;
-                            }
-                        }
-                    };
-                    total += count_matches_in_source(&source, &matcher);
+                        eprintln!("统计替换匹配失败（{}）：无法读取", path.display());
+                    }
                 }
                 total
             }
@@ -734,9 +753,7 @@ impl Editor {
         );
     }
 
-    /// Replaces matches across every file in the workspace tree. Open tabs get
-    /// their cached markdown rewritten (and marked dirty); the active document
-    /// is replaced live through the block editor so undo still works.
+    /// 当前文档保留待保存状态。其余已打开的文件写入成功后再同步各组，避免失败时改掉草稿。
     pub(crate) fn replace_all_workspace_matches(
         &mut self,
         window: &mut Window,
@@ -763,25 +780,19 @@ impl Editor {
                 total += self.replace_all_document_matches(window, cx);
                 continue;
             }
-            let open_tab_index = self
-                .workspace
-                .open_documents
-                .iter()
-                .position(|tab| tab.path == path);
-            if open_tab_index.is_none() {
-                background_jobs.push(path);
-                continue;
-            }
-            let (source, expected_version) = match open_tab_index {
-                Some(index) if self.workspace.open_documents[index].dirty => {
-                    let tab = &self.workspace.open_documents[index];
-                    (tab.markdown.to_string(), tab.file_version)
+            let source = match self.workspace_replace_source(&path, cx) {
+                Some(source) => source,
+                None if !self.workspace.open_documents.iter().any(|tab| tab.path == path) => {
+                    background_jobs.push(path);
+                    continue;
                 }
-                _ => match crate::editor::encoding::load_document(&path) {
-                    Ok(document) => {
-                        let version = DiskVersion::of(&document.raw);
-                        (document.text, version)
-                    }
+                None => match crate::editor::encoding::load_document(&path) {
+                    Ok(document) => WorkspaceReplaceSource {
+                        markdown: document.text.into(),
+                        file_version: DiskVersion::of(&document.raw),
+                        file_shape: None,
+                        draft_id: None,
+                    },
                     Err(error) => {
                         let detail = format!("无法读取「{}」：{error}", path.display());
                         self.report_workspace_file_error(detail.clone(), cx);
@@ -790,30 +801,29 @@ impl Editor {
                     }
                 },
             };
-            let updated = replace_in_source(&source, &matcher, &replacement);
-            if updated == source {
+            let updated = replace_in_source(&source.markdown, &matcher, &replacement);
+            if updated == *source.markdown {
                 continue;
             }
-            let mut file_shape = open_tab_index
-                .and_then(|index| self.workspace.open_documents.get(index))
-                .filter(|tab| tab.dirty)
-                .and_then(|tab| tab.file_shape.clone());
+            let mut file_shape = source.file_shape;
             if let Some(shape) = file_shape.as_mut().filter(|shape| shape.has_mixed_line_endings()) {
-                shape.align_line_endings(&source, &crate::editor::encoding::normalize_document_text(&updated));
+                shape.align_line_endings(&source.markdown, &crate::editor::encoding::normalize_document_text(&updated));
             }
-            match crate::editor::persistence::write_versioned_tab(&path, &updated, expected_version, file_shape.as_ref()) {
+            match crate::editor::persistence::write_versioned_tab(&path, &updated, source.file_version, file_shape.as_ref()) {
                 Err(error) if crate::editor::persistence::is_external_change(&error) => {
                     self.report_external_change_conflict(path.clone(), error.to_string(), cx);
                 }
                 Ok(bytes) => {
                     self.record_saved_history(&path, &bytes, crate::config::file_history::HistorySource::Manual, cx);
                     changed_paths.push(path.clone());
-                    total += count_matches_in_source(&source, &matcher);
-                    if let Some(index) = open_tab_index {
-                        let tab = &mut self.workspace.open_documents[index];
-                        tab.markdown = updated.into();
-                        tab.dirty = false;
-                        tab.file_version = DiskVersion::of(&bytes);
+                    let hits = matcher.find_all_in_text(&source.markdown);
+                    let ranges = replacement_ranges(&hits).collect::<Vec<_>>();
+                    total += ranges.len();
+                    self.publish_workspace_replacement(&path, updated, file_shape, DiskVersion::of(&bytes), &ranges, cx);
+                    if let Some(id) = source.draft_id
+                        && let Err(error) = crate::config::remove_recovery_snapshot(id)
+                    {
+                        eprintln!("无法移除已替换文件的恢复快照：{error}");
                     }
                 }
                 Err(error) => {

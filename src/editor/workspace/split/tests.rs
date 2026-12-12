@@ -41,6 +41,257 @@ fn redraw(cx: &mut VisualTestContext) {
     }
 }
 
+fn replace_in_workspace(group: &Entity<Editor>, cx: &mut VisualTestContext, files: Vec<PathBuf>) -> String {
+    group.update_in(cx, |editor, window, cx| {
+        editor.workspace.root = files.first().unwrap().parent().map(std::path::Path::to_path_buf);
+        editor.workspace.files_on_disk_root = editor.workspace.root.clone();
+        editor.workspace.files_on_disk = files;
+        editor.workspace.search_scope = super::WorkspaceSearchScope::Workspace;
+        editor.workspace.search_query = "正文".into();
+        editor.workspace.replace_query = "新正文".into();
+        editor.request_replace_all_matches(cx);
+        let detail = editor.modal_spec().unwrap().detail.clone().unwrap();
+        editor.dismiss_modal(1, window, cx);
+        detail.to_string()
+    })
+}
+
+#[gpui::test]
+fn workspace_replace_keeps_hidden_shared_draft_current_after_reopening(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let second = path.with_file_name("另一份.md");
+        std::fs::write(&second, "第二份正文").unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.buffer.edit(0..0, "草稿");
+            editor.mark_dirty_written_back(cx);
+            editor.open_workspace_file(second.clone(), window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        host.update(cx, |editor, cx| editor.activate_split_group(left.entity_id(), cx));
+        redraw(cx);
+        replace_in_workspace(left, cx, vec![path.clone(), second.clone()]);
+        redraw(cx);
+        for group in &groups {
+            assert_eq!(group.read_with(cx, |editor, _| editor.buffer.text()), "第二份新正文");
+        }
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "第二份正文");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "草稿新正文\n");
+        left.update_in(cx, |editor, window, cx| editor.open_workspace_file(path.clone(), window, cx));
+        redraw(cx);
+        left.read_with(cx, |editor, _| {
+            assert_eq!(editor.buffer.text(), "草稿新正文\n");
+            assert!(!editor.document_dirty);
+        });
+        left.update_in(cx, |editor, window, cx| {
+            editor.buffer.edit(0..0, "继续");
+            editor.mark_dirty_written_back(cx);
+            assert!(editor.save_to_existing_path(&path, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "继续草稿新正文\n");
+    });
+}
+
+#[gpui::test]
+fn workspace_replace_counts_and_changes_live_text_in_the_other_group(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let second = path.with_file_name("另一份.md");
+        std::fs::write(&second, "另一份").unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx)
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let right = groups.get(1).unwrap();
+        left.update_in(cx, |editor, window, cx| editor.open_workspace_file(second, window, cx));
+        redraw(cx);
+        right.update(cx, |editor, cx| {
+            editor.buffer.edit(0..0, "另一组正文");
+            editor.mark_dirty_written_back(cx);
+        });
+        redraw(cx);
+        host.update(cx, |editor, cx| editor.activate_split_group(left.entity_id(), cx));
+        redraw(cx);
+        let detail = replace_in_workspace(left, cx, vec![path.clone()]);
+        redraw(cx);
+        assert!(detail.contains('2'), "{detail}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "另一组新正文新正文\n");
+        right.read_with(cx, |editor, cx| {
+            assert_eq!(editor.buffer.text(), "另一组新正文新正文\n");
+            assert_eq!(editor.document.markdown_text(cx), "另一组新正文新正文");
+            assert!(!editor.document_dirty);
+        });
+        left.update_in(cx, |editor, window, cx| editor.open_workspace_file(path, window, cx));
+        redraw(cx);
+        left.update(cx, |editor, cx| editor.undo_document(cx));
+        redraw(cx);
+        for group in groups {
+            assert_eq!(group.read_with(cx, |editor, _| editor.buffer.text()), "另一组正文正文\n");
+        }
+    });
+}
+
+#[gpui::test]
+fn workspace_replace_keeps_previous_undo_in_the_group_that_wrote_the_draft(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let second = path.with_file_name("另一份.md");
+        std::fs::write(&second, "另一份").unwrap();
+        cx.simulate_resize(gpui::size(gpui::px(1800.0), gpui::px(900.0)));
+        redraw(cx);
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let writer = groups.get(2).unwrap();
+        cx.simulate_input("先写");
+        redraw(cx);
+        let draft = writer.read_with(cx, |editor, _| editor.buffer.text());
+        assert!(draft.contains("先写"));
+        host.update(cx, |editor, cx| editor.activate_split_group(left.entity_id(), cx));
+        left.update_in(cx, |editor, window, cx| editor.open_workspace_file(second, window, cx));
+        redraw(cx);
+        replace_in_workspace(left, cx, vec![path]);
+        redraw(cx);
+        host.update(cx, |editor, cx| editor.activate_split_group(writer.entity_id(), cx));
+        for expected in [&draft, "正文\n"] {
+            writer.update(cx, |editor, cx| editor.undo_document(cx));
+            redraw(cx);
+            assert_eq!(writer.read_with(cx, |editor, _| editor.buffer.text()), expected);
+        }
+    });
+}
+
+#[gpui::test]
+fn workspace_replace_clears_the_saved_shared_recovery_snapshot(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let second = path.with_file_name("另一份.md");
+        std::fs::write(&second, "另一份").unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let right = groups.get(1).unwrap();
+        left.update_in(cx, |editor, window, cx| editor.open_workspace_file(second, window, cx));
+        redraw(cx);
+        right.update(cx, |editor, cx| {
+            editor.buffer.edit(0..0, "先写");
+            editor.mark_dirty_written_back(cx);
+            crate::config::save_recovery_snapshot(&crate::config::RecoverySnapshot {
+                id: editor.recovery_id,
+                source_path: Some(path.clone()),
+                base_version: editor.file_version,
+                markdown: editor.buffer.text(),
+            }).unwrap();
+        });
+        redraw(cx);
+        host.update(cx, |editor, cx| editor.activate_split_group(left.entity_id(), cx));
+        redraw(cx);
+        replace_in_workspace(left, cx, vec![path.clone()]);
+        redraw(cx);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "先写新正文\n");
+        assert!(crate::config::read_recovery_snapshots().unwrap().is_empty());
+    });
+}
+
+#[gpui::test]
+fn workspace_replace_respects_another_groups_disk_conflict(cx: &mut TestAppContext) {
+    check_workspace_replace_conflict(cx, false, false);
+}
+
+#[gpui::test]
+fn workspace_replace_reload_ignores_the_initiating_groups_stale_tab(cx: &mut TestAppContext) {
+    check_workspace_replace_conflict(cx, true, false);
+}
+
+#[gpui::test]
+fn workspace_replace_save_as_uses_the_group_showing_the_draft(cx: &mut TestAppContext) {
+    check_workspace_replace_conflict(cx, false, true);
+}
+
+fn check_workspace_replace_conflict(cx: &mut TestAppContext, hidden_tab: bool, save_as: bool) {
+    fixture(cx, |host, cx, path| {
+        let other = path.with_file_name("另一份.md");
+        std::fs::write(&other, "原正文").unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx)
+        });
+        redraw(cx);
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let right = groups.get(1).unwrap();
+        if hidden_tab {
+            left.update_in(cx, |editor, window, cx| {
+                editor.open_workspace_file(other.clone(), window, cx);
+                editor.open_workspace_file(path.clone(), window, cx);
+            });
+            redraw(cx);
+        }
+        right.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(other.clone(), window, cx);
+            editor.buffer.edit(0..0, "草稿");
+            editor.mark_dirty_written_back(cx);
+        });
+        redraw(cx);
+        host.update(cx, |editor, cx| editor.activate_split_group(left.entity_id(), cx));
+        redraw(cx);
+        std::fs::write(&other, "外部正文").unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.report_external_change_conflict(other.clone(), "磁盘版本已改变".into(), cx);
+            editor.dismiss_modal(2, window, cx);
+        });
+        replace_in_workspace(left, cx, vec![other.clone()]);
+        redraw(cx);
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "外部正文");
+        assert!(left.read_with(cx, |editor, _| editor.has_external_autosave_conflict()));
+        right.read_with(cx, |editor, _| {
+            assert_eq!(editor.buffer.text(), "草稿原正文");
+            assert!(editor.document_dirty);
+        });
+        left.update_in(cx, |editor, window, cx| editor.dismiss_modal(usize::from(save_as), window, cx));
+        redraw(cx);
+        if save_as {
+            assert!(cx.cx.did_prompt_for_new_path());
+            assert_eq!(host.read_with(cx, |editor, _| editor.active_split_editor()), Some(right.clone()));
+            cx.cx.simulate_new_path_selection(|_| None);
+            redraw(cx);
+            for editor in [&host, left] {
+                assert!(editor.read_with(cx, |editor, _| editor.has_external_autosave_conflict()));
+            }
+            host.update(cx, |editor, cx| editor.activate_split_group(left.entity_id(), cx));
+            replace_in_workspace(left, cx, vec![other.clone()]);
+            left.update_in(cx, |editor, window, cx| editor.dismiss_modal(1, window, cx));
+            redraw(cx);
+            assert!(cx.cx.did_prompt_for_new_path());
+            let saved = other.with_file_name("保留草稿.md");
+            cx.cx.simulate_new_path_selection(|_| Some(saved.clone()));
+            redraw(cx);
+            assert_eq!(std::fs::read_to_string(saved).unwrap(), "草稿原正文");
+        } else {
+            assert!(crate::config::read_recovery_snapshots().unwrap().iter().any(|snapshot| {
+                snapshot.source_path.as_ref() == Some(&other) && snapshot.markdown == "草稿原正文"
+            }));
+            right.read_with(cx, |editor, _| {
+                assert_eq!(editor.buffer.text(), "外部正文");
+                assert!(!editor.document_dirty);
+            });
+        }
+        for editor in [&host, left, right] {
+            assert!(!editor.read_with(cx, |editor, _| editor.has_external_autosave_conflict()), "{editor:?}");
+        }
+        assert_eq!(left.read_with(cx, |editor, _| editor.file_path.clone()), Some(path));
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "外部正文");
+    });
+}
+
 #[gpui::test]
 fn save_as_clears_a_closed_conflict_in_a_single_editor(cx: &mut TestAppContext) {
     fixture(cx, |editor, cx, path| {
