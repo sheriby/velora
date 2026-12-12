@@ -41,6 +41,225 @@ fn redraw(cx: &mut VisualTestContext) {
     }
 }
 
+fn check_inline_rename(cx: &mut TestAppContext, directory: bool) {
+    fixture(cx, |editor, cx, path| {
+        let root = path.parent().unwrap();
+        let folder = root.join("旧目录");
+        std::fs::create_dir(&folder).unwrap();
+        let original = folder.join("原文.md");
+        std::fs::write(&original, "正文").unwrap();
+        let source = if directory { &folder } else { &original };
+        let destination_name = if directory { "新目录" } else { "新名.md" };
+        let expected = if directory { root.join(destination_name).join("原文.md") } else { folder.join(destination_name) };
+        editor.update_in(cx, |editor, window, cx| {
+            editor.set_workspace_root(root.to_owned(), cx);
+            editor.open_workspace_file(original.clone(), window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        redraw(cx);
+        let active = editor.read_with(cx, |editor, _| editor.active_split_editor().unwrap());
+        let reader = editor.read_with(cx, |editor, _| {
+            editor.split_groups().into_iter().find(|group| *group != active).unwrap()
+        });
+        active.update_in(cx, |editor, window, cx| editor.open_workspace_file(path.clone(), window, cx));
+        redraw(cx);
+        let occupied = source.with_file_name("占用");
+        std::fs::write(&occupied, "保留").unwrap();
+        active.update_in(cx, |editor, window, cx| {
+            editor.select_workspace_path_for_test(source.to_owned(), cx);
+            editor.prompt_rename_selected(window, cx);
+            let input = editor.workspace.name_edit.as_ref().unwrap().input.clone();
+            input.update(cx, |input, cx| input.set_value("占用", window, cx));
+            editor.confirm_workspace_name_edit(window, cx);
+        });
+        redraw(cx);
+        assert_eq!(std::fs::read_to_string(&occupied).unwrap(), "保留");
+        editor.read_with(cx, |editor, cx| {
+            for group in editor.split_groups() {
+                assert!(group.read(cx).workspace.open_documents.iter().any(|tab| tab.path == original));
+            }
+        });
+        active.update_in(cx, |editor, window, cx| {
+            let input = editor.workspace.name_edit.as_ref().unwrap().input.clone();
+            input.update(cx, |input, cx| input.set_value(destination_name, window, cx));
+            editor.confirm_workspace_name_edit(window, cx);
+        });
+        redraw(cx);
+        assert!(expected.is_file());
+        editor.read_with(cx, |editor, cx| {
+            for group in editor.split_groups() {
+                let group = group.read(cx);
+                assert!(group.workspace.open_documents.iter().any(|tab| tab.path == expected), "每个分屏的标签都应改用新路径");
+                assert!(!group.workspace.open_documents.iter().any(|tab| tab.path == original));
+            }
+            let documents = &editor.split_workspace.as_ref().unwrap().documents;
+            assert!(documents.contains_key(&expected));
+            assert!(!documents.contains_key(&original));
+        });
+        reader.update_in(cx, |editor, window, cx| {
+            assert_eq!(editor.file_path.as_ref(), Some(&expected));
+            editor.buffer.edit(0..0, "已编辑");
+            editor.mark_dirty_written_back(cx);
+            assert!(editor.save_to_existing_path(&expected, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(expected).unwrap(), "已编辑正文");
+        assert!(!original.exists());
+    });
+}
+
+#[gpui::test]
+fn inline_rename_in_split_updates_both_file_views(cx: &mut TestAppContext) {
+    check_inline_rename(cx, false);
+}
+
+#[gpui::test]
+fn inline_rename_in_split_updates_open_directory_children(cx: &mut TestAppContext) {
+    check_inline_rename(cx, true);
+}
+
+#[gpui::test]
+fn inline_rename_active_text_to_pdf_keeps_edits_during_rename(cx: &mut TestAppContext) {
+    check_renamed_text_tab(cx, "改名.pdf", false);
+}
+
+#[gpui::test]
+fn inline_rename_hidden_dirty_text_to_image_preserves_its_contents(cx: &mut TestAppContext) {
+    check_renamed_text_tab(cx, "改名.png", true);
+}
+
+#[gpui::test]
+fn inline_rename_binary_preview_to_text_keeps_the_original_read_only(cx: &mut TestAppContext) {
+    fixture(cx, |editor, cx, path| {
+        let pdf = include_bytes!("../../../../fixtures/pdf/reading.pdf");
+        for (name, renamed, original) in [
+            ("原图.png", "原图.md", PREVIEW_PNG),
+            ("原件.pdf", "原件.md", pdf.as_slice()),
+        ] {
+            let source = path.with_file_name(name);
+            let destination = path.with_file_name(renamed);
+            std::fs::write(&source, original).unwrap();
+            editor.update_in(cx, |editor, window, cx| {
+                editor.open_workspace_file(source.clone(), window, cx);
+                editor.prompt_rename_selected(window, cx);
+                let input = editor.workspace.name_edit.as_ref().unwrap().input.clone();
+                input.update(cx, |input, cx| input.set_value(renamed, window, cx));
+                editor.confirm_workspace_name_edit(window, cx);
+            });
+            cx.run_until_parked();
+            editor.update_in(cx, |editor, window, cx| {
+                assert_eq!(editor.file_path.as_ref(), Some(&destination));
+                assert!(editor.is_read_only());
+                editor.open_workspace_file(path.clone(), window, cx);
+                editor.open_workspace_file(destination.clone(), window, cx);
+                assert_eq!(editor.file_path.as_ref(), Some(&destination));
+                assert!(editor.is_read_only());
+                editor.save_document(window, cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(std::fs::read(destination).unwrap(), original);
+        }
+    });
+}
+
+#[gpui::test]
+fn inline_rename_to_pdf_keeps_shared_text_autosave(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        cx.cx.update(|cx| {
+            crate::config::EditorSettings::init(cx, true);
+            crate::config::EditorSettings::set_autosave_in_memory(true, cx);
+        });
+        let destination = path.with_file_name("同一篇.PDF");
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        cx.run_until_parked();
+        let active = host.read_with(cx, |editor, _| editor.active_split_editor().unwrap());
+        active.update_in(cx, |editor, window, cx| {
+            editor.select_workspace_path_for_test(path.clone(), cx);
+            editor.prompt_rename_selected(window, cx);
+            let input = editor.workspace.name_edit.as_ref().unwrap().input.clone();
+            input.update(cx, |input, cx| input.set_value("同一篇.PDF", window, cx));
+            editor.confirm_workspace_name_edit(window, cx);
+        });
+        cx.run_until_parked();
+        assert!(destination.is_file());
+        active.update(cx, |editor, cx| {
+            assert!(!editor.is_read_only(), "改名不应把已打开的正文变成 PDF 阅读器");
+            editor.buffer.edit(0..0, "新增");
+            editor.rebuild_document_from_buffer(cx);
+            editor.mark_dirty_written_back(cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), "新增正文\n");
+        host.read_with(cx, |editor, cx| {
+            for group in editor.split_groups() {
+                let group = group.read(cx);
+                assert_eq!(group.file_path.as_ref(), Some(&destination));
+                assert_eq!(group.buffer.text(), "新增正文\n");
+                assert!(!group.document_dirty);
+            }
+        });
+        assert!(!path.exists());
+    });
+}
+
+fn check_renamed_text_tab(cx: &mut TestAppContext, name: &str, hidden: bool) {
+    fixture(cx, |editor, cx, path| {
+        let destination = path.with_file_name(name);
+        let other = path.with_file_name("另一篇.md");
+        std::fs::write(&other, "另一篇").unwrap();
+        let edit = |editor: &mut Editor, cx: &mut gpui::Context<Editor>| {
+            editor.buffer.edit(0..0, "未保存");
+            editor.rebuild_document_from_buffer(cx);
+            editor.mark_dirty_written_back(cx);
+        };
+        editor.update_in(cx, |editor, window, cx| {
+            if hidden {
+                edit(editor, cx);
+                editor.open_workspace_file(other.clone(), window, cx);
+            }
+            editor.select_workspace_path_for_test(path.clone(), cx);
+            editor.prompt_rename_selected(window, cx);
+            let input = editor.workspace.name_edit.as_ref().unwrap().input.clone();
+            input.update(cx, |input, cx| input.set_value(name.to_owned(), window, cx));
+            editor.confirm_workspace_name_edit(window, cx);
+            // 改名请求发出时仍是干净文档，后台返回前用户可能继续输入。
+            if !hidden {
+                edit(editor, cx);
+            }
+        });
+        cx.run_until_parked();
+        assert!(destination.exists());
+        editor.update_in(cx, |editor, window, cx| {
+            if !hidden {
+                editor.open_workspace_file(other.clone(), window, cx);
+            }
+            editor.open_workspace_file(destination.clone(), window, cx);
+            assert_eq!(editor.buffer.text(), "未保存正文\n", "改名不能把已有文本替换成空预览");
+            assert!(editor.document_dirty);
+            assert!(!editor.is_non_text_preview());
+            editor.save_document(window, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), "未保存正文\n");
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "另一篇");
+        editor.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(other, window, cx);
+            editor.open_workspace_file(destination.clone(), window, cx);
+            assert_eq!(editor.buffer.text(), "未保存正文\n", "保存后再切回仍是原文档");
+            assert!(!editor.document_dirty);
+        });
+        std::fs::write(&destination, "外部更新").unwrap();
+        editor.update(cx, |editor, cx| editor.reload_externally_changed_document(&destination, cx));
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "外部更新");
+    });
+}
+
 fn drag_tree_file(
     cx: &mut VisualTestContext,
     path: &std::path::Path,

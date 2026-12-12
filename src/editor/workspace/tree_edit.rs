@@ -221,20 +221,33 @@ impl Editor {
         let kind = edit.kind.clone();
         edit.pending = true;
         edit.error = None;
-        if matches!(kind, WorkspaceEditKind::Rename { .. }) {
-            self.document_revision = self.document_revision.wrapping_add(1);
-            self.autosave_task = None;
-        }
-        let operation = cx.background_spawn({
-            let destination = destination.clone();
-            let kind = kind.clone();
-            async move { perform_workspace_name_operation(&kind, &destination) }
-        });
         let window_handle = window.window_handle();
         let editor = cx.entity().downgrade();
+        let host = self.split_parent.clone().unwrap_or_else(|| editor.clone());
         cx.spawn(async move |_this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = operation.await;
+            if matches!(kind, WorkspaceEditKind::Rename { .. })
+                && let Err(error) = host.update(cx, |editor, cx| editor.pause_workspace_move_autosave(cx))
+            {
+                eprintln!("重命名前无法访问工作区：{error}");
+                return;
+            }
+            let result = cx.background_executor().spawn({
+                let destination = destination.clone();
+                let kind = kind.clone();
+                async move { perform_workspace_name_operation(&kind, &destination) }
+            }).await;
             let update = cx.update_window(window_handle, move |_, window, cx| {
+                // 宿主会更新全部分屏，须先完成路径变更，再借用发起改名的组归还焦点。
+                if let WorkspaceEditKind::Rename { source, is_directory } = &kind
+                    && let Err(error) = host.update(cx, |editor, cx| {
+                        if result.is_ok() {
+                            editor.apply_workspace_move(source, &destination, *is_directory, cx);
+                        }
+                        editor.schedule_autosave(cx);
+                    })
+                {
+                    eprintln!("同步工作区重命名失败：{error}");
+                }
                 if let Err(error) = editor.update(cx, |editor, cx| {
                     match result {
                         Ok(()) => {
@@ -251,16 +264,7 @@ impl Editor {
                                     editor.refresh_workspace_paths(std::slice::from_ref(&destination), cx);
                                     editor.focus_workspace_tree(window, cx);
                                 }
-                                WorkspaceEditKind::Rename {
-                                    source,
-                                    is_directory,
-                                } => {
-                                    editor.apply_workspace_rename(
-                                        &source,
-                                        &destination,
-                                        is_directory,
-                                        cx,
-                                    );
+                                WorkspaceEditKind::Rename { .. } => {
                                     editor.focus_workspace_tree(window, cx);
                                 }
                             }
@@ -287,9 +291,6 @@ impl Editor {
                                     .open_failed_title
                                     .clone();
                                 editor.show_message_modal(title, detail, cx);
-                            }
-                            if editor.document_dirty || editor.has_dirty_workspace_documents() {
-                                editor.schedule_autosave(cx);
                             }
                         }
                     }
@@ -356,14 +357,7 @@ impl Editor {
             return;
         }
         if move_source {
-            self.document_revision = self.document_revision.wrapping_add(1);
-            self.autosave_task = None;
-            for group in self.split_groups() {
-                group.update(cx, |editor, _| {
-                    editor.document_revision = editor.document_revision.wrapping_add(1);
-                    editor.autosave_task = None;
-                });
-            }
+            self.pause_workspace_move_autosave(cx);
         }
         let operation = cx.background_spawn(async move {
             sources
@@ -386,13 +380,7 @@ impl Editor {
                             match result {
                                 Ok(Some((destination, is_directory))) => {
                                     if move_source {
-                                        editor.apply_workspace_rename(
-                                            &source,
-                                            &destination,
-                                            is_directory,
-                                            cx,
-                                        );
-                                        editor.remap_split_workspace_paths(
+                                        editor.apply_workspace_move(
                                             &source,
                                             &destination,
                                             is_directory,
@@ -455,6 +443,17 @@ impl Editor {
         }
         self.refresh_workspace_paths(&[destination.to_path_buf()], cx);
         cx.notify();
+    }
+
+    fn pause_workspace_move_autosave(&mut self, cx: &mut Context<Self>) {
+        self.document_revision = self.document_revision.wrapping_add(1);
+        self.autosave_task = None;
+        for group in self.split_groups() {
+            group.update(cx, |editor, _| {
+                editor.document_revision = editor.document_revision.wrapping_add(1);
+                editor.autosave_task = None;
+            });
+        }
     }
 
     pub(super) fn apply_workspace_rename(

@@ -3,7 +3,7 @@ use super::*;
 use crate::editor::buffer::BufferChange;
 
 impl Editor {
-    pub(in crate::editor) fn remap_split_workspace_paths(
+    pub(in crate::editor) fn apply_workspace_move(
         &mut self,
         source: &Path,
         destination: &Path,
@@ -27,6 +27,7 @@ impl Editor {
                 cx.notify();
             });
         }
+        self.apply_workspace_rename(source, destination, is_directory, cx);
     }
 
     pub(in crate::editor) fn resolve_split_conflict(
