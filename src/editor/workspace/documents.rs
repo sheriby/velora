@@ -224,7 +224,10 @@ impl Editor {
                 if self.workspace.selected == previous.map(WorkspaceSelection::File) {
                     self.workspace.selected = Some(WorkspaceSelection::File(path.clone()));
                 }
-                self.workspace.active_document = Some(path);
+                self.workspace.active_document = Some(path.clone());
+            }
+            if let Some(tab) = self.workspace.open_documents.iter_mut().find(|tab| tab.path == path) {
+                tab.file_shape = self.buffer.file_shape();
             }
         }
         // 只有工作区根目录真的换了才丢树：同一根目录下点开一个文件时把树清空，

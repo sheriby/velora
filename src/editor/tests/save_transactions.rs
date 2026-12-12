@@ -1,6 +1,33 @@
 use super::common::*;
 
 #[gpui::test]
+fn priority_save_as_utf8_preserves_original(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("原件.md");
+    let target = root.path().join("副本.md");
+    let original = encoding_rs::GB18030.encode("正文\r\n").0.into_owned();
+    fs::write(&path, &original).unwrap();
+    let document = crate::editor::encoding::load_document(&path).unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_loaded_document(cx, document, Some(path.clone())));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.buffer.edit(0..0, "\u{e5e5}");
+        editor.document_dirty = true;
+        editor.save_document_as(window, cx);
+        let modal = editor.modal_spec().expect("应能选择 UTF-8");
+        assert!(modal.buttons[1].contains("UTF-8"));
+        editor.dismiss_modal(1, window, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_new_path_selection(|_| Some(target.clone()));
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let bytes = "\u{e5e5}正文\r\n".as_bytes();
+    assert_eq!(fs::read(target).unwrap(), bytes);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.document_bytes_for_save().unwrap(), bytes));
+}
+
+#[gpui::test]
 async fn core_repair_saving_before_open_version_registration_preserves_external_changes(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
     let path = temp_markdown_path("save-before-open-hash");
@@ -205,7 +232,10 @@ fn save_unencodable_edit(cx: &mut TestAppContext, mode: EncodingSaveMode) {
         }
         match mode {
             EncodingSaveMode::Manual => editor.save_document(window, cx),
-            EncodingSaveMode::SaveAs => editor.save_document_as(window, cx),
+            EncodingSaveMode::SaveAs => {
+                editor.save_document_as(window, cx);
+                editor.dismiss_modal(0, window, cx);
+            }
             EncodingSaveMode::History => editor.open_file_history(cx),
             EncodingSaveMode::Drop => {
                 editor.request_dropped_markdown_replace(sibling.clone(), window, cx);

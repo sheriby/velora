@@ -13,6 +13,12 @@ use anyhow::Context as _;
 use gpui::*;
 
 use super::Editor;
+use super::buffer::{FileShape, file_shape::TextEncoding};
+
+enum SavePayload {
+    Original(Vec<u8>),
+    Utf8(FileShape),
+}
 use crate::i18n::I18nManager;
 
 struct HistoryShutdownGuard { _subscription: Subscription }
@@ -1337,8 +1343,19 @@ impl Editor {
         &mut self,
         path: PathBuf,
         identity: DocumentSaveIdentity,
+        saved_text: String,
+        saved_bytes: Vec<u8>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.write_save_as(path, identity, saved_text, SavePayload::Original(saved_bytes), cx)
+    }
+
+    fn write_save_as(
+        &mut self,
+        path: PathBuf,
+        identity: DocumentSaveIdentity,
         mut saved_text: String,
-        mut saved_bytes: Vec<u8>,
+        payload: SavePayload,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(identity == self.document_save_identity(),
@@ -1348,6 +1365,10 @@ impl Editor {
         let same_document = self.file_path.as_ref()
             .is_some_and(|current| canonical_write_target(current) == canonical_write_target(&path));
         let current = same_document.then(|| self.opened_file_version()).flatten();
+        let (mut saved_bytes, conversion) = match payload {
+            SavePayload::Original(bytes) => (bytes, None),
+            SavePayload::Utf8(shape) => (shape.try_encode(&saved_text)?, Some(shape)),
+        };
         let relocated = if !self.code_document
             && let Some(original) = self.local_link_base_dir()
             && let Some(target) = path.parent()
@@ -1360,7 +1381,7 @@ impl Editor {
             } else {
                 // 写盘失败时仍编辑原文档。独立缓冲区也避免另存时改动持有原文档的分屏。
                 let mut buffer = super::buffer::TextBuffer::from_text(&saved_text);
-                if let Some(shape) = self.buffer.file_shape() {
+                if let Some(shape) = conversion.clone().or_else(|| self.buffer.file_shape()) {
                     buffer.restore_file_shape(shape);
                 }
                 let edits: Vec<_> = replacements.into_iter().rev()
@@ -1381,6 +1402,14 @@ impl Editor {
             StagedDocumentWrite::prepare(&path, &saved_bytes)?.commit()?;
         }
         let previous = self.active_document_path().filter(|_| !same_document).cloned();
+        if relocated.is_none() && let Some(shape) = conversion {
+            // 只有落盘成功才能更改后续保存的编码。另一个分屏仍持有原件时，副本需要独立缓冲区。
+            if previous.is_some() && shares_source {
+                self.buffer = super::buffer::TextBuffer::from_text(&saved_text);
+                self.recovery_id = uuid::Uuid::new_v4();
+            }
+            self.buffer.restore_file_shape(shape);
+        }
         if let Some((buffer, edits)) = relocated {
             // 改写相对路径使新副本脱离共享缓冲区。原组还在编辑原稿时，
             // 不能让成功保存的清理步骤删掉那份草稿的恢复快照。
@@ -1416,14 +1445,17 @@ impl Editor {
     }
 
 
-    fn save_document_via_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_document_via_prompt(&mut self, conversion: Option<FileShape>, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_marked_document_text(cx) {
             self.pending_save = true;
             cx.notify();
             return;
         }
         // 先取字节再弹面板：未编辑的文档保存的就是打开时那份原始字节。
-        let markdown = self.document_bytes_for_save();
+        let payload = match conversion {
+            Some(shape) => Ok(SavePayload::Utf8(shape)),
+            None => self.document_bytes_for_save().map(SavePayload::Original),
+        };
         let saved_text = self.document_text_for_save();
         let identity = self.document_save_identity();
         let (default_dir, suggested_name) = self.save_dialog_defaults();
@@ -1473,7 +1505,7 @@ impl Editor {
             }
 
             let result = weak_editor.update(cx, move |this, cx| {
-                this.complete_save_request(path, identity, saved_text, markdown?, cx)
+                this.write_save_as(path, identity, saved_text, payload?, cx)
             }).and_then(|result| result);
                 if let Err(err) = result {
                     if let Err(error) = weak_editor_for_write_error.update(cx, |editor, _| editor.pending_tab_close_after_save.clear()) {
@@ -1567,7 +1599,7 @@ impl Editor {
             return;
         }
 
-        self.save_document_via_prompt(window, cx);
+        self.save_document_via_prompt(None, window, cx);
     }
 
     pub(crate) fn save_document_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1579,7 +1611,41 @@ impl Editor {
             cx.notify();
             return;
         }
-        self.save_document_via_prompt(window, cx);
+        let Some(mut shape) = self.buffer.file_shape().filter(|shape| shape.encoding != TextEncoding::Utf8) else {
+            self.save_document_via_prompt(None, window, cx);
+            return;
+        };
+        let encoding = match shape.encoding {
+            TextEncoding::Gb18030 => "GB18030",
+            TextEncoding::Utf16Le => "UTF-16 LE",
+            TextEncoding::Utf16Be => "UTF-16 BE",
+            _ => "UTF-8",
+        };
+        let strings = cx.global::<I18nManager>().strings().clone();
+        let identity = self.document_save_identity();
+        self.show_modal(
+            super::modal::ModalSpec {
+                title: strings.menu_save_as.clone().into(),
+                detail: self.file_path.as_ref().map(|path| path.display().to_string().into()),
+                buttons: vec![encoding.into(), "UTF-8".into(), strings.unsaved_changes_cancel.clone().into()],
+                default_index: 0,
+                cancel_index: 2,
+            },
+            move |choice, editor, window, cx| {
+                if choice == 2 { return; }
+                if identity != editor.document_save_identity() {
+                    editor.show_message_modal(strings.save_failed_title.clone(), "文档已改变，请重新另存。", cx);
+                    return;
+                }
+                let conversion = (choice == 1).then(|| {
+                    shape.encoding = TextEncoding::Utf8;
+                    shape.bom = false;
+                    shape
+                });
+                editor.save_document_via_prompt(conversion, window, cx);
+            },
+            cx,
+        );
     }
 }
 
