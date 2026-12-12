@@ -159,6 +159,18 @@ test('normalizeImportedTheme 接受裸 Theme JSON 并从基底补齐缺失 secti
   assert.equal(imported.values.placeholders.empty_editing, dark.theme.placeholders.empty_editing);
 });
 
+test('重新打开 Velora 保存的纯基底主题时保留名称、作者和颜色', () => {
+  const imported = editor.normalizeImportedTheme(
+    { name: '读书', creator: '林', base_theme_id: 'paper' },
+    'velora-dark',
+    bases,
+  );
+  assert.equal(imported.name, '读书');
+  assert.equal(imported.creator, '林');
+  assert.equal(imported.baseId, 'paper');
+  assert.deepEqual(imported.values, paper.theme);
+});
+
 test('normalizeImportedTheme 对未知基底 id 退回调用方给的基底', () => {
   const imported = editor.normalizeImportedTheme(
     { base_theme_id: 'not-a-theme', theme: { colors: { editor_background: '#010203ff' } } },

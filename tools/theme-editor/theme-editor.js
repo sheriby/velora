@@ -276,14 +276,19 @@
     let name = null;
     let creator = null;
 
-    if (raw.theme && typeof raw.theme === 'object' && !Array.isArray(raw.theme)) {
-      patch = raw.theme;
+    const bareTheme = raw.colors || raw.dimensions || raw.typography || raw.placeholders;
+    // Velora 保存纯基底主题时会省略空的 theme 对象。
+    const inheritsOnly = raw.theme === undefined && !bareTheme &&
+      typeof raw.name === 'string' && raw.name.trim() &&
+      typeof raw.creator === 'string' && raw.creator.trim();
+    if (inheritsOnly || (raw.theme && typeof raw.theme === 'object' && !Array.isArray(raw.theme))) {
+      patch = raw.theme || {};
       if (typeof raw.base_theme_id === 'string' && baseIds.has(raw.base_theme_id)) {
         baseId = raw.base_theme_id;
       }
       if (typeof raw.name === 'string') name = raw.name;
       if (typeof raw.creator === 'string') creator = raw.creator;
-    } else if (raw.colors || raw.dimensions || raw.typography || raw.placeholders) {
+    } else if (bareTheme) {
       patch = raw;
       if (typeof raw.name === 'string') name = raw.name;
     } else {
