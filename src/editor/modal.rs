@@ -255,6 +255,10 @@ impl Editor {
         );
     }
 
+    pub(super) fn current_modal_id(&self) -> Option<uuid::Uuid> {
+        self.modal.as_ref().map(|modal| modal.identity)
+    }
+
     #[cfg(test)]
     pub(crate) fn modal_spec(&self) -> Option<&ModalSpec> {
         self.modal.as_ref().map(|modal| &modal.spec)

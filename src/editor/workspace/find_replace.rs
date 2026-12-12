@@ -772,6 +772,7 @@ impl Editor {
         let mut changed_paths = Vec::new();
         // 没有打开标签的文件整批交给后台：读盘、整文替换、原子写盘都不该压在
         // 确认弹窗的回调里（大 vault 上会冻结数秒）。结果回主线程再记历史/刷新。
+        let mut failures = Vec::new();
         let mut background_jobs: Vec<std::path::PathBuf> = Vec::new();
         for path in files {
             if Some(&path) == active_path.as_ref() {
@@ -795,8 +796,7 @@ impl Editor {
                     },
                     Err(error) => {
                         let detail = format!("无法读取「{}」：{error}", path.display());
-                        self.report_workspace_file_error(detail.clone(), cx);
-                        self.show_message_modal("替换失败", detail, cx);
+                        failures.push(WorkspaceReplaceOutcome::Failed { detail });
                         continue;
                     }
                 },
@@ -811,7 +811,7 @@ impl Editor {
             }
             match crate::editor::persistence::write_versioned_tab(&path, &updated, source.file_version, file_shape.as_ref()) {
                 Err(error) if crate::editor::persistence::is_external_change(&error) => {
-                    self.report_external_change_conflict(path.clone(), error.to_string(), cx);
+                    failures.push(WorkspaceReplaceOutcome::Conflict { path, detail: error.to_string() });
                 }
                 Ok(bytes) => {
                     self.record_saved_history(&path, &bytes, crate::config::file_history::HistorySource::Manual, cx);
@@ -828,11 +828,17 @@ impl Editor {
                 }
                 Err(error) => {
                     let detail = format!("无法写入「{}」：{error}", path.display());
-                    self.report_workspace_file_error(detail.clone(), cx);
-                    self.show_message_modal("替换失败", detail, cx);
+                    failures.push(WorkspaceReplaceOutcome::Failed { detail });
                 }
             }
         }
+        // 已打开文件的错误立即可见。后台返回时只合并仍在显示的本批提示。
+        let first_modal = if failures.is_empty() {
+            None
+        } else {
+            self.apply_workspace_replace_outcomes(failures.clone(), cx);
+            self.current_modal_id()
+        };
         if !background_jobs.is_empty() {
             let weak_editor = cx.entity().downgrade();
             cx.spawn(
@@ -847,7 +853,15 @@ impl Editor {
                     });
                     let outcomes = worker.await;
                     if let Err(error) = weak_editor.update(cx, |editor, cx| {
-                        editor.apply_workspace_replace_outcomes(outcomes, cx);
+                        if first_modal.is_some() && first_modal == editor.current_modal_id()
+                            && outcomes.iter().any(|outcome| matches!(outcome,
+                                WorkspaceReplaceOutcome::Failed { .. } | WorkspaceReplaceOutcome::Conflict { .. }))
+                        {
+                            failures.extend(outcomes);
+                            editor.apply_workspace_replace_outcomes(failures, cx);
+                        } else {
+                            editor.apply_workspace_replace_outcomes(outcomes, cx);
+                        }
                     }) {
                         eprintln!("工作区替换的后台结果无人接收：{error}");
                     }
@@ -906,6 +920,8 @@ impl Editor {
     ) {
         let mut changed_paths = Vec::new();
         let mut total = 0usize;
+        let mut conflict = None;
+        let mut details = Vec::new();
         for outcome in outcomes {
             match outcome {
                 WorkspaceReplaceOutcome::Skipped => {}
@@ -924,13 +940,21 @@ impl Editor {
                     total += replaced;
                 }
                 WorkspaceReplaceOutcome::Conflict { path, detail } => {
-                    self.report_external_change_conflict(path, detail, cx);
+                    if conflict.is_none() {
+                        conflict = Some((path, detail));
+                    } else {
+                        details.push(format!("「{}」：{detail}", path.display()));
+                    }
                 }
-                WorkspaceReplaceOutcome::Failed { detail } => {
-                    self.report_workspace_file_error(detail.clone(), cx);
-                    self.show_message_modal("替换失败", detail, cx);
-                }
+                WorkspaceReplaceOutcome::Failed { detail } => details.push(detail),
             }
+        }
+        let detail = details.join("\n");
+        if let Some((path, error)) = conflict {
+            self.report_conflict_with_other_failures(path, error, &detail, cx);
+        } else if !detail.is_empty() {
+            self.report_workspace_file_error(detail.clone(), cx);
+            self.show_message_modal("替换失败", detail, cx);
         }
         if total > 0 {
             self.refresh_workspace_paths(&changed_paths, cx);
@@ -941,7 +965,8 @@ impl Editor {
     }
 }
 
-/// 后台替换一个文件的三种结果；`Skipped` 表示没有命中、不需要写盘。
+/// `Skipped` 表示没有命中、不需要写盘。
+#[derive(Clone)]
 enum WorkspaceReplaceOutcome {
     Skipped,
     Written {
@@ -962,6 +987,22 @@ enum WorkspaceReplaceOutcome {
 #[cfg(test)]
 mod staged_replace_tests {
     use super::{Editor, SearchMatcher, SearchOptions, WorkspaceReplaceOutcome};
+
+    #[gpui::test]
+    fn priority_replace_keeps_conflict_actions(cx: &mut gpui::TestAppContext) {
+        crate::editor::tests::common::init_editor_test_app(cx);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "正文".into(), None));
+        editor.update(cx, |editor, cx| {
+            editor.apply_workspace_replace_outcomes(vec![
+                WorkspaceReplaceOutcome::Conflict { path: "冲突.md".into(), detail: "外部修改".into() },
+                WorkspaceReplaceOutcome::Failed { detail: "失败.md 无法写入".into() },
+            ], cx);
+            let modal = editor.modal_spec().unwrap();
+            assert_eq!(modal.buttons.len(), 3);
+            let detail = modal.detail.as_ref().unwrap();
+            assert!(detail.contains("冲突.md") && detail.contains("失败.md"));
+        });
+    }
 
     #[test]
     fn audit_disk_replace_detects_external_write_after_staging() {

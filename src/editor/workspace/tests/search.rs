@@ -3354,7 +3354,7 @@ fn unencodable_workspace_replace_keeps_original_files_and_updates_utf8(cx: &mut 
     assert_eq!(fs::read_to_string(&utf8).unwrap(), "中\u{e5e5}");
     editor.read_with(cx, |editor, _| {
         assert!(editor.modal_spec().and_then(|spec| spec.detail.as_ref())
-            .is_some_and(|detail| detail.contains("未打开.md") && detail.contains("GB18030")));
+            .is_some_and(|detail| detail.contains("已打开.md") && detail.contains("未打开.md") && detail.contains("GB18030")));
     });
 }
 

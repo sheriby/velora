@@ -531,7 +531,7 @@ impl Editor {
         self.report_conflict_with_other_failures(path, detail, "", cx);
     }
 
-    fn report_conflict_with_other_failures(
+    pub(super) fn report_conflict_with_other_failures(
         &mut self,
         path: PathBuf,
         detail: String,
