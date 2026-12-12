@@ -1250,23 +1250,40 @@ impl Editor {
         Ok(Some(other.file_version))
     }
 
-    /// 缓存标签的批量保存：读盘校验、按盘上形状编码与临时文件暂存都在后台，
-    /// 回主线程逐页提交 rename 并记账；全部成功后重入关闭流程收尾。
-    fn stage_and_close_cached_tabs(
+    /// 活动文档写入失败时，其他文档仍须逐篇保存，整批标签都留在原窗口。
+    pub(in crate::editor) fn save_remaining_workspace_tabs(
         &mut self,
-        closing: Vec<WorkspaceDocumentTab>,
-        cached: Vec<WorkspaceDocumentTab>,
-        window: &mut Window,
+        mut tabs: Vec<WorkspaceDocumentTab>,
+        failed_path: PathBuf,
+        error: anyhow::Error,
         cx: &mut Context<Self>,
     ) {
+        tabs.retain(|tab| {
+            tab.dirty
+                && tab.path != failed_path
+                && untitled_document_id(&tab.path).is_none()
+                && !self.shared_tab_has_other_view(&tab.path, cx)
+        });
+        self.stage_cached_tabs(tabs, None, vec![(failed_path, error)], cx);
+    }
+
+    fn stage_cached_tabs(
+        &mut self,
+        cached: Vec<WorkspaceDocumentTab>,
+        close_on_success: Option<(AnyWindowHandle, Vec<WorkspaceDocumentTab>)>,
+        mut failures: Vec<(PathBuf, anyhow::Error)>,
+        cx: &mut Context<Self>,
+    ) {
+        if cached.is_empty() {
+            self.report_failed_tab_saves(failures, cx);
+            return;
+        }
         let editor = cx.entity().downgrade();
-        let window_handle = window.window_handle();
         let background = cx.background_executor().clone();
         cx.spawn(async move |_this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let (staged, failures) = background
+            let (staged, mut failures) = background
                 .spawn(async move {
                     let mut staged = Vec::new();
-                    let mut failures = Vec::new();
                     for tab in cached {
                         let prepared = (|| {
                             let raw = crate::editor::persistence::verify_file_version(
@@ -1277,7 +1294,7 @@ impl Editor {
                                 &tab.markdown,
                                 &raw,
                                 tab.file_shape.as_ref(),
-                            );
+                            )?;
                             let write = crate::editor::persistence::StagedDocumentWrite::prepare_with_baseline(
                                 &tab.path,
                                 &bytes,
@@ -1295,66 +1312,38 @@ impl Editor {
                 .await;
 
             let outcome = editor.update(cx, move |editor, cx| {
-                // 一篇失败不拖垮整批：能写的先写，失败的逐条上报，最后整体不关标签。
                 let mut failed = false;
-                for (path, error) in failures {
-                    failed = true;
-                    if crate::editor::persistence::is_external_change(&error) {
-                        editor.report_external_change_conflict(path, error.to_string(), cx);
-                    } else {
-                        editor.workspace.file_error = Some(error.to_string());
-                        let title = cx
-                            .global::<crate::i18n::I18nManager>()
-                            .strings()
-                            .save_failed_title
-                            .clone();
-                        editor.show_message_modal(title, error.to_string(), cx);
-                    }
-                }
                 for (tab, write, bytes) in staged {
                     if !editor.workspace_save_snapshot_is_current(tab.recovery_id, &tab.path, &tab.markdown) {
                         failed = true;
                         continue;
                     }
                     if let Err(error) = write.commit_checked(&tab.path, tab.file_version) {
-                        failed = true;
-                        editor.workspace.file_error = Some(error.to_string());
-                        let title = cx
-                            .global::<crate::i18n::I18nManager>()
-                            .strings()
-                            .save_failed_title
-                            .clone();
-                        editor.show_message_modal(title, error.to_string(), cx);
+                        failures.push((tab.path, error));
                         continue;
                     }
-                    let version = DiskVersion::of(&bytes);
-                    editor.mark_workspace_document_saved(&tab.path, version, &tab.markdown);
-                    if !editor.record_saved_history(
-                        &tab.path,
-                        &bytes,
-                        crate::config::file_history::HistorySource::Exit,
-                        cx,
-                    ) {
+                    if !editor.record_saved_tab(&tab, &bytes, cx) {
                         failed = true;
-                        continue;
                     }
-                    if editor.file_path.as_ref() == Some(&tab.path) {
-                        editor.document_dirty = false;
-                        editor.file_version = Some(version);
-                    }
-                    if let Err(error) = crate::config::remove_recovery_snapshot(tab.recovery_id) {
-                        eprintln!("无法移除已保存标签的恢复快照：{error}");
-                    }
+                }
+                if !failures.is_empty() {
+                    editor.report_failed_tab_saves(failures, cx);
+                    return false;
                 }
                 !failed
             });
-            let Ok(saved) = outcome else {
+            match outcome {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    eprintln!("批量保存后无法更新编辑器：{error}");
+                    return;
+                }
+            };
+            let Some((window_handle, closing)) = close_on_success else {
                 return;
             };
-            if !saved {
-                return;
-            }
-            let _ = cx.update_window(
+            if let Err(error) = cx.update_window(
                 window_handle,
                 move |_view: AnyView, window: &mut Window, cx: &mut App| {
                     if let Err(error) = editor.update(cx, |editor, cx| {
@@ -1372,7 +1361,9 @@ impl Editor {
                         eprintln!("批量保存后关闭标签失败：{error}");
                     }
                 },
-            );
+            ) {
+                eprintln!("批量保存后无法访问窗口：{error}");
+            }
         })
         .detach();
     }
@@ -1448,7 +1439,7 @@ impl Editor {
             if !cached.is_empty() {
                 // 缓存标签的读盘与暂存同样转后台：逐页同步读盘+fsync，多标签
                 // 一次关闭就是主线程上一串整篇 IO。
-                self.stage_and_close_cached_tabs(closing.to_vec(), cached, window, cx);
+                self.stage_cached_tabs(cached, Some((window.window_handle(), closing.to_vec())), Vec::new(), cx);
                 return;
             }
         }

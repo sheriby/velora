@@ -1,6 +1,12 @@
 use super::*;
 use crate::editor::encoding;
 
+impl FileShape {
+    pub(crate) fn encode(&self, text: &str) -> Vec<u8> {
+        self.try_encode(text).expect("夹具应可按原编码写回")
+    }
+}
+
 /// 真实打开漏斗里的规范文本：解码 → 行尾统一成 LF。
 fn canonical(raw: &[u8]) -> String {
     encoding::decode_document_bytes(raw.to_vec())
@@ -147,6 +153,28 @@ fn an_unrepresentable_shape_never_claims_it_can_write_back() {
 }
 
 #[test]
+fn gb18030_only_accepts_byte_exact_round_trips() {
+    // 两种字节都读成欧元符号，但编码器只能写回 A2 E3。
+    let legacy_euro = [0x80, b'\n'];
+    let standard_euro = [0xA2, 0xE3, b'\n'];
+    assert!(!FileShape::detect(&legacy_euro).is_lossless());
+    let (shape, text) = FileShape::detect_and_decode(&standard_euro);
+    assert_eq!(shape.encoding, TextEncoding::Gb18030);
+    assert_eq!(text, "€\n");
+    assert_eq!(shape.encode(&text), standard_euro);
+}
+
+#[test]
+fn gb18030_saved_bytes_must_reopen_as_the_same_text() {
+    let (original, _, _) = encoding_rs::GB18030.encode("正文垄");
+    let (shape, _) = FileShape::detect_and_decode(&original);
+    assert_eq!(shape.encoding, TextEncoding::Gb18030);
+    // 「垄」的原编码 C2 A2 也是合法 UTF-8，按实际打开规则会成为「¢」。
+    assert!(shape.try_encode("垄").is_err());
+    assert_eq!(shape.try_encode("ASCII").unwrap(), b"ASCII");
+}
+
+#[test]
 fn mixed_line_endings_encode_back_to_the_original_bytes() {
     let mixed = utf8_bytes("混合\r\n换行\n结束\n");
     let shape = FileShape::detect(&mixed);
@@ -260,4 +288,23 @@ fn text_prefix_tolerates_a_cut_character_but_not_binary() {
         "合法 UTF-8 与 GB18030 都不是的短字节不该放行"
     );
     assert!(!is_text_prefix(&[b'a', 0, b'b']), "含 NUL 的字节不是文本");
+}
+
+#[test]
+fn unencodable_gb18030_edit_is_rejected() {
+    let raw = encoding_rs::GB18030.encode("正文").0;
+    let shape = FileShape::detect(&raw);
+    assert!(shape.try_encode("正文\u{e5e5}").is_err(), "数字字符引用会改变 Markdown 正文");
+}
+
+#[test]
+fn unencodable_gb18030_aliases_are_rejected_even_when_the_encoder_succeeds() {
+    // U+E78D 与 U+FE10 同写为 A6 D9，U+E81E 与 U+9FB4 同写为 FE 59。
+    // 编码器不报告替换，重新打开时私用区字符却丢了。
+    let raw = encoding_rs::GB18030.encode("正文\u{fe10}龴\r\n").0;
+    let shape = FileShape::detect(&raw);
+    assert_eq!(shape.try_encode("正文\u{fe10}龴\n").unwrap(), raw.as_ref());
+    for text in ["正文\u{fe10}\u{e78d}尾\n", "正文龴\u{e81e}尾\n"] {
+        assert!(shape.try_encode(text).is_err(), "私用区字符不会原样读回：{text:?}");
+    }
 }

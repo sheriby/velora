@@ -2,6 +2,19 @@ use crate::config::DiskVersion;
 use super::*;
 use super::super::{DocumentBlockState, DocumentEditingState, DocumentRowLayout, ViewMode};
 
+impl WorkspaceDocumentTab {
+    fn save_snapshot(&self, original_bytes: Option<std::sync::Arc<[u8]>>) -> WorkspaceAutosaveDocument {
+        WorkspaceAutosaveDocument {
+            recovery_id: self.recovery_id,
+            file_version: self.file_version,
+            path: self.path.clone(),
+            markdown: self.markdown.to_string(),
+            file_shape: self.file_shape.clone(),
+            original_bytes,
+        }
+    }
+}
+
 impl Editor {
     pub(crate) fn capture_document_editing_state(&self, cx: &App) -> DocumentEditingState {
         let tables: HashSet<_> = self
@@ -347,35 +360,86 @@ impl Editor {
 
     pub(crate) fn dirty_workspace_documents(
         &mut self,
-        include_encoded_bytes: bool,
+        include_original_bytes: bool,
         cx: &mut Context<Self>,
     ) -> Vec<WorkspaceAutosaveDocument> {
         self.collect_split_tabs(cx);
         self.refresh_shared_tab_snapshots(cx);
         self.sync_current_document_content();
         // 后台标签的正文与文件形状取自同一份标签快照。
-        let active_bytes = include_encoded_bytes.then(|| self.document_bytes_for_save());
+        let active_bytes = self.buffer.original_file_bytes();
         let active_path = self.file_path.clone();
         self.workspace
             .open_documents
             .iter()
-            .filter(|tab| tab.dirty && untitled_document_id(&tab.path).is_none()
-                && !crate::editor::pdf_preview::is_pdf_path(&tab.path))
-            .map(|tab| WorkspaceAutosaveDocument {
-                recovery_id: tab.recovery_id,
-                file_version: tab.file_version,
-                path: tab.path.clone(),
-                markdown: tab.markdown.to_string(),
-                file_shape: tab.file_shape.clone(),
-                bytes: if include_encoded_bytes {
-                    self.split_document_bytes_for_save(&tab.path).or_else(|| {
-                        active_bytes.as_ref().filter(|_| active_path.as_ref() == Some(&tab.path)).cloned()
-                    })
-                } else {
+            .filter(|tab| tab.dirty && tab.kind == DocumentKind::Text && untitled_document_id(&tab.path).is_none())
+            .map(|tab| {
+                let original_bytes = if !include_original_bytes {
                     None
-                },
+                } else if self.split_workspace.is_some() {
+                    self.split_original_file_bytes(&tab.path)
+                } else {
+                    active_bytes.as_ref().filter(|_| active_path.as_ref() == Some(&tab.path)).cloned()
+                };
+                tab.save_snapshot(original_bytes)
             })
             .collect()
+    }
+
+    /// 同批有失败时，已写入的标签仍会留在原窗口，所有视图都要以新版本为准。
+    pub(super) fn record_saved_tab(
+        &mut self,
+        tab: &WorkspaceDocumentTab,
+        bytes: &[u8],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let version = DiskVersion::of(bytes);
+        self.mark_workspace_document_saved(&tab.path, version, &tab.markdown);
+        if self.file_path.as_ref() == Some(&tab.path) && self.recovery_id == tab.recovery_id {
+            self.document_dirty = false;
+            self.file_version = Some(version);
+            self.pending_window_edited = false;
+            self.pending_window_unedited = true;
+            self.pending_window_title_refresh = true;
+        }
+        if self.split_workspace.is_some() {
+            let mut saved = tab.save_snapshot(None);
+            saved.file_version = version;
+            self.propagate_split_saves(&[saved], cx);
+        }
+        cx.notify();
+        if !self.record_saved_history(&tab.path, bytes, crate::config::file_history::HistorySource::Exit, cx) {
+            return false;
+        }
+        if let Err(error) = crate::config::remove_recovery_snapshot(tab.recovery_id) {
+            eprintln!("无法移除已保存标签的恢复快照：{error}");
+        }
+        true
+    }
+
+    pub(super) fn report_failed_tab_saves(
+        &mut self,
+        failures: Vec<(PathBuf, anyhow::Error)>,
+        cx: &mut Context<Self>,
+    ) {
+        // 模态会互相替换。只让第一处冲突接管重载和另存为，其余错误列在同一框内。
+        let mut conflict = None;
+        let mut details = Vec::new();
+        for (path, error) in failures {
+            if conflict.is_none() && crate::editor::persistence::is_external_change(&error) {
+                conflict = Some((path, error.to_string()));
+            } else {
+                details.push(format!("无法保存「{}」：{error}", path.display()));
+            }
+        }
+        let detail = details.join("\n");
+        if let Some((path, error)) = conflict {
+            self.report_conflict_with_other_failures(path, error, &detail, cx);
+        } else if !detail.is_empty() {
+            self.workspace.file_error = Some(detail.clone());
+            let title = cx.global::<I18nManager>().strings().save_failed_title.clone();
+            self.show_message_modal(title, detail, cx);
+        }
     }
 
     pub(crate) fn workspace_save_document_is_open(&self, id: uuid::Uuid, path: Option<&Path>) -> bool {
@@ -461,11 +525,21 @@ impl Editor {
         detail: String,
         cx: &mut Context<Self>,
     ) {
+        self.report_conflict_with_other_failures(path, detail, "", cx);
+    }
+
+    fn report_conflict_with_other_failures(
+        &mut self,
+        path: PathBuf,
+        detail: String,
+        other_failures: &str,
+        cx: &mut Context<Self>,
+    ) {
         self.workspace.external_change_conflict = Some((path.clone(), detail.clone()));
         self.report_workspace_file_error(detail, cx);
         // 只留一条红字是不够的：这一篇既不能继续写（会盖掉外部改动），用户又不知道
         // 该干什么。冲突一被记下就给一个能解除它的框（用户需求：重载 / 另存为）。
-        self.show_external_change_conflict_modal(path, cx);
+        self.show_external_change_conflict_modal(path, other_failures, cx);
     }
 
     /// 外部改动冲突的解除入口。「重载」放弃本地编辑（先存恢复快照），「另存为」
@@ -474,15 +548,19 @@ impl Editor {
     pub(crate) fn show_external_change_conflict_modal(
         &mut self,
         path: PathBuf,
+        other_failures: &str,
         cx: &mut Context<Self>,
     ) {
         let strings = cx.global::<crate::i18n::I18nManager>().strings().clone();
+        let mut message = format!("{}\n\n{}", strings.external_change_message, path.display());
+        if !other_failures.is_empty() {
+            message.push_str("\n\n");
+            message.push_str(other_failures);
+        }
         self.show_modal_with_destructive_button(
             ModalSpec {
                 title: strings.external_change_title.clone().into(),
-                detail: Some(
-                    format!("{}\n\n{}", strings.external_change_message, path.display()).into(),
-                ),
+                detail: Some(message.into()),
                 buttons: vec![
                     strings.external_change_reload.clone().into(),
                     strings.external_change_save_as.clone().into(),

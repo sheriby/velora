@@ -397,7 +397,7 @@ impl TextBuffer {
         let shared: Arc<[u8]> = raw.into();
         self.pristine = Some(shared.clone());
         // 最后一道闸：形状不能无损写回时，把原字节扣住不放。编辑之后
-        // [`file_bytes`](Self::file_bytes) 仍交回这份字节，于是「保存」这个文档
+        // [`try_file_bytes`](Self::try_file_bytes) 仍交回这份字节，于是「保存」这个文档
         // 是一次什么都不写的操作——宁可这次编辑不落盘，也不把 lossy 文本重编码
         // 出来的垃圾盖上用户的文件（报修第 1 条的破坏形状）。
         // 正常入口走不到这里：`encoding::load_document` 在这种编码上直接拒绝打开。
@@ -435,8 +435,8 @@ impl TextBuffer {
         self.pristine = None;
     }
 
-    /// 一次编辑都没落过时为真；此时 [`file_bytes`](Self::file_bytes) 就是原字节。
-    /// 只有测试闸门读它——生产侧一律直接要 [`file_bytes`](Self::file_bytes)。
+    /// 一次编辑都没落过时为真；此时 [`try_file_bytes`](Self::try_file_bytes) 就是原字节。
+    /// 只有测试闸门读它——保存时由 [`original_file_bytes`](Self::original_file_bytes) 选择原字节。
     #[cfg(test)]
     pub(crate) fn is_pristine(&self) -> bool {
         shared_read!(self.is_pristine());
@@ -446,18 +446,20 @@ impl TextBuffer {
     /// 保存要写的字节：未编辑过就是打开时的原始字节，否则按形状重新编码。
     /// 形状不可无损表示时（见 [`set_file_origin`](Self::set_file_origin)）永远
     /// 是原字节——这种文档根本打不开，走到这一步说明有入口绕过了读盘漏斗。
-    pub(crate) fn file_bytes(&self) -> Vec<u8> {
-        shared_read!(self.file_bytes());
-        if let Some(raw) = self.pristine.as_ref() {
-            return raw.to_vec();
-        }
-        if let Some(raw) = self.unrepresentable.as_ref() {
-            return raw.to_vec();
+    pub(crate) fn try_file_bytes(&self) -> std::io::Result<Vec<u8>> {
+        shared_read!(self.try_file_bytes());
+        if let Some(bytes) = self.original_file_bytes() {
+            return Ok(bytes.to_vec());
         }
         match &self.shape {
-            Some(shape) => shape.encode(&self.text()),
-            None => self.text().into_bytes(),
+            Some(shape) => shape.try_encode(&self.text()),
+            None => Ok(self.text().into_bytes()),
         }
+    }
+
+    pub(crate) fn original_file_bytes(&self) -> Option<Arc<[u8]>> {
+        shared_read!(self.original_file_bytes());
+        self.pristine.as_ref().or(self.unrepresentable.as_ref()).cloned()
     }
 
     /// 与另一个缓冲区内容相同吗？逐块比字节，不复制任何一方。

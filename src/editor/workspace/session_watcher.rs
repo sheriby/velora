@@ -1,4 +1,3 @@
-use crate::config::DiskVersion;
 use super::*;
 
 use crate::config::{SidebarOpenPreference, SidebarPanelPreference};
@@ -447,17 +446,20 @@ impl Editor {
         }));
     }
 
-    /// 收起落在新工作区之外的标签；脏标签先写回自己的文件，内容不丢。
-    /// 若当前文档被收起：还有标签就延后打开最近的那个（需要 `&mut Window`），
-    /// 没有标签就清空文档并回到欢迎页。
-    pub(crate) fn prune_workspace_tabs_outside_root(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
-        let stale = self
-            .workspace
+    pub(in crate::editor) fn workspace_tabs_outside_root(&self, root: &Path) -> Vec<WorkspaceDocumentTab> {
+        self.workspace
             .open_documents
             .iter()
             .filter(|tab| untitled_document_id(&tab.path).is_none() && !path_is_within_root(root, &tab.path))
             .cloned()
-            .collect::<Vec<_>>();
+            .collect()
+    }
+
+    /// 收起落在新工作区之外的标签；脏标签先写回自己的文件，内容不丢。
+    /// 若当前文档被收起：还有标签就延后打开最近的那个（需要 `&mut Window`），
+    /// 没有标签就清空文档并回到欢迎页。
+    pub(crate) fn prune_workspace_tabs_outside_root(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
+        let stale = self.workspace_tabs_outside_root(root);
         if stale.is_empty() {
             return true;
         }
@@ -465,6 +467,8 @@ impl Editor {
             .iter()
             .map(|tab| tab.path.clone())
             .collect::<Vec<PathBuf>>();
+        let mut failed = false;
+        let mut failures = Vec::new();
         for tab in &stale {
             if !tab.dirty {
                 continue;
@@ -475,28 +479,20 @@ impl Editor {
                 tab.file_version,
                 tab.file_shape.as_ref(),
             ) {
-                Err(error) if crate::editor::persistence::is_external_change(&error) => {
-                    self.report_external_change_conflict(tab.path.clone(), error.to_string(), cx);
-                    return false;
-                }
                 Ok(bytes) => {
-                    let version = DiskVersion::of(&bytes);
-                    self.mark_workspace_document_saved(&tab.path, version, &tab.markdown);
-                    if !self.record_saved_history(&tab.path, &bytes, crate::config::file_history::HistorySource::Exit, cx) { return false; }
-                    if let Err(error) = crate::config::remove_recovery_snapshot(tab.recovery_id) {
-                        eprintln!("无法移除已保存标签的恢复快照：{error}");
+                    if !self.record_saved_tab(tab, &bytes, cx) {
+                        failed = true;
                     }
                 }
-                Err(err) => {
-                    self.workspace.file_error = Some(format!(
-                        "无法保存「{}」：{err}",
-                        tab.path.display()
-                    ));
-                    let title = cx.global::<crate::i18n::I18nManager>().strings().save_failed_title.clone();
-                    self.show_message_modal(title, err.to_string(), cx);
-                    return false;
-                }
+                Err(error) => failures.push((tab.path.clone(), error)),
             }
+        }
+        if !failures.is_empty() {
+            self.report_failed_tab_saves(failures, cx);
+            return false;
+        }
+        if failed {
+            return false;
         }
         self.workspace
             .open_documents

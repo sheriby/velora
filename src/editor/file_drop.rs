@@ -726,7 +726,7 @@ impl Editor {
             }
 
             let replace_result = weak_editor.update(cx, move |this, cx| {
-                if let Err(error) = this.complete_save_request(save_path, identity, saved_text, markdown, cx) {
+                if let Err(error) = markdown.and_then(|bytes| this.complete_save_request(save_path, identity, saved_text, bytes, cx)) {
                     this.abort_pending_drop_replace_after_save(cx);
                     let title = cx.global::<I18nManager>().strings().save_failed_title.clone();
                     this.show_message_modal(title, error.to_string(), cx);

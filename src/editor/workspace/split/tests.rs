@@ -1869,6 +1869,89 @@ fn split_autosave_uses_the_shared_buffers_selected_file_encoding(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn unencodable_split_autosave_retains_shared_edits_and_unicode_recovery(cx: &mut TestAppContext) {
+    check_unencodable_split_recovery(cx, false);
+}
+
+#[gpui::test]
+fn unencodable_split_root_switch_keeps_the_recovery_timer(cx: &mut TestAppContext) {
+    check_unencodable_split_recovery(cx, true);
+}
+
+fn check_unencodable_split_recovery(cx: &mut TestAppContext, switch_root: bool) {
+    fixture(cx, |host, cx, path| {
+        let legacy = path.with_file_name("legacy.md");
+        let original = encoding_rs::GB18030.encode("原文").0;
+        std::fs::write(&legacy, &original).unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(legacy.clone(), window, cx);
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        let active = host.read_with(cx, |editor, _| editor.active_split_editor().unwrap());
+        let recovery_id = active.update(cx, |editor, cx| {
+            editor.buffer.edit(0..0, "\u{e5e5}");
+            editor.rebuild_document_from_buffer(cx);
+            editor.mark_dirty_written_back(cx);
+            editor.recovery_id
+        });
+        cx.run_until_parked();
+        if switch_root {
+            let next = path.with_file_name("另一个工作区");
+            std::fs::create_dir(&next).unwrap();
+            host.update(cx, |editor, cx| editor.set_workspace_root(next, cx));
+        }
+        cx.executor().advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(std::fs::read(&legacy).unwrap(), original.as_ref());
+        assert!(host.read_with(cx, |editor, _| editor.modal_spec().and_then(|spec| spec.detail.as_ref()).is_some_and(|detail| detail.contains("GB18030"))));
+        assert!(active.read_with(cx, |editor, _| editor.document_dirty));
+        assert!(crate::config::read_recovery_snapshots().unwrap().iter().any(|snapshot|
+            snapshot.id == recovery_id && snapshot.markdown == "\u{e5e5}原文"
+        ));
+    });
+}
+
+#[gpui::test]
+fn unencodable_split_root_switch_saves_the_other_document(cx: &mut TestAppContext) {
+    fixture(cx, |host, cx, path| {
+        let legacy = path.with_file_name("legacy.md");
+        let next = path.with_file_name("另一个工作区");
+        std::fs::create_dir(&next).unwrap();
+        let original = encoding_rs::GB18030.encode("原文").0;
+        std::fs::write(&legacy, &original).unwrap();
+        host.update_in(cx, |editor, window, cx| {
+            editor.split_active_document(SplitDirection::Right, window, cx);
+        });
+        let groups = host.read_with(cx, |editor, _| editor.split_groups());
+        let left = groups.first().unwrap();
+        let right = groups.get(1).unwrap();
+        right.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(legacy.clone(), window, cx);
+        });
+        cx.run_until_parked();
+        for (group, text) in [(left, "新增"), (right, "\u{e5e5}")] {
+            group.update(cx, |editor, cx| {
+                editor.buffer.edit(0..0, text);
+                editor.rebuild_document_from_buffer(cx);
+                editor.mark_dirty_written_back(cx);
+            });
+        }
+        cx.run_until_parked();
+        let recovery_id = right.read_with(cx, |editor, _| editor.recovery_id);
+        host.update(cx, |editor, cx| editor.set_workspace_root(next, cx));
+        assert_eq!(std::fs::read(&legacy).unwrap(), original.as_ref());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "新增正文\n");
+        assert!(!left.read_with(cx, |editor, _| editor.document_dirty));
+        assert!(right.read_with(cx, |editor, _| editor.document_dirty));
+        cx.executor().advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert!(crate::config::read_recovery_snapshots().unwrap().iter().any(|snapshot|
+            snapshot.id == recovery_id && snapshot.markdown == "\u{e5e5}原文"
+        ), "切根失败后仍须为保留在窗口内的分屏草稿保存恢复快照");
+    });
+}
+
+#[gpui::test]
 fn split_drag_shows_a_labelled_half_pane_preview_before_drop(cx: &mut TestAppContext) {
     fixture(cx, |editor, cx, _| {
         use gpui::{Modifiers, MouseButton, point, px};

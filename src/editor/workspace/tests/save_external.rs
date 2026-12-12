@@ -326,7 +326,7 @@ async fn the_conflict_modal_reload_reads_the_disk_version_back(cx: &mut TestAppC
 
     // 「重载」：再走同一个入口，选第 0 位。
     editor.update(cx, |editor, cx| {
-        editor.show_external_change_conflict_modal(path.clone(), cx)
+        editor.show_external_change_conflict_modal(path.clone(), "", cx)
     });
     editor.update_in(cx, |editor, window, cx| editor.dismiss_modal(0, window, cx));
     cx.run_until_parked();
@@ -517,7 +517,7 @@ async fn the_conflict_modal_save_as_keeps_the_edits_and_asks_for_a_new_path(
         .recovery_dir()
         .join(format!("{recovery_id}.json"));
     editor.update(cx, |editor, cx| {
-        editor.show_external_change_conflict_modal(path.clone(), cx)
+        editor.show_external_change_conflict_modal(path.clone(), "", cx)
     });
     editor.update_in(cx, |editor, window, cx| editor.dismiss_modal(0, window, cx));
     cx.run_until_parked();

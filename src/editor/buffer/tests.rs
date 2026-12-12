@@ -3,6 +3,12 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
+impl TextBuffer {
+    pub(crate) fn file_bytes(&self) -> Vec<u8> {
+        self.try_file_bytes().expect("夹具应可按原编码写回")
+    }
+}
+
 #[test]
 fn split_views_share_document_bytes_while_history_clones_stay_independent() {
     let mut left = TextBuffer::from_text("标题\n\n正文");
@@ -227,6 +233,20 @@ fn mixed_line_endings_stay_with_their_lines_through_edit_undo_and_redo() {
 
     buffer.edit(0..0, "新行\n");
     assert_eq!(buffer.file_bytes(), "新行\n首行第二行\n末行\r\n".as_bytes());
+}
+
+#[test]
+fn unencodable_gb18030_alias_cannot_replace_the_pristine_bytes() {
+    let raw = encoding_rs::GB18030.encode("正文\u{fe10}龴\r\n").0.into_owned();
+    let shape = FileShape::detect(&raw);
+    let mut buffer = TextBuffer::from_text("正文\u{fe10}龴\n");
+    buffer.set_file_origin(raw.clone(), shape);
+    assert_eq!(buffer.original_file_bytes().as_deref(), Some(raw.as_slice()));
+    assert_eq!(buffer.try_file_bytes().unwrap(), raw);
+    buffer.edit(0..0, "\u{e78d}");
+    assert!(buffer.original_file_bytes().is_none());
+    assert!(buffer.try_file_bytes().is_err());
+    assert_eq!(buffer.text(), "\u{e78d}正文\u{fe10}龴\n");
 }
 
 #[test]

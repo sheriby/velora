@@ -712,7 +712,7 @@ async fn opening_a_gb18030_file_through_the_workspace_shows_its_text(cx: &mut Te
             "打开后显示的不是原文"
         );
         assert_eq!(
-            editor.document_bytes_for_save(),
+            editor.document_bytes_for_save().unwrap(),
             raw,
             "未编辑保存必须原字节写回，不能把 GBK 洗成 UTF-8"
         );

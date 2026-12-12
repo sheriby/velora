@@ -3324,6 +3324,40 @@ fn workspace_replace_keeps_spaces_in_results_confirmation_and_disk_writes(cx: &m
     assert_eq!(results, vec![(opened, Some(1..6)), (closed, Some(12..17))]);
 }
 
+#[gpui::test]
+fn unencodable_workspace_replace_keeps_original_files_and_updates_utf8(cx: &mut TestAppContext) {
+    super::tabs_sessions::init_review_workspace_app(cx);
+    let root = super::tabs_sessions::review_workspace_fixture(cx, "replace-encoding");
+    let root = crate::file_url::canonical_path(&root);
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let cached = root.join("已打开.md");
+    let closed = root.join("未打开.md");
+    let utf8 = root.join("utf8.md");
+    let original = encoding_rs::GB18030.encode("中文").0;
+    fs::write(&cached, &original).unwrap();
+    fs::write(&closed, &original).unwrap();
+    fs::write(&utf8, "中文").unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(cached.clone(), window, cx);
+        editor.new_workspace_document(window, cx);
+        editor.workspace.files_on_disk = vec![cached.clone(), closed.clone(), utf8.clone()];
+        editor.workspace.search_query = "文".into();
+        editor.workspace.replace_query = "\u{e5e5}".into();
+        editor.replace_all_workspace_matches(window, cx);
+        assert!(editor.modal_spec().and_then(|spec| spec.detail.as_ref())
+            .is_some_and(|detail| detail.contains("已打开.md") && detail.contains("GB18030")));
+    });
+    cx.run_until_parked();
+    assert_eq!(fs::read(&cached).unwrap(), original.as_ref());
+    assert_eq!(fs::read(&closed).unwrap(), original.as_ref());
+    assert_eq!(fs::read_to_string(&utf8).unwrap(), "中\u{e5e5}");
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.modal_spec().and_then(|spec| spec.detail.as_ref())
+            .is_some_and(|detail| detail.contains("未打开.md") && detail.contains("GB18030")));
+    });
+}
+
 /// 「全部替换」的确认计数消费 cached_file_source（评审 1b0d669），执行走
 /// load_document：两边必须看同一批文件。不可无损写回的文件（坏 UTF-16）
 /// 计数与执行都不收——旧实现计数拿到 lossy 文本照常计数，执行却拒绝，

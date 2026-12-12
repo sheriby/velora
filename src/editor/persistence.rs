@@ -283,7 +283,7 @@ pub(super) fn write_versioned_tab(
     file_shape: Option<&super::buffer::FileShape>,
 ) -> anyhow::Result<Vec<u8>> {
     let raw = verify_file_version(path, expected_version)?;
-    let bytes = encoded_with_disk_shape(text, &raw, file_shape);
+    let bytes = encoded_with_disk_shape(text, &raw, file_shape)?;
     let staged = StagedDocumentWrite::prepare_with_baseline(path, &bytes, Some(&raw))?;
     staged.commit_checked(path, expected_version)?;
     Ok(bytes)
@@ -294,34 +294,36 @@ pub(super) fn encoded_with_disk_shape(
     text: &str,
     disk_raw: &[u8],
     file_shape: Option<&super::buffer::FileShape>,
-) -> Vec<u8> {
-    if let Some(shape) = file_shape.filter(|shape| shape.has_mixed_line_endings()) {
-        return shape.encode(text);
+) -> std::io::Result<Vec<u8>> {
+    if let Some(shape) = file_shape {
+        return shape.try_encode(text);
     }
     if disk_raw.is_empty() {
-        return text.as_bytes().to_vec();
+        return Ok(text.as_bytes().to_vec());
     }
     let (mut shape, before) = super::buffer::FileShape::detect_and_decode(disk_raw);
     if !shape.is_lossless() {
-        return text.as_bytes().to_vec();
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "无法识别文件原编码，不能安全写回。"));
     }
     if shape.has_mixed_line_endings() {
         let before = super::encoding::normalize_document_text(&before);
         let after = super::encoding::normalize_document_text(text);
         shape.align_line_endings(&before, &after);
-        return shape.encode(&after);
+        return shape.try_encode(&after);
     }
-    shape.encode(text)
+    shape.try_encode(text)
 }
 
-/// 这一篇要写出去的字节。
-///
-/// 活动文档用缓冲区的（`bytes` 有值：未编辑就是打开时那份原字节，编辑过就按形状
-/// 重编码）。后台标签用切走时存下的正文和文件形状。
-fn autosave_payload(document: &PendingAutosaveDocument, disk_raw: &[u8]) -> Vec<u8> {
-    match document.bytes.as_deref() {
-        Some(bytes) => bytes.to_vec(),
-        None => encoded_with_disk_shape(&document.recovery.markdown, disk_raw, document.file_shape.as_ref()),
+/// 快照始终保留 Unicode 正文；需要覆盖原文件时才按文件形状编码。
+fn autosave_payload(
+    original: Option<&[u8]>,
+    text: &str,
+    disk_raw: &[u8],
+    shape: Option<&super::buffer::FileShape>,
+) -> std::io::Result<Vec<u8>> {
+    match original {
+        Some(bytes) => Ok(bytes.to_vec()),
+        None => encoded_with_disk_shape(text, disk_raw, shape),
     }
 }
 
@@ -349,8 +351,7 @@ struct PendingAutosaveDocument {
     path: Option<PathBuf>,
     write_file: bool,
     file_version: Option<DiskVersion>,
-    /// 活动文档的落盘字节（缓冲区原始字节/按形状重编码）。
-    bytes: Option<Vec<u8>>,
+    original_bytes: Option<std::sync::Arc<[u8]>>,
     file_shape: Option<super::buffer::FileShape>,
 }
 
@@ -475,7 +476,7 @@ impl Editor {
                                 write_file: autosave_writes,
                                 file_version: Some(document.file_version),
                                 path: Some(document.path),
-                                bytes: document.bytes,
+                                original_bytes: document.original_bytes,
                                 file_shape: document.file_shape,
                             })
                             .collect::<Vec<_>>();
@@ -490,12 +491,12 @@ impl Editor {
                                 path: None,
                                 write_file: false,
                                 file_version: None,
-                                bytes: None,
+                                original_bytes: None,
                                 file_shape: None,
                             });
                         }
                         documents.extend(editor.untitled_recovery_snapshots(cx).into_iter().map(|recovery| PendingAutosaveDocument {
-                            recovery, path: None, write_file: false, file_version: None, bytes: None, file_shape: None,
+                            recovery, path: None, write_file: false, file_version: None, original_bytes: None, file_shape: None,
                         }));
                         if documents.is_empty() {
                             return AutosaveTick::Idle;
@@ -576,15 +577,17 @@ impl Editor {
                                 // 优先写缓冲区字节；后台那一页按磁盘上的形状重新编码
                                 // （见 `autosave_payload`），CRLF/UTF-16/GB18030 文档
                                 // 经 autosave 不能被洗成 LF/UTF-8。
-                                let payload = autosave_payload(document, &disk_raw);
-                                match StagedDocumentWrite::prepare_with_baseline(
-                                    path,
-                                    &payload,
-                                    Some(&disk_raw),
-                                ) {
-                                    Ok(staged_write) => {
-                                        staged = Some((staged_write, payload));
-                                    }
+                                let prepared_write = autosave_payload(
+                                    document.original_bytes.as_deref(),
+                                    &document.recovery.markdown,
+                                    &disk_raw,
+                                    document.file_shape.as_ref(),
+                                ).and_then(|payload| {
+                                    let staged = StagedDocumentWrite::prepare_with_baseline(path, &payload, Some(&disk_raw))?;
+                                    Ok((staged, payload))
+                                });
+                                match prepared_write {
+                                    Ok(write) => staged = Some(write),
                                     Err(error) => {
                                         conflicts.push((failing_path, anyhow::Error::from(error)));
                                         prepared.push(None);
@@ -645,7 +648,11 @@ impl Editor {
                                     conflict.get_or_insert((conflict_path, error.to_string()));
                                 }
                             } else {
-                                write_failures.push(error.to_string());
+                                let detail = match failing_path {
+                                    Some(path) => format!("{}：{error}", path.display()),
+                                    None => error.to_string(),
+                                };
+                                write_failures.push(detail);
                             }
                         }
                         #[cfg(test)]
@@ -703,7 +710,7 @@ impl Editor {
                                 file_version: DiskVersion::of(&saved_bytes),
                                 path: path.clone(),
                                 markdown: document.recovery.markdown.clone(),
-                                bytes: Some(saved_bytes),
+                                original_bytes: None,
                                 file_shape: document.file_shape.clone(),
                             });
                         }
@@ -784,6 +791,7 @@ impl Editor {
             let write_result = background
                 .spawn(async move {
                     let mut prepared = Vec::new();
+                    let mut encoding_errors = Vec::new();
                     for document in documents_for_write {
                         crate::config::save_recovery_snapshot(&crate::config::RecoverySnapshot {
                             base_version: Some(document.file_version),
@@ -792,9 +800,17 @@ impl Editor {
                             markdown: document.markdown.clone(),
                         })?;
                         let disk_raw = verify_file_version(&document.path, document.file_version)?;
-                        let payload = match document.bytes.as_deref() {
-                            Some(bytes) => bytes.to_vec(),
-                            None => encoded_with_disk_shape(&document.markdown, &disk_raw, document.file_shape.as_ref()),
+                        let payload = match autosave_payload(
+                            document.original_bytes.as_deref(),
+                            &document.markdown,
+                            &disk_raw,
+                            document.file_shape.as_ref(),
+                        ) {
+                            Ok(bytes) => bytes,
+                            Err(error) => {
+                                encoding_errors.push(format!("{}：{error}", document.path.display()));
+                                continue;
+                            }
                         };
                         let staged = StagedDocumentWrite::prepare_with_baseline(&document.path, &payload, Some(&disk_raw)).with_context(|| {
                             format!("failed to stage '{}'", document.path.display())
@@ -802,7 +818,7 @@ impl Editor {
                         verify_file_version(&document.path, document.file_version)?;
                         prepared.push((document, staged, payload));
                     }
-                    Ok::<_, anyhow::Error>(prepared)
+                    Ok::<_, anyhow::Error>((prepared, encoding_errors))
                 })
                 .await;
             // 错误详情先取出来：实体没了（窗口已销毁）时应用内上报没机会跑，
@@ -815,8 +831,8 @@ impl Editor {
             let update_outcome = editor
                 .update(cx, move |editor, cx| {
                     editor.autosave_task = None;
-                    let prepared = match write_result {
-                        Ok(prepared) => prepared,
+                    let (prepared, encoding_errors) = match write_result {
+                        Ok(batch) => batch,
                         Err(error) => {
                             let detail = error.to_string();
                             editor.pending_close_after_save = false;
@@ -846,7 +862,13 @@ impl Editor {
                     }
 
                     let mut saved_documents = Vec::new();
-                    let mut failed_save = false;
+                    let mut failed_save = !encoding_errors.is_empty();
+                    if failed_save {
+                        let detail = encoding_errors.join("\n");
+                        editor.report_workspace_file_error(detail.clone(), cx);
+                        let title = cx.global::<I18nManager>().strings().save_failed_title.clone();
+                        editor.show_message_modal(title, detail, cx);
+                    }
                     #[cfg(test)]
                     if let Some(hook) = editor.save_commit_hook.take() {
                         hook(editor, cx);
@@ -936,11 +958,11 @@ impl Editor {
         self.buffer.text()
     }
 
-    /// 保存落盘的**字节**：写的就是缓冲区。未编辑过时 `file_bytes` 直接返回打开
+    /// 保存落盘的**字节**：写的就是缓冲区。未编辑过时直接返回打开
     /// 读到的那串字节；编辑过的部分由区间写回落进缓冲区，未编辑的块保持原文，
     /// 行尾与编码按文件原来的形状重新编码。
-    pub(super) fn document_bytes_for_save(&self) -> Vec<u8> {
-        self.buffer.file_bytes()
+    pub(super) fn document_bytes_for_save(&self) -> anyhow::Result<Vec<u8>> {
+        Ok(self.buffer.try_file_bytes()?)
     }
 
     pub(super) fn save_dialog_defaults(&self) -> (PathBuf, Option<String>) {
@@ -1158,8 +1180,8 @@ impl Editor {
                 .background_executor()
                 .spawn({
                     let path = path.clone();
-                    let bytes = bytes.clone();
                     async move {
+                        let bytes = bytes?;
                         let baseline = match expected_version {
                             Some(version) => {
                                 verify_reads
@@ -1174,7 +1196,7 @@ impl Editor {
                             baseline.as_deref(),
                         )
                         .with_context(|| format!("failed to stage '{}'", path.display()))?;
-                        Ok::<_, anyhow::Error>(staged)
+                        Ok::<_, anyhow::Error>((staged, bytes))
                     }
                 })
                 .await;
@@ -1183,11 +1205,10 @@ impl Editor {
                 let path = path.clone();
                 let then = then.clone();
                 move |editor, cx| {
-                    let staged = match staged {
-                        Ok(staged) => staged,
+                    let (staged, bytes) = match staged {
+                        Ok(write) => write,
                         Err(error) => {
-                            editor.report_manual_save_failure(&path, &error, cx);
-                            editor.abort_pending_save_then(then, cx);
+                            editor.abort_pending_save_then(then, path, error, cx);
                             return false;
                         }
                     };
@@ -1197,8 +1218,7 @@ impl Editor {
                     }
                     if identity != editor.document_save_identity() {
                         let error = anyhow::anyhow!("文档在准备保存期间已改变");
-                        editor.report_manual_save_failure(&path, &error, cx);
-                        editor.abort_pending_save_then(then, cx);
+                        editor.abort_pending_save_then(then, path, error, cx);
                         return false;
                     }
                     let result = match expected_version {
@@ -1220,8 +1240,7 @@ impl Editor {
                             true
                         }
                         Err(error) => {
-                            editor.report_manual_save_failure(&path, &error, cx);
-                            editor.abort_pending_save_then(then, cx);
+                            editor.abort_pending_save_then(then, path, error, cx);
                             false
                         }
                     }
@@ -1266,13 +1285,27 @@ impl Editor {
     }
 
     /// 后台保存失败时，按调用方的语境撤销"保存后继续"的挂起状态。
-    fn abort_pending_save_then(&mut self, then: Option<SaveThen>, cx: &mut Context<Self>) {
+    fn abort_pending_save_then(
+        &mut self,
+        then: Option<SaveThen>,
+        failed_path: PathBuf,
+        error: anyhow::Error,
+        cx: &mut Context<Self>,
+    ) {
+        match then {
+            Some(SaveThen::CloseWorkspaceTabs(closing)) => {
+                return self.save_remaining_workspace_tabs(closing, failed_path, error, cx);
+            }
+            Some(SaveThen::SwitchWorkspaceRoot(root)) => {
+                let stale = self.workspace_tabs_outside_root(&root);
+                return self.save_remaining_workspace_tabs(stale, failed_path, error, cx);
+            }
+            _ => self.report_manual_save_failure(&failed_path, &error, cx),
+        }
         match then {
             Some(SaveThen::CloseWindow) => self.abort_pending_close_after_save(cx),
             Some(SaveThen::ReplacePendingDrop) => self.abort_pending_drop_replace_after_save(cx),
-            // 切根与批量关标签失败时只需留在原地：错误已经上报，状态没有变过。
-            Some(SaveThen::SwitchWorkspaceRoot(_)) | Some(SaveThen::CloseWorkspaceTabs(_)) => {}
-            None => {}
+            _ => {}
         }
     }
 
@@ -1334,7 +1367,7 @@ impl Editor {
                     .map(|(range, text)| buffer.edit(range, &text))
                     .collect();
                 saved_text = buffer.text();
-                saved_bytes = buffer.file_bytes();
+                saved_bytes = buffer.try_file_bytes()?;
                 Some((buffer, edits))
             }
         } else {
@@ -1430,7 +1463,7 @@ impl Editor {
             }
 
             let result = weak_editor.update(cx, move |this, cx| {
-                this.complete_save_request(path, identity, saved_text, markdown, cx)
+                this.complete_save_request(path, identity, saved_text, markdown?, cx)
             }).and_then(|result| result);
                 if let Err(err) = result {
                     if let Err(error) = weak_editor_for_write_error.update(cx, |editor, _| editor.pending_tab_close_after_save.clear()) {

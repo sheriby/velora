@@ -358,7 +358,7 @@ async fn review_save_as_onto_another_dirty_tab_is_refused(cx: &mut TestAppContex
     });
     let outcome = editor.update(cx, |editor, cx| {
         let identity = editor.document_save_identity();
-        let bytes = editor.document_bytes_for_save();
+        let bytes = editor.document_bytes_for_save().unwrap();
         let text = editor.document_text_for_save();
         editor.complete_save_request(beta.clone(), identity, text, bytes, cx)
     });
@@ -417,7 +417,7 @@ async fn review_save_as_onto_a_stale_clean_tab_is_refused(cx: &mut TestAppContex
 
     let outcome = editor.update(cx, |editor, cx| {
         let identity = editor.document_save_identity();
-        let bytes = editor.document_bytes_for_save();
+        let bytes = editor.document_bytes_for_save().unwrap();
         let text = editor.document_text_for_save();
         editor.complete_save_request(beta.clone(), identity, text, bytes, cx)
     });
@@ -1504,7 +1504,7 @@ async fn core_repair_reactivating_a_dirty_tab_preserves_its_file_shape(cx: &mut 
         editor.mark_dirty(cx);
         editor.open_workspace_file(second.clone(), window, cx);
         editor.open_workspace_file(first.clone(), window, cx);
-        assert_eq!(editor.document_bytes_for_save(), utf16_le_with_bom("编辑\r\n"));
+        assert_eq!(editor.document_bytes_for_save().unwrap(), utf16_le_with_bom("编辑\r\n"));
     }));
 }
 

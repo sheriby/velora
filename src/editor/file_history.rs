@@ -62,18 +62,29 @@ pub(crate) fn file_history_version_label(stem: &str) -> Option<String> {
 }
 
 impl Editor {
-    fn file_history_document_is_supported(&self) -> bool {
-        let Some(path) = self.file_path.as_ref() else {
-            return false;
-        };
-        if !config::file_history::supports_document(path, 0) {
-            return false;
-        }
+    fn file_history_document_bytes(
+        &mut self,
+        show_limits: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<u8>> {
+        let path = self.file_path.as_ref()?;
         // UTF-8 每个标量最多四字节，先排除必然超限的正文，避免为大文件复制全文。
-        if self.buffer.byte_len() > config::file_history::MAX_SNAPSHOT_BYTES * 4 {
-            return false;
+        if config::file_history::supports_document(path, 0)
+            && self.buffer.byte_len() <= config::file_history::MAX_SNAPSHOT_BYTES * 4
+        {
+            match self.buffer.try_file_bytes() {
+                Ok(bytes) if config::file_history::supports_document(path, bytes.len() as u64) => return Some(bytes),
+                Err(error) => {
+                    self.history_error(error.to_string(), cx);
+                    return None;
+                }
+                Ok(_) => {}
+            }
         }
-        config::file_history::supports_document(path, self.buffer.file_bytes().len() as u64)
+        if show_limits {
+            self.show_file_history_limits(cx);
+        }
+        None
     }
 
     fn show_file_history_limits(&mut self, cx: &mut Context<Self>) {
@@ -94,9 +105,8 @@ impl Editor {
         let Some(path) = self.file_path.clone() else {
             return;
         };
-        if !self.file_history_document_is_supported() {
+        if self.file_history_document_bytes(true, cx).is_none() {
             self.close_file_history(cx);
-            self.show_file_history_limits(cx);
             return;
         }
         let versions = match config::file_history::list_versions(
@@ -234,10 +244,7 @@ impl Editor {
                     editor.history_error("请先完成输入法输入，再恢复历史版本。".into(), cx);
                     return;
                 }
-                if !editor.file_history_document_is_supported() {
-                    editor.show_file_history_limits(cx);
-                    return;
-                }
+                let Some(current) = editor.file_history_document_bytes(true, cx) else { return };
                 // 上限可配置为一条，先读目标再备份，避免备份清理掉待恢复版本。
                 let content = match super::encoding::load_history_document(&version) {
                     Ok(document) => super::encoding::normalize_document_text(&document.text),
@@ -246,7 +253,6 @@ impl Editor {
                         return;
                     }
                 };
-                let current = editor.buffer.file_bytes();
                 if !editor.record_saved_history(
                     &document,
                     &current,
@@ -286,7 +292,7 @@ impl Editor {
     ) -> Option<AnyElement> {
         let read_only = self.is_read_only();
         if self.file_history_overlay.as_ref().is_some_and(|overlay| overlay.compared_revision != Some(self.buffer.revision()))
-            && !self.file_history_document_is_supported() {
+            && self.file_history_document_bytes(false, cx).is_none() {
             self.close_file_history(cx);
             return None;
         }

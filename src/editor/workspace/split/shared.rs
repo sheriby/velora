@@ -374,12 +374,12 @@ impl Editor {
         true
     }
 
-    pub(in crate::editor) fn split_document_bytes_for_save(&self, path: &Path) -> Option<Vec<u8>> {
+    pub(in crate::editor) fn split_original_file_bytes(&self, path: &Path) -> Option<std::sync::Arc<[u8]>> {
         self.split_workspace
             .as_ref()?
             .documents
             .get(path)
-            .map(|document| document.buffer.file_bytes())
+            .and_then(|document| document.buffer.original_file_bytes())
     }
 
     pub(in crate::editor) fn split_save_snapshot_is_current(

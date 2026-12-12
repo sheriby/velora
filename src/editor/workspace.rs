@@ -415,9 +415,8 @@ pub(crate) struct WorkspaceAutosaveDocument {
     pub(super) path: PathBuf,
     pub(super) markdown: String,
     pub(super) file_shape: Option<super::buffer::FileShape>,
-    /// 活动文档的落盘字节（未编辑=原始字节，编辑过=按 FileShape 重编码）。
-    /// 后台标签优先使用编辑后保留下来的形状，缺失时才从磁盘还原。
-    pub(super) bytes: Option<Vec<u8>>,
+    /// 缓冲区仍可直接写回的原字节。有编辑的文档在恢复快照落稳后按形状编码。
+    pub(super) original_bytes: Option<std::sync::Arc<[u8]>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

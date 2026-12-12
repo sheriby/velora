@@ -2,7 +2,7 @@
 //!
 //! 形状 = 编码 + 有没有 BOM + 行尾，三样都是**磁盘上的形状**，不是文本内容：
 //! 缓冲区内部一律是解码后的规范文本（BOM 已剥、行尾 LF）。所以每个编码都必须
-//! 同时有解码与编码两半——`detect_and_decode` 与 `encode` 是同一个 `FileShape`
+//! 同时有解码与编码两半——`detect_and_decode` 与 `try_encode` 是同一个 `FileShape`
 //! 的两面，加新编码只在这一处加，两边自然对称。不对称就是数据丢失的形状：
 //! UTF-16 以前只有 lossy 兜底没有解码，保存又按 UTF-8 写出去，用户按一个键
 //! 就把整篇中文洗成替换符（报修第 1 条）。
@@ -111,7 +111,7 @@ impl FileShape {
         sniff(raw).unwrap_or_else(|| (lossy_shape(), String::from_utf8_lossy(raw).into_owned()))
     }
 
-    /// 这个形状的文档能不能安全写回磁盘。假的一律不写（见 `TextEncoding::Lossy`）。
+    /// 原始字节能否无损往返。编辑后的文本由 `try_encode` 重新判定。
     pub(crate) fn is_lossless(&self) -> bool {
         self.encoding != TextEncoding::Lossy
     }
@@ -121,7 +121,7 @@ impl FileShape {
     /// 缓冲区本该是 LF 规范文本；万一有路径漏了归一（比如剪贴板带进来的 `\r`），
     /// 这里是最后一道闸：先折平再升格，绝不把 `\r\r\n` 写上磁盘——那不只是多出
     /// 空行，还会让版本号校验把自己写的文件误判成外部修改。
-    pub(crate) fn encode(&self, text: &str) -> Vec<u8> {
+    pub(crate) fn try_encode(&self, text: &str) -> std::io::Result<Vec<u8>> {
         let normalized: Cow<'_, str> = if text.contains('\r') {
             Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
         } else {
@@ -169,10 +169,19 @@ impl FileShape {
                 }
             }
             TextEncoding::Gb18030 => {
-                out.extend_from_slice(&encoding_rs::GB18030.encode(&body).0);
+                // 私用区映射及恰好满足 UTF-8 的字节都可能在下次打开时变成其他正文。
+                let Some(bytes) = gb18030_bytes(&body)
+                    .filter(|bytes| sniff(bytes).is_some_and(|(_, reopened)| reopened == body))
+                else {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "正文含有 GB18030 无法无损表示的字符，无法按原编码保存。",
+                    ));
+                };
+                out.extend_from_slice(&bytes);
             }
         }
-        out
+        Ok(out)
     }
 
     pub(crate) fn has_mixed_line_endings(&self) -> bool {
@@ -238,6 +247,12 @@ impl FileShape {
     }
 }
 
+fn gb18030_bytes(text: &str) -> Option<Cow<'_, [u8]>> {
+    // encoding_rs 会用 HTML 数字引用填补不可表示的字符，必须检查错误标记。
+    let (bytes, _, had_errors) = encoding_rs::GB18030.encode(text);
+    (!had_errors).then_some(bytes)
+}
+
 /// 一次嗅探：形状 + 「BOM 已剥、行尾原样」的文本；`None` 是不能无损写回。
 fn sniff(raw: &[u8]) -> Option<(FileShape, String)> {
     for (marker, encoding) in [
@@ -273,6 +288,10 @@ fn sniff(raw: &[u8]) -> Option<(FileShape, String)> {
 
     let (decoded, _, had_errors) = encoding_rs::GB18030.decode(raw);
     if had_errors {
+        return None;
+    }
+    // 欧元符号等字符有多种合法字节写法，接受不能原样编码的那一种会在下次保存时改写原文。
+    if gb18030_bytes(&decoded)?.as_ref() != raw {
         return None;
     }
     shape_for_text(decoded.into_owned(), TextEncoding::Gb18030, false)
