@@ -9,6 +9,7 @@
 //! 切段走。格子自己的块内选区不受影响——指针没离开按下那一格时，选文字还是格子自己的事。
 
 use super::*;
+use crate::editor::table_edit::{TableCellEdges, table_row_slots};
 
 // 跨格选区一次同步扫过多少格（测试用）：只该扫选区覆盖的行列。
 #[cfg(test)]
@@ -80,9 +81,10 @@ impl Editor {
     pub(crate) fn apply_table_text_selection_snapshot(
         &mut self,
         snapshot: &UndoSelectionSnapshot,
+        rectangular: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        if snapshot.range.is_empty() {
+        if snapshot.range.is_empty() && !rectangular {
             return false;
         }
         let mappings = self.source_mappings_in_range(&snapshot.range, cx);
@@ -116,7 +118,7 @@ impl Editor {
         let Some((end_table, end)) = endpoint(snapshot.range.end) else {
             return false;
         };
-        if start_table != end_table || start.cell == end.cell {
+        if start_table != end_table || (start.cell == end.cell && !rectangular) {
             return false;
         }
         let (anchor, focus) = if snapshot.reversed {
@@ -124,7 +126,11 @@ impl Editor {
         } else {
             (start, end)
         };
-        self.select_table_text_range(start_table, anchor, focus, cx);
+        if rectangular {
+            self.select_table_rectangle(start_table, anchor, focus, cx);
+        } else {
+            self.select_table_text_range(start_table, anchor, focus, cx);
+        }
         if let Some(cell) = self.table_cell_entity(start_table, focus.cell, cx) {
             self.focus_block(cell.entity_id());
         }
@@ -555,10 +561,14 @@ impl Editor {
     /// 每格一段：格子里选中的那一段折到原文里就是一段连续字节（格的字节区间由解析期
     /// 按结构量出来，格内偏移按这一格自己的映射换算）。算不出任何一段就返回 `None`——
     /// 宁可不删，也不在半张表上乱落笔。
-    fn table_text_selection_source_ranges(&self, cx: &App) -> Option<Vec<Range<usize>>> {
-        let (_, cells) = self.table_text_selection_cells(cx)?;
+    fn table_text_selection_source_ranges(
+        &self,
+        cx: &App,
+    ) -> Option<Vec<(Range<usize>, TableCellEdges)>> {
+        let (table, cells) = self.table_text_selection_cells(cx)?;
+        let columns = table.read(cx).table_runtime.as_ref()?.header.len();
         let mut ranges = Vec::new();
-        for (_, cell, range) in cells {
+        for (position, cell, range) in cells {
             if range.is_empty() {
                 continue;
             }
@@ -574,7 +584,16 @@ impl Editor {
                 return None;
             };
             if start < end {
-                ranges.push(start..end);
+                let mut edges = TableCellEdges::default();
+                if (position.column == 0 || position.column + 1 == columns)
+                    && mapping.full_source_range == (start..end)
+                {
+                    let row = self.buffer.slice(self.buffer.line_range(self.buffer.line_of(start)));
+                    let core = crate::editor::source_mapping::table_row_core(&row);
+                    let slot = table_row_slots(core).into_iter().nth(position.column)?;
+                    edges = TableCellEdges::from_slot(core, &slot);
+                }
+                ranges.push((start..end, edges));
             }
         }
         (!ranges.is_empty()).then_some(ranges)
@@ -623,23 +642,25 @@ impl Editor {
         let Some(mut ranges) = self.table_text_selection_source_ranges(cx) else {
             return false;
         };
-        ranges.sort_by_key(|range| range.start);
+        ranges.sort_by_key(|(range, _)| range.start);
         // 新文字落在选区**起点**那一段的开头（与跨块替换同一条口径）。从后往前删，
         // 起点的字节位置不会被后面的删除挪动。
-        let Some(insertion) = ranges.first().map(|range| range.start) else {
+        let Some((first, edges)) = ranges.first() else {
             return false;
         };
         let serialized_input = |input: &str| {
             let flattened = crate::components::flatten_table_cell_input(input);
             serialize_table_cell_markdown(&InlineTextTree::plain(flattened))
         };
-        let inserted = serialized_input(new_text);
+        let mut first_replacement = serialized_input(new_text);
+        let inserted_len = first_replacement.len();
+        let insertion = first.start + edges.protect_empty_cell(&mut first_replacement);
         let source_offset = |offset| {
             let offset = crate::components::markdown::inline::clamp_to_char_boundary(new_text, offset);
             insertion + serialized_input(new_text.get(..offset).unwrap_or_default()).len()
         };
         let selected_source = selected_range_relative.map(|relative| source_offset(relative.start)..source_offset(relative.end))
-            .unwrap_or(insertion + inserted.len()..insertion + inserted.len());
+            .unwrap_or(insertion + inserted_len..insertion + inserted_len);
 
         self.prepare_undo_capture(undo_kind, cx);
         let table_block_id = self
@@ -655,13 +676,14 @@ impl Editor {
         });
         self.table_text_selection = None;
         self.sync_table_text_selection_visuals(cx);
-        for range in ranges.iter().rev() {
-            let applied = self.buffer.edit(range.clone(), "");
-            self.adjust_spans_after_table_edit(&mut table_span, &applied);
-            self.record_buffer_edit(applied);
-        }
-        if !inserted.is_empty() {
-            let applied = self.buffer.edit(insertion..insertion, &inserted);
+        for (index, (range, edges)) in ranges.into_iter().enumerate().rev() {
+            let mut replacement = String::new();
+            if index == 0 {
+                replacement = std::mem::take(&mut first_replacement);
+            } else {
+                edges.protect_empty_cell(&mut replacement);
+            }
+            let applied = self.buffer.edit(range, &replacement);
             self.adjust_spans_after_table_edit(&mut table_span, &applied);
             self.record_buffer_edit(applied);
         }
@@ -682,8 +704,8 @@ impl Editor {
         }
         // 光标回到起点那一格新文字的末尾，不然删完/打完没有下一次敲字的地方。
         self.apply_selection_snapshot_in_current_mode(&UndoSelectionSnapshot { range: selected_source, reversed: false }, cx);
-        if mark_inserted_text && !inserted.is_empty() {
-            self.apply_marked_source_range(insertion..insertion + inserted.len(), cx);
+        if mark_inserted_text && inserted_len > 0 {
+            self.apply_marked_source_range(insertion..insertion + inserted_len, cx);
         }
         self.mark_dirty_written_back(cx);
         self.finalize_pending_undo_capture(cx);

@@ -261,6 +261,7 @@ impl Editor {
                 editor.undo_history.push(HistoryEntry {
                     edits: vec![edit],
                     selection,
+                    rectangular_table_selection: false,
                     timestamp: std::time::Instant::now(),
                     kind: crate::components::UndoCaptureKind::NonCoalescible,
                 });

@@ -3,6 +3,89 @@ use gpui::point;
 use gpui::{Div, IntoElement, Render, Stateful, Styled};
 
 #[gpui::test]
+fn table_edge_cells_can_be_cleared_and_retyped_without_overwriting_neighbors(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let mut results = Vec::new();
+    for (row, column) in [
+        ("A | B", 0), ("A | B", 1),
+        ("| A | B |", 0), ("| A | B |", 1),
+        ("A|B", 0), ("A|B", 1),
+    ] {
+        let source = format!("甲 | 乙\n--- | ---\n{row}\n\n__原文__");
+        let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
+        redraw(view);
+        let cell = editor.read_with(view, |editor, cx| {
+            editor.document.first_root().unwrap().read(cx).table_runtime.as_ref().unwrap().rows[0][column].clone()
+        });
+        cell.update_in(view, |block, window, cx| {
+            block.focus_handle.focus(window, cx);
+            block.selected_range = 0..1;
+            block.replace_text_in_range(None, "", window, cx);
+        });
+        redraw(view);
+        cell.update_in(view, |block, window, cx| {
+            block.replace_text_in_range(None, "新", window, cx);
+        });
+        results.push(editor.read_with(view, |editor, _| editor.buffer.text()));
+    }
+    let expected = ["|新 | B", "A |新 |", "| 新 | B |", "| A | 新 |", "|新|B", "A|新|"]
+        .map(|row| format!("甲 | 乙\n--- | ---\n{row}\n\n__原文__"));
+    assert_eq!(results, expected);
+}
+
+#[gpui::test]
+fn table_edge_cells_accept_typing_after_pasting_an_empty_last_field(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "甲 | 乙\n--- | ---\nA | B";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    redraw(cx);
+    editor.update(cx, |editor, cx| {
+        let table = editor.document.first_root().unwrap().clone();
+        assert!(editor.paste_table_cells(
+            &table,
+            crate::components::TableCellPosition { row: 1, column: 1 },
+            vec![vec![String::new()]],
+            cx,
+        ));
+    });
+    redraw(cx);
+    cx.simulate_input("新");
+    redraw(cx);
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), source.replace("A | B", "A |新 |"));
+}
+
+#[gpui::test]
+fn table_edge_cells_survive_a_blank_row_insert_without_outer_pipes(cx: &mut TestAppContext) {
+    let source = "甲 | 乙\n--- | ---\nA | B";
+    let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
+    editor.update(cx, |editor, cx| {
+        let table = editor.document.first_root().unwrap().clone();
+        editor.append_table_row(&table, cx);
+        assert_eq!(editor.buffer.text(), format!("{source}\n|  |  |"));
+        editor.undo_document(cx);
+        assert_eq!(editor.buffer.text(), source);
+    });
+}
+
+#[gpui::test]
+fn table_edge_cells_survive_pasting_empty_fields_without_outer_pipes(cx: &mut TestAppContext) {
+    let source = "甲 | 乙 | 丙\n--- | --- | ---\nA | B | C";
+    let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
+    editor.update(cx, |editor, cx| {
+        let table = editor.document.first_root().unwrap().clone();
+        assert!(editor.paste_table_cells(
+            &table,
+            crate::components::TableCellPosition { row: 1, column: 0 },
+            vec![vec![String::new(), "新".into(), String::new()]],
+            cx,
+        ));
+        assert_eq!(editor.buffer.text(), source.replace("A | B | C", "| | 新 | |"));
+        editor.undo_document(cx);
+        assert_eq!(editor.buffer.text(), source);
+    });
+}
+
+#[gpui::test]
 async fn review_indented_table_insertion_preserves_outer_padding(cx: &mut TestAppContext) {
     // 外层管道符之外的缩进不是单元格，结构编辑不能因此退回整表重拼。
     let source = "   | A    | B    |  \n   |:-----|-----:|  \n   | a\\|b | c    |  ";

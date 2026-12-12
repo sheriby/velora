@@ -13,22 +13,110 @@ const SPREADSHEET_SOURCE: &str = concat!(
 );
 
 #[gpui::test]
-fn option_drag_copies_a_rectangular_table_range(cx: &mut TestAppContext) {
+fn table_edge_cells_survive_cross_cell_deletion_without_outer_pipes(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
-    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, SPREADSHEET_SOURCE.into(), None));
+    let source = "甲 | 乙\n--- | ---\nA | B\n\n__原文__";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    redraw(cx);
+    editor.update(cx, |editor, cx| {
+        let table = editor.document.first_root().unwrap().clone();
+        let endpoint = |column| TableTextPosition {
+            cell: TableCellPosition { row: 1, column },
+            offset: 0,
+            whole_cell: true,
+        };
+        editor.select_table_text_range(table.entity_id(), endpoint(0), endpoint(1), cx);
+        assert!(editor.replace_cross_block_selection_with_text("", None, false, UndoCaptureKind::NonCoalescible, cx));
+        assert_eq!(editor.buffer.text(), source.replace("A | B", "| | |"));
+        editor.undo_document(cx);
+        assert_eq!(editor.buffer.text(), source);
+    });
+}
+
+fn option_drag_cells(
+    editor: &Entity<Editor>,
+    view: &mut VisualTestContext,
+    from: (usize, usize),
+    to: (usize, usize),
+) {
     redraw(view);
     redraw(view);
-    let anchor = cell_bounds(&editor, view, (3, 2)).center();
-    let focus = cell_bounds(&editor, view, (1, 1)).center();
+    let anchor = cell_bounds(editor, view, from).center();
+    let focus = cell_bounds(editor, view, to).center();
     let modifiers = Modifiers { alt: true, ..Modifiers::none() };
     view.simulate_mouse_down(anchor, gpui::MouseButton::Left, modifiers);
     redraw(view);
     view.simulate_mouse_move(focus, Some(gpui::MouseButton::Left), modifiers);
     view.simulate_mouse_up(focus, gpui::MouseButton::Left, modifiers);
     redraw(view);
+}
+
+#[gpui::test]
+fn option_drag_copies_a_rectangular_table_range(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, SPREADSHEET_SOURCE.into(), None));
+    option_drag_cells(&editor, view, (3, 2), (1, 1));
     view.dispatch_action(crate::components::Copy);
     let copied = view.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some("b\tc\n\tg\nj\tk"), "斜向反拖只复制选中的两列，空格也占一列");
+    view.dispatch_action(DeleteBack);
+    redraw(view);
+    let deleted = editor.read_with(view, |editor, _| editor.buffer.text());
+    assert_eq!(deleted, SPREADSHEET_SOURCE.replace(['b', 'c', 'g', 'j', 'k'], ""));
+    view.dispatch_action(crate::components::Undo);
+    redraw(view);
+    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), SPREADSHEET_SOURCE);
+    let restored = editor.read_with(view, |editor, cx| editor.table_text_selection_text(cx));
+    view.dispatch_action(DeleteBack);
+    redraw(view);
+    assert_eq!(editor.read_with(view, |editor, _| editor.buffer.text()), deleted, "再次删除不得清除相邻列");
+    assert_eq!(restored, copied);
+}
+
+#[gpui::test]
+fn rectangular_table_undo_keeps_an_empty_anchor_across_redo(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, SPREADSHEET_SOURCE.into(), None));
+    option_drag_cells(&editor, view, (2, 1), (1, 2));
+    assert_eq!(editor.read_with(view, |editor, cx| editor.table_text_selection_text(cx)).as_deref(), Some("b\tc\n\tg"));
+    view.dispatch_action(DeleteBack);
+    redraw(view);
+    for pass in 0..2 {
+        if pass == 1 {
+            view.dispatch_action(crate::components::Redo);
+            redraw(view);
+        }
+        view.dispatch_action(crate::components::Undo);
+        redraw(view);
+        editor.read_with(view, |editor, cx| {
+            assert_eq!(editor.buffer.text(), SPREADSHEET_SOURCE);
+            let selection = editor.table_text_selection.unwrap();
+            assert!(selection.rectangular);
+            assert_eq!(selection.anchor.cell, TableCellPosition { row: 2, column: 1 });
+            assert_eq!(selection.focus.cell, TableCellPosition { row: 1, column: 2 });
+            assert_eq!(editor.table_text_selection_text(cx).as_deref(), Some("b\tc\n\tg"));
+        });
+    }
+}
+
+#[gpui::test]
+fn rectangular_table_undo_in_source_mode_restores_a_source_range(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, SPREADSHEET_SOURCE.into(), None));
+    option_drag_cells(&editor, view, (3, 2), (1, 1));
+    view.dispatch_action(DeleteBack);
+    redraw(view);
+    editor.update(view, |editor, cx| editor.toggle_view_mode(cx));
+    redraw(view);
+    editor.update(view, |editor, cx| editor.undo_document(cx));
+    redraw(view);
+    editor.read_with(view, |editor, cx| {
+        assert_eq!(editor.view_mode, ViewMode::Source);
+        assert_eq!(editor.buffer.text(), SPREADSHEET_SOURCE);
+        assert!(editor.table_text_selection.is_none());
+        let selected = editor.capture_source_selection_snapshot(cx);
+        assert_eq!(selected.range, SPREADSHEET_SOURCE.find('b').unwrap()..SPREADSHEET_SOURCE.find('k').unwrap() + 1);
+    });
 }
 
 #[gpui::test]

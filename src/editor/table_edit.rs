@@ -4,6 +4,36 @@ use std::ops::Range;
 
 use super::*;
 
+/// 缺少外层管道符的首尾格一旦清空，原来的列分隔符就会被当成外框，下一次写入会串列。
+#[derive(Clone, Copy, Default)]
+pub(super) struct TableCellEdges {
+    needs_left_pipe: bool,
+    needs_right_pipe: bool,
+}
+
+impl TableCellEdges {
+    pub(super) fn from_slot(line: &str, slot: &Range<usize>) -> Self {
+        Self {
+            needs_left_pipe: slot.start == 0,
+            needs_right_pipe: slot.end == line.len(),
+        }
+    }
+
+    /// 返回内容起点相对替换区间的偏移，让光标留在新增管道符内侧。
+    pub(super) fn protect_empty_cell(self, text: &mut String) -> usize {
+        if !text.trim().is_empty() {
+            return 0;
+        }
+        if self.needs_left_pipe {
+            text.insert(0, '|');
+        }
+        if self.needs_right_pipe {
+            text.push('|');
+        }
+        usize::from(self.needs_left_pipe)
+    }
+}
+
 impl Editor {
     pub(super) fn paste_table_cells(
         &mut self,
@@ -28,6 +58,7 @@ impl Editor {
         let columns = runtime.header.len();
         let first_line = self.buffer.line_of(span.start);
         let mut replacements = Vec::new();
+        let mut caret = None;
         for (visual_row, row) in (start.row..end_row).zip(rows) {
             let Some(end_column) = start.column.checked_add(row.len()) else { return false; };
             if end_column > columns {
@@ -43,15 +74,19 @@ impl Editor {
             let slots = table_row_slots(&source);
             let Some(slots) = slots.get(start.column..end_column) else { return false; };
             for (slot, value) in slots.iter().cloned().zip(row) {
+                let edges = TableCellEdges::from_slot(&source, &slot);
                 let Some(range) = cell_content_range_in_slot(&source, line_span.start, slot) else {
                     return false;
                 };
                 let plain = crate::components::flatten_table_cell_input(&value);
-                let serialized = serialize_table_cell_markdown(&InlineTextTree::plain(plain));
+                let mut serialized = serialize_table_cell_markdown(&InlineTextTree::plain(plain));
+                let content_len = serialized.len();
+                let prefix = edges.protect_empty_cell(&mut serialized);
+                caret.get_or_insert(range.start + prefix + content_len);
                 replacements.push((range, serialized));
             }
         }
-        let Some(caret) = replacements.first().map(|(range, text)| range.start + text.len()) else {
+        let Some(caret) = caret else {
             return false;
         };
         replacements.retain(|(range, text)| self.buffer.slice(range.clone()) != *text);
@@ -90,10 +125,10 @@ impl Editor {
     /// 不能拿格子的文本去原文里找——用户刚打的字还没进文件，按新文本搜必然搜不到。
     /// 返回的是内容区间（两侧的空格填充不算），所以写回去只动这一格的内容，
     /// 同一行别的列的列宽填充一个字节都不动。
-    pub(crate) fn table_cell_source_range(
+    fn table_cell_source_range(
         &self,
         binding: &TableCellBinding,
-    ) -> Option<Range<usize>> {
+    ) -> Option<(Range<usize>, TableCellEdges)> {
         let span = self.document.source_span_of(binding.table_block.entity_id())?;
         let raw = self.buffer.slice(span.clone());
         // 视觉行 0 是表头（源码第 0 行），1 起是数据行：中间那条分隔行没有格子。
@@ -105,7 +140,10 @@ impl Editor {
         let mut line_start = span.start;
         for (index, line) in raw.split('\n').enumerate() {
             if index == line_index {
-                return cell_content_range_in_line(line, line_start, binding.position.column);
+                let slot = table_row_slots(line).into_iter().nth(binding.position.column)?;
+                let edges = TableCellEdges::from_slot(line, &slot);
+                let range = cell_content_range_in_slot(line, line_start, slot)?;
+                return Some((range, edges));
             }
             line_start += line.len() + 1;
         }
@@ -121,7 +159,7 @@ impl Editor {
         binding: &TableCellBinding,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(old_span) = self.table_cell_source_range(binding) else {
+        let Some((old_span, edges)) = self.table_cell_source_range(binding) else {
             return false;
         };
         // 与 write_back_block_source 同一道守卫：区间可能已经过期（表格刚被结构
@@ -132,7 +170,8 @@ impl Editor {
         {
             return false;
         }
-        let new_source = serialize_table_cell_markdown(&binding.cell.read(cx).record.title);
+        let mut new_source = serialize_table_cell_markdown(&binding.cell.read(cx).record.title);
+        edges.protect_empty_cell(&mut new_source);
         if self.buffer.slice(old_span.clone()) == new_source {
             return true;
         }
@@ -160,7 +199,7 @@ impl Editor {
     }
 
     /// 这张表在缓冲区里占的源码行：行号 + 行内容，从本块区间第一行往后走，
-    /// 走到不再以 `|` 开头为止。分隔行也算一行，所以第 `n` 个数据行是第 `n + 2` 行。
+    /// 走到不再是表格行为止。分隔行也算一行，所以第 `n` 个数据行是第 `n + 2` 行。
     ///
     /// 只在表自己的区间里走，行数对不上（单元格里有换行、表挂在容器里没有区间）时
     /// 调用方拿到的结果就不该用来落笔。
@@ -170,7 +209,9 @@ impl Editor {
         let final_line = self.buffer.line_of(span.end);
         while line <= final_line {
             let text = self.buffer.slice(self.buffer.line_range(line));
-            if !text.trim_start().starts_with('|') {
+            if !text.trim_start().starts_with('|')
+                && !crate::components::markdown::table::is_table_row_candidate(&text)
+            {
                 break;
             }
             lines.push((line, text));
@@ -223,7 +264,9 @@ impl Editor {
                 return false;
             };
             if !content.chars().all(char::is_whitespace) {
-                new_row.replace_range(slot, &" ".repeat(content.chars().count()));
+                let mut blank = " ".repeat(content.chars().count());
+                TableCellEdges::from_slot(skeleton, &slot).protect_empty_cell(&mut blank);
+                new_row.replace_range(slot, &blank);
             }
         }
 

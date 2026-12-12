@@ -2138,7 +2138,7 @@ impl Editor {    /// 读取侧（搜索、大纲、状态栏、跳转）看到�
 /// 一行表格里表格本体从第几个字节开始：把容器记号让开。
 ///
 /// 量格子的落点与核对结构都用这一份，两处口径必须一致。
-fn table_row_core(line: &str) -> &str {
+pub(super) fn table_row_core(line: &str) -> &str {
     &line[table_row_container_prefix(line)..]
 }
 

@@ -570,6 +570,7 @@ fn edit(editor: &Entity<Editor>, cx: &mut VisualTestContext, text: &str) {
         editor.undo_history.push(super::HistoryEntry {
             edits: vec![edit],
             selection,
+            rectangular_table_selection: false,
             timestamp: std::time::Instant::now(),
             kind: crate::components::UndoCaptureKind::NonCoalescible,
         });

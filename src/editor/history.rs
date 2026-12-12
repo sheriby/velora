@@ -99,6 +99,7 @@ impl Editor {
         HistoryEntry {
             edits: Vec::new(),
             selection,
+            rectangular_table_selection: self.table_text_selection.is_some_and(|selection| selection.rectangular),
             timestamp: Instant::now(),
             kind,
         }
@@ -462,6 +463,15 @@ impl Editor {
         snapshot: &UndoSelectionSnapshot,
         cx: &mut Context<Self>,
     ) {
+        self.restore_source_selection(snapshot, false, cx);
+    }
+
+    fn restore_source_selection(
+        &mut self,
+        snapshot: &UndoSelectionSnapshot,
+        rectangular_table_selection: bool,
+        cx: &mut Context<Self>,
+    ) {
         // 这里的偏移来自**上一份**内容（撤销快照、切视图前记的、标签上次离开时的、
         // 外部改动之前的）：文档插过或删过字节之后，那个字节位可能正落在多字节字符
         // 中间，而这条链路上的行号与块区间换算处处按字符边界走（`line_of` 会直接
@@ -562,7 +572,7 @@ impl Editor {
                 self.active_entity_id = Some(anchor_id);
             }
             ViewMode::Rendered => {
-                if self.apply_table_text_selection_snapshot(snapshot, cx) {
+                if self.apply_table_text_selection_snapshot(snapshot, rectangular_table_selection, cx) {
                     return;
                 }
                 if self.apply_cross_block_selection_snapshot_if_possible(snapshot, cx) {
@@ -1149,7 +1159,7 @@ impl Editor {
     /// 撤销/重做一步的收尾：把选区放回那一步之前的现场。
     fn apply_restored_selection(&mut self, entry: &HistoryEntry, cx: &mut Context<Self>) {
         self.cancel_pending_view_mode_scroll();
-        self.apply_selection_snapshot_in_current_mode(&entry.selection, cx);
+        self.restore_source_selection(&entry.selection, entry.rectangular_table_selection, cx);
         self.pending_scroll_active_block_into_view = true;
         self.pending_scroll_recheck_after_layout = true;
         self.last_scroll_viewport_size = None;
@@ -1284,12 +1294,7 @@ impl Editor {
 
         // 记下此刻的选区，重做时能回到同一现场。
         let selection_before = self.capture_source_selection_snapshot(cx);
-        let current = HistoryEntry {
-            edits: Vec::new(),
-            selection: selection_before,
-            timestamp: Instant::now(),
-            kind: UndoCaptureKind::NonCoalescible,
-        };
+        let current = self.begin_history_group(UndoCaptureKind::NonCoalescible, selection_before);
         self.pending_undo_capture = None;
         self.history_restore_in_progress = true;
         self.clear_cross_block_selection(cx);
@@ -1320,12 +1325,7 @@ impl Editor {
         };
 
         let selection_before = self.capture_source_selection_snapshot(cx);
-        let current = HistoryEntry {
-            edits: Vec::new(),
-            selection: selection_before,
-            timestamp: Instant::now(),
-            kind: UndoCaptureKind::NonCoalescible,
-        };
+        let current = self.begin_history_group(UndoCaptureKind::NonCoalescible, selection_before);
         self.pending_undo_capture = None;
         self.history_restore_in_progress = true;
         self.clear_cross_block_selection(cx);

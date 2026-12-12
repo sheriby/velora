@@ -724,6 +724,8 @@ struct HistoryEntry {
     /// 撤销栈最坏 2 GB 那笔账的还法。
     edits: Vec<buffer::AppliedEdit>,
     selection: UndoSelectionSnapshot,
+    // 矩形和线性选区能有完全相同的两个源码端点，撤销重投影后要按原形状重建。
+    rectangular_table_selection: bool,
     timestamp: Instant,
     kind: UndoCaptureKind,
 }
