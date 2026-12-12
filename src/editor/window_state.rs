@@ -4,7 +4,7 @@
 use super::*;
 use super::render::RowHeightIndex;
 pub(crate) use crate::export::html::heading_line_for_anchor;
-use crate::file_url::{percent_decode_or_raw, resolve_local_link_path, split_link_anchor};
+use crate::file_url::{percent_decode_or_raw, resolve_local_link_path, split_link_anchor, strip_file_scheme_prefix};
 use crate::components::markdown::link::EXTERNAL_LINK_SCHEMES;
 use gpui_kit::component::{
     Icon,
@@ -1612,24 +1612,14 @@ pub(crate) fn classify_link_target(target: &str) -> LinkTarget {
     {
         return LinkTarget::External(trimmed.to_string());
     }
-    let file_url_target = strip_file_url_prefix(trimmed, &lowered);
-    let (path, anchor) = match file_url_target {
-        Some(rest) => {
-            let (path, anchor) = split_link_anchor(rest);
-            (
-                local_path_from_file_url(path),
-                anchor.map(|anchor| percent_decode_or_raw(anchor).into_owned()),
-            )
-        }
-        None => {
-            let (path, anchor) = split_link_anchor(trimmed);
-            let path = percent_decode_or_raw(path).into_owned();
-            (path, anchor.map(|anchor| percent_decode_or_raw(anchor).into_owned()))
-        }
+    let (path, anchor) = split_link_anchor(trimmed);
+    let path = match strip_file_scheme_prefix(path) {
+        Some(rest) => local_path_from_file_url(rest),
+        None => percent_decode_or_raw(path).into_owned(),
     };
     LinkTarget::Local {
         path,
-        anchor,
+        anchor: anchor.map(|anchor| percent_decode_or_raw(anchor).into_owned()),
     }
 }
 
@@ -1642,7 +1632,7 @@ pub(crate) fn classify_link_target(target: &str) -> LinkTarget {
 /// `/Users/me/a.md` 却点得开：绝对 URL 与相对写法不该走同一条剥前缀的路。
 /// `file:docs/a.md` 这种不带斜杠的仍是相对当前文档的写法，只剥 scheme。
 fn local_path_from_file_url(rest: &str) -> String {
-    let decoded = if rest.starts_with('/') || rest.starts_with("//") {
+    let decoded = if rest.starts_with('/') {
         crate::file_url::parse_file_url(&format!("file:{rest}"))
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|| percent_decode_or_raw(rest).into_owned())
@@ -1664,19 +1654,6 @@ fn has_drive_prefix(path: &str) -> bool {
     matches!(chars.next(), Some(first) if first.is_ascii_alphabetic())
         && chars.next() == Some(':')
 }
-
-/// 大小写不敏感地剥掉 `file:` scheme（判据看的是 `lowered`），返回原文里剩下的目标。
-/// `to_ascii_lowercase` 只改 ASCII 字母、不改字节长度，所以 `lowered` 以这段纯 ASCII
-/// 前缀开头时，原文在同一个偏移上必是字符边界——旧的 `trimmed[5..]` 正是靠这件事才不
-/// panic。现在改用 `get`：越界只会得到 `None`（按「没写 scheme」处理），边界写进类型，
-/// 不再靠运气。
-fn strip_file_url_prefix<'a>(target: &'a str, lowered: &str) -> Option<&'a str> {
-    lowered
-        .strip_prefix("file:")
-        .and_then(|_| target.get("file:".len()..))
-}
-
-
 
 #[cfg(test)]
 mod tests;

@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn file_url_scheme_is_stripped_without_byte_indexing() {
-        // `file:` 前缀大小写不敏感，剥前缀的字符边界由 `strip_file_url_prefix` 自己保证
+        // `file:` 前缀大小写不敏感，剥前缀的字符边界由共享的协议判据保证
         // （旧的 `trimmed[5..]` 只是运气好）。盘符路径原样保留：给它补前导斜杠会让
         // Windows 上变成「没有盘符的根路径」，链接随后按「目标不存在」静默放弃。
         assert_eq!(

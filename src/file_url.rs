@@ -27,22 +27,20 @@ pub(crate) fn is_html_document(path: &Path) -> bool {
 /// and other callers may pass plain paths. Only local `file://` URLs are
 /// accepted; non-file schemes and remote file authorities are rejected.
 pub(crate) fn parse_file_url(value: &str) -> Option<PathBuf> {
-    if let Some(rest) = value.strip_prefix("file://") {
-        let path = if let Some(path) = rest.strip_prefix("localhost/") {
-            format!("/{path}")
-        } else if rest.starts_with('/') {
-            rest.to_string()
-        } else {
+    if strip_file_scheme_prefix(value).is_some_and(|rest| rest.starts_with('/')) {
+        let url = url::Url::parse(value).ok()?;
+        if url.host_str().is_some() {
             return None;
-        };
+        }
+        let path = url.path();
 
         // `file:` URL 由程序生成，串里的裸 `%` 说明这个 URL 本身就是畸形的：
         // 不猜它想表达什么，直接拒绝（普通 Markdown 写法相反，见 `percent_decode`）。
-        if has_invalid_percent_escape(&path) {
+        if has_invalid_percent_escape(path) {
             return None;
         }
 
-        return percent_decode(&path).map(|decoded| PathBuf::from(decoded.as_ref()));
+        return percent_decode(path).map(|decoded| PathBuf::from(decoded.as_ref()));
     }
 
     if value.contains("://") {
@@ -251,6 +249,19 @@ mod tests {
             parse_file_url("file://localhost/Users/example/test.md"),
             Some(PathBuf::from("/Users/example/test.md"))
         );
+    }
+
+    #[test]
+    fn opens_local_file_urls_with_mixed_case_and_encoded_filename_punctuation() {
+        let expected = Some(PathBuf::from("/Users/example/预算#1?.md"));
+        for url in [
+            "FILE://LOCALHOST/Users/example/预算%231%3F.md",
+            "file:/Users/example/预算%231%3F.md",
+            "file:///Users/example/预算%231%3F.md#概要",
+        ] {
+            assert_eq!(parse_file_url(url), expected, "{url}");
+        }
+        assert_eq!(parse_file_url("笔记#1?.md"), Some(PathBuf::from("笔记#1?.md")));
     }
 
     #[test]
