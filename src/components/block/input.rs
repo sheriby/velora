@@ -133,8 +133,9 @@ impl EntityInputHandler for Block {
             .map(|range| self.range_from_utf16(range))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
-        if range_utf16.is_none()
-            && self.marked_range.is_none()
+        // 输入法提交和系统指定的替换区间必须原样落笔，预编辑文本不能当成手动选区。
+        let direct_input = range_utf16.is_none() && self.marked_range.is_none();
+        if direct_input
             && visible_range.is_empty()
             && matches!(new_text, "{" | "}")
             && self.math_brace_context_at(visible_range.start)
@@ -155,12 +156,12 @@ impl EntityInputHandler for Block {
             }
         }
         self.prepare_undo_capture(self.text_edit_undo_kind(), cx);
-        let smart_punctuation = crate::config::EditorSettings::smart_punctuation(cx)
+        let smart_punctuation = direct_input
+            && crate::config::EditorSettings::smart_punctuation(cx)
             && !self.kind().is_code_block()
             && !self.uses_raw_text_editing();
-        // Wrap a non-empty selection with the typed paired symbol (roadmap
-        // B4): typing `*` over a selection becomes *selection*, etc.
-        if let Some((mut open, mut close)) = wrap_pair_for(new_text)
+        if direct_input
+            && let Some((mut open, mut close)) = wrap_pair_for(new_text)
             && !self.kind().is_code_block()
             && !self.uses_raw_text_editing()
             && !visible_range.is_empty()
@@ -253,23 +254,20 @@ impl EntityInputHandler for Block {
             return;
         }
 
-        if self.marked_range.is_some() {
-            if new_text.is_empty() {
-                self.prepare_undo_capture(UndoCaptureKind::ImeCompositionCommit, cx);
-            } else {
-                // 组合进行中的后续更新（拼音逐键增长）也在写缓冲区：delta 撤销栈
-                // 要求每一次写入都被记账，漏记会让这次组合撤销退不干净（中间态
-                // 残留在文档里）。相邻的组合条目由 finalize 按时间序并成一步。
-                self.prepare_undo_capture(UndoCaptureKind::ImeComposition, cx);
-            }
-        } else if !new_text.is_empty() {
-            self.prepare_undo_capture(UndoCaptureKind::ImeComposition, cx);
-        }
         let visible_range = range_utf16
             .as_ref()
             .map(|range| self.range_from_utf16(range))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        // 组合中的每次写入都要记账，收尾时合并为一步。还没有预编辑文本时，
+        // 系统也能用空串删除指定区间，这次独立删除需要自己的撤销记录。
+        if !new_text.is_empty() {
+            self.prepare_undo_capture(UndoCaptureKind::ImeComposition, cx);
+        } else if self.marked_range.is_some() {
+            self.prepare_undo_capture(UndoCaptureKind::ImeCompositionCommit, cx);
+        } else if !visible_range.is_empty() {
+            self.prepare_undo_capture(UndoCaptureKind::NonCoalescible, cx);
+        }
         let selected_range_relative = new_selected_range_utf16
             .as_ref()
             .map(|range_utf16| Self::utf16_range_to_utf8_in(new_text, range_utf16))

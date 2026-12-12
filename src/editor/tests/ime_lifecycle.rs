@@ -1,5 +1,56 @@
 use super::common::*;
 
+#[gpui::test]
+fn ime_commit_replaces_the_preedit_with_literal_punctuation(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "甲乙".into(), None));
+    redraw(cx);
+    let block = editor.read_with(cx, |editor, _| editor.document.first_root().unwrap().clone());
+    block.update_in(cx, |block, window, cx| {
+        block.replace_and_mark_text_in_range(Some(1..1), "pin", Some(3..3), window, cx);
+    });
+    block.update_in(cx, |block, window, cx| block.replace_text_in_range(None, "(", window, cx));
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "甲(乙");
+    assert!(!block.read_with(cx, |block, _| block.has_marked_text()));
+    editor.update(cx, |editor, cx| editor.undo_document(cx));
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "甲乙");
+}
+
+#[gpui::test]
+fn ime_explicit_replacement_does_not_wrap_or_merge_punctuation(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    cx.update(|cx| crate::config::EditorSettings::install_test_settings(cx, true));
+    let mut results = Vec::new();
+    for replacement in ["(", "-", "\""] {
+        let (editor, view) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, "甲-😀乙".into(), None));
+        redraw(view);
+        let block = editor.read_with(view, |editor, _| editor.document.first_root().unwrap().clone());
+        block.update_in(view, |block, window, cx| {
+            block.replace_text_in_range(Some(2..4), replacement, window, cx);
+        });
+        results.push(block.read_with(view, |block, _| block.display_text().to_owned()));
+    }
+    assert_eq!(results, ["甲-(乙", "甲--乙", "甲-\"乙"]);
+}
+
+#[gpui::test]
+fn ime_explicit_empty_preedit_in_a_table_can_be_undone(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "| 甲😀乙 | B |\n| --- | --- |\n| C | D |";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    redraw(cx);
+    let block = editor.read_with(cx, |editor, cx| {
+        editor.document.first_root().unwrap().read(cx).table_runtime.as_ref().unwrap().header[0].clone()
+    });
+    block.update_in(cx, |block, window, cx| {
+        block.focus_handle.focus(window, cx);
+        block.replace_and_mark_text_in_range(Some(1..3), "", None, window, cx);
+    });
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), source.replace('😀', ""));
+    editor.update(cx, |editor, cx| editor.undo_document(cx));
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), source);
+}
+
 /// 拼音预编辑是临时文本：它和已上屏汉字之间不能加中西文 autospacing，
 /// 否则光标下的拼音看起来与正文断开。上屏后才该按真实边界加宽。
 #[gpui::test]
