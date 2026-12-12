@@ -80,24 +80,15 @@ impl Editor {
                 && state.anchor == anchor
                 && state.query == query
         });
-        match self.latex_completion.as_mut() {
-            Some(_) if unchanged => {}
-            Some(state) => {
-                state.anchor = anchor;
-                state.query = query.to_string();
-                state.results = results;
-                state.selected = 0;
-            }
-            None => {
-                self.latex_completion = Some(LatexCompletion {
-                    block_id: block.entity_id(),
-                    anchor,
-                    query: query.to_string(),
-                    selected: 0,
-                    results,
-                    panel_bounds: None,
-                });
-            }
+        if !unchanged {
+            self.latex_completion = Some(LatexCompletion {
+                block_id: block.entity_id(),
+                anchor,
+                query: query.to_string(),
+                selected: 0,
+                results,
+                panel_bounds: None,
+            });
         }
         cx.notify();
     }
@@ -198,27 +189,24 @@ impl Editor {
             cx.notify();
             return;
         };
-        // 锚点过期校验：键盘移动光标不产生文本变更事件，面板既不关也不重算
-        // 锚点。光标已离开 `\查询串` 区间时替换区间会退化成插入，查询串残留
-        // 在正文里——放弃确认，只收会话。
+        // 移动光标不会重算候选，确认时要核对原来的整段命令，不能把当前光标当作串尾。
         let span_end = state.anchor + 1 + state.query.len();
-        let cursor = block.read(cx).cursor_offset();
-        if cursor < state.anchor || cursor > span_end {
+        let current = block.read(cx);
+        let command = current.display_text().get(..span_end).and_then(latex_command_before_cursor);
+        if !(state.anchor..=span_end).contains(&current.cursor_offset())
+            || command != Some((state.anchor, state.query.as_str()))
+        {
             cx.notify();
             return;
         }
         let insert = entry.insert;
         let caret = entry.caret;
         block.update(cx, |block, block_cx| {
-            let end = block
-                .cursor_offset()
-                .min(state.anchor + 1 + state.query.len())
-                .max(state.anchor);
             block.prepare_undo_capture(
                 crate::components::UndoCaptureKind::NonCoalescible,
                 block_cx,
             );
-            block.replace_text_in_visible_range(state.anchor..end, insert, None, false, block_cx);
+            block.replace_text_in_visible_range(state.anchor..span_end, insert, None, false, block_cx);
             block.move_to(state.anchor + caret, block_cx);
         });
         cx.notify();

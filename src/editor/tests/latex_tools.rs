@@ -300,6 +300,55 @@ async fn latex_completion_enter_with_stale_anchor_keeps_text_intact(cx: &mut Tes
         );
     });
 }
+
+#[gpui::test]
+fn latex_completion_replaces_the_entire_query_after_moving_left(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, cx) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown(cx, "$$\n\\al+1\n$$".into(), None)
+    });
+    redraw(cx);
+    let math = editor.read_with(cx, |editor, cx| math_block_entity(editor, cx)).unwrap();
+    math.update(cx, |block, cx| block.move_to(3, cx));
+    editor.update(cx, |editor, cx| editor.update_latex_completion_for_block(&math, cx));
+    math.update(cx, |block, cx| block.move_to(2, cx));
+    editor.update(cx, |editor, cx| editor.confirm_latex_completion(0, cx));
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "$$\n\\alpha +1\n$$");
+}
+
+#[gpui::test]
+fn latex_completion_rejects_a_changed_query_at_the_same_offset(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "$$\n\\fr\n$$";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    redraw(cx);
+    let math = editor.read_with(cx, |editor, cx| math_block_entity(editor, cx)).unwrap();
+    math.update(cx, |block, cx| block.move_to(3, cx));
+    editor.update(cx, |editor, cx| {
+        editor.update_latex_completion_for_block(&math, cx);
+        let state = editor.latex_completion.as_mut().unwrap();
+        state.query = "al".into();
+        editor.confirm_latex_completion(0, cx);
+    });
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), source);
+}
+
+#[gpui::test]
+fn latex_completion_follows_the_latest_formula_block(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let (editor, cx) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown(cx, "$$\n\\fr\n$$\n\n$$\n\\al\n$$".into(), None)
+    });
+    redraw(cx);
+    for query in ["\\fr", "\\al"] {
+        let math = editor.read_with(cx, |editor, cx| block_with_text(editor, cx, query)).unwrap();
+        math.update(cx, |block, cx| block.move_to(query.len(), cx));
+        editor.update(cx, |editor, cx| editor.update_latex_completion_for_block(&math, cx));
+    }
+    editor.update(cx, |editor, cx| editor.confirm_latex_completion(0, cx));
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "$$\n\\fr\n$$\n\n$$\n\\alpha \n$$");
+}
+
 /// 双击数学块打开公式编辑器弹窗——走完整渲染路径（双击事件 → 块事件 →
 /// pending → 下一帧弹窗上屏），debug_bounds 查面板选择器。
 #[gpui::test]
