@@ -178,7 +178,7 @@ fn changed_paths_need_git_status(root: &Path, paths: &HashSet<PathBuf>) -> Resul
 }
 
 #[derive(Clone)]
-struct CommitFile {
+struct ChangedFile {
     path: PathBuf,
     source_path: Option<PathBuf>,
     mark: GitFileMark,
@@ -248,9 +248,9 @@ impl RepositoryHistory {
         }
     }
 
-    fn commit_files(root: &Path, id: &str) -> Result<Vec<CommitFile>> {
-        let mut args = commit_diff_args(id)?;
-        args.extend(["--name-status", "-z", "--"]);
+    fn changed_files(root: &Path, comparison: &Comparison) -> Result<Vec<ChangedFile>> {
+        let mut args = comparison.diff_args()?;
+        args.extend(["--no-relative", "--name-status", "-z", "--"]);
         let output = run_git(root, &args)?;
         let mut files = Vec::new();
         if output.is_empty() {
@@ -268,13 +268,13 @@ impl RepositoryHistory {
                 Some(b'C') => GitFileMark::Copied,
                 Some(b'U') => GitFileMark::Conflict,
                 Some(b'M' | b'T' | b'X' | b'B') => GitFileMark::Modified,
-                _ => bail!("Git 返回了无法读取的提交文件状态"),
+                _ => bail!("Git 返回了无法读取的文件状态"),
             };
             let mut next_path = || {
                 let path = fields
                     .next()
                     .filter(|path| !path.is_empty())
-                    .context("Git 提交文件状态缺少路径")?;
+                    .context("Git 文件状态缺少路径")?;
                 path_from_git_bytes(path)
             };
             let path = next_path()?;
@@ -286,13 +286,13 @@ impl RepositoryHistory {
             };
             // Git 输出一条类型变更记录，补丁仍由同路径的删除与新增组成。
             if status == b"T" {
-                files.push(CommitFile {
+                files.push(ChangedFile {
                     path: path.clone(),
                     source_path: None,
                     mark: GitFileMark::Deleted,
                     type_change: true,
                 });
-                files.push(CommitFile {
+                files.push(ChangedFile {
                     path,
                     source_path: None,
                     mark: GitFileMark::Added,
@@ -300,7 +300,15 @@ impl RepositoryHistory {
                 });
                 continue;
             }
-            files.push(CommitFile {
+            // 未合并文件在工作树列表里可能紧邻一条同路径 M 记录，实际只有一份冲突补丁。
+            if mark == GitFileMark::Modified
+                && files
+                    .last()
+                    .is_some_and(|file| file.mark == GitFileMark::Conflict && file.path == path)
+            {
+                continue;
+            }
+            files.push(ChangedFile {
                 path,
                 source_path,
                 mark,
@@ -313,7 +321,7 @@ impl RepositoryHistory {
     fn file_patch(
         root: &Path,
         comparison: &Comparison,
-        file: &CommitFile,
+        file: &ChangedFile,
     ) -> Result<gpui_kit::component::diff::DiffFile> {
         // 路径限定同时包含重命名的两端，保留 Git 识别出的改名及其补丁。
         let paths = std::iter::once(file.path.as_path()).chain(file.source_path.as_deref());
@@ -334,6 +342,7 @@ impl RepositoryHistory {
             .with_context(|| format!("Git 没有返回「{path}」的补丁"))
     }
 
+    #[cfg(test)]
     fn patch(root: &Path, comparison: &Comparison) -> Result<String> {
         Self::patch_for_paths(root, comparison, std::iter::empty())
     }
@@ -343,11 +352,7 @@ impl RepositoryHistory {
         comparison: &'a Comparison,
         paths: impl IntoIterator<Item = &'a Path>,
     ) -> Result<String> {
-        let mut args = match comparison {
-            Comparison::Unstaged => vec!["diff"],
-            Comparison::Staged => vec!["diff", "--cached"],
-            Comparison::Commit(id) => commit_diff_args(id)?,
-        };
+        let mut args = comparison.diff_args()?;
         args.extend([
             "--patch",
             "--no-color",
@@ -367,18 +372,21 @@ impl RepositoryHistory {
     }
 }
 
-fn commit_diff_args(id: &str) -> Result<Vec<&str>> {
-    if !valid_oid(id.as_bytes()) {
-        bail!("无效的 Git 对象 ID");
+impl Comparison {
+    fn diff_args(&self) -> Result<Vec<&str>> {
+        match self {
+            Self::Unstaged => Ok(vec!["diff"]),
+            Self::Staged => Ok(vec!["diff", "--cached"]),
+            Self::Commit(id) if valid_oid(id.as_bytes()) => Ok(vec![
+                "show",
+                "--format=",
+                "--diff-merges=first-parent",
+                "--root",
+                id,
+            ]),
+            Self::Commit(_) => bail!("无效的 Git 对象 ID"),
+        }
     }
-    Ok(vec![
-        "show",
-        "--format=",
-        "--diff-merges=first-parent",
-        "--root",
-        "--no-relative",
-        id,
-    ])
 }
 
 fn valid_oid(id: &[u8]) -> bool {

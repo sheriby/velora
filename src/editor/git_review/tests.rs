@@ -122,12 +122,12 @@ fn git_review_loads_a_rename_patch_with_literal_paths() {
     repository.git(&["mv", "--", before, after]);
     repository.git(&["commit", "-m", "重命名文档"]);
     let id = repository.git(&["rev-parse", "HEAD"]).trim().to_owned();
-    let files = RepositoryHistory::commit_files(repository.root(), &id).unwrap();
+    let comparison = Comparison::Commit(id);
+    let files = RepositoryHistory::changed_files(repository.root(), &comparison).unwrap();
     let [file] = &files[..] else {
         panic!("预期一条重命名记录");
     };
-    let patch =
-        RepositoryHistory::file_patch(repository.root(), &Comparison::Commit(id), file).unwrap();
+    let patch = RepositoryHistory::file_patch(repository.root(), &comparison, file).unwrap();
     assert_eq!(
         patch.status(),
         gpui_kit::component::diff::DiffFileStatus::Renamed
@@ -156,8 +156,8 @@ fn git_review_lists_both_sides_of_a_file_type_change() {
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "改为链接"]);
     let id = repository.git(&["rev-parse", "HEAD"]).trim().to_owned();
-    let files = RepositoryHistory::commit_files(repository.root(), &id).unwrap();
     let comparison = Comparison::Commit(id);
+    let files = RepositoryHistory::changed_files(repository.root(), &comparison).unwrap();
     let statuses = files
         .iter()
         .map(|file| {
@@ -439,6 +439,61 @@ fn git_review_builds_file_rows_only_near_the_viewport(cx: &mut gpui::TestAppCont
         view.debug_bounds("git-file-Unstaged-entry-000.txt")
             .is_none()
     );
+}
+
+#[gpui::test]
+fn git_working_changes_keep_other_files_visible_when_one_patch_is_not_utf8(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::editor::{
+        Editor,
+        tests::common::{init_editor_test_app, redraw},
+    };
+    use gpui::{Modifiers, VisualTestContext, px, size};
+
+    let Some(repository) = RepositoryFixture::new() else {
+        return;
+    };
+    repository.write("a.md", "# 第一版\n");
+    repository.write("z.txt", "before\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "初始内容"]);
+    repository.write("a.md", "# 暂存版\n");
+    fs::write(repository.root().join("z.txt"), b"other \xff\n").unwrap();
+    repository.git(&["add", "."]);
+    repository.write("a.md", "# 工作区版本\n");
+
+    init_editor_test_app(cx);
+    let window = cx.open_window(size(px(1040.0), px(700.0)), |_, cx| {
+        Editor::from_markdown(cx, String::new(), None)
+    });
+    window
+        .update(cx, |editor, window, cx| {
+            editor.set_workspace_root(repository.root().to_path_buf(), cx);
+            window.activate_window();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut view = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut view);
+    let button = view.debug_bounds("activity-git").unwrap();
+    view.simulate_click(button.center(), Modifiers::none());
+    redraw(&mut view);
+    for selector in [
+        "git-file-Staged-a.md",
+        "git-file-Staged-z.txt",
+        "git-file-Unstaged-a.md",
+        "git-review-source-body",
+    ] {
+        assert!(view.debug_bounds(selector).is_some(), "缺少 {selector}");
+    }
+    for (selector, readable) in [("git-file-Staged-z.txt", false), ("git-file-Unstaged-a.md", true)] {
+        let row = view.debug_bounds(selector).expect("变更文件行");
+        view.simulate_click(row.center(), Modifiers::none());
+        redraw(&mut view);
+        assert_eq!(view.debug_bounds("git-review-source-body").is_some(), readable);
+        assert!(view.debug_bounds("git-file-Staged-a.md").is_some());
+    }
 }
 
 #[gpui::test]

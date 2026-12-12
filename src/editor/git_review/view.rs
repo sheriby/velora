@@ -1,5 +1,5 @@
 use super::{
-    CommitFile, Comparison, GitFileMark, GitStatus, PAGE_SIZE, RepositoryHistory,
+    ChangedFile, Comparison, GitFileMark, GitStatus, PAGE_SIZE, RepositoryHistory,
     markdown::MarkdownComparison, read_markdown_versions, supports_markdown,
 };
 use crate::{
@@ -20,7 +20,6 @@ use gpui_kit::{
     },
 };
 use std::{
-    borrow::Cow,
     collections::HashSet,
     path::{Path, PathBuf},
     rc::Rc,
@@ -40,13 +39,7 @@ enum ContentView {
 #[derive(Clone)]
 struct ReviewFile {
     origin: Comparison,
-    content: ReviewFileContent,
-}
-
-#[derive(Clone)]
-enum ReviewFileContent {
-    Patch(DiffFile),
-    Commit(CommitFile),
+    file: ChangedFile,
 }
 
 enum FileListRow {
@@ -299,7 +292,7 @@ impl Editor {
         let selected = self
             .git_review
             .selected_file()
-            .map(|row| (row.origin.clone(), row.path().into_owned(), row.mark()));
+            .map(|row| (row.origin.clone(), row.file.path.clone(), row.file.mark));
         let history = self.git_review.history_mode;
         self.git_review.pending_commit = if history { commit.clone() } else { None };
         let origins = if history {
@@ -312,19 +305,10 @@ impl Editor {
             let mut rows = Vec::new();
             for origin in origins {
                 let start = files.len();
-                let content = match &origin {
-                    Comparison::Commit(id) => RepositoryHistory::commit_files(&root, id)?
-                        .into_iter()
-                        .map(ReviewFileContent::Commit)
-                        .collect::<Vec<_>>(),
-                    _ => DiffFile::parse(&RepositoryHistory::patch(&root, &origin)?)?
-                        .into_iter()
-                        .map(ReviewFileContent::Patch)
-                        .collect(),
-                };
-                files.extend(content.into_iter().map(|content| ReviewFile {
+                let changes = RepositoryHistory::changed_files(&root, &origin)?;
+                files.extend(changes.into_iter().map(|file| ReviewFile {
                     origin: origin.clone(),
-                    content,
+                    file,
                 }));
                 let end = files.len();
                 if start < end {
@@ -335,9 +319,7 @@ impl Editor {
             let selection = selected
                 .and_then(|(origin, path, mark)| {
                     files.iter().enumerate().find(|(_, row)| {
-                        row.origin == origin
-                            && row.path() == path
-                            && (!matches!(origin, Comparison::Commit(_)) || row.mark() == mark)
+                        row.origin == origin && row.file.path == path && row.file.mark == mark
                     })
                 })
                 .or_else(|| files.first().map(|first| (0, first)))
@@ -403,10 +385,6 @@ impl Editor {
         };
         self.git_review.patch_task = None;
         if self.git_review.selection == Some(index) && self.git_review.patch_error.is_none() {
-            return;
-        }
-        if let ReviewFileContent::Patch(patch) = row.content {
-            self.apply_git_patch(index, Ok(patch), cx);
             return;
         }
         let Some(root) = self.git_review.repository.clone() else {
@@ -920,7 +898,7 @@ impl Editor {
         let surface = cx.theme().background;
         let (directory, title) = match selection {
             Some(row) => {
-                let path = row.path();
+                let path = row.file.path.to_string_lossy();
                 let (directory, name) = split_file_path(&path);
                 (directory.map(str::to_owned), name.to_owned())
             }
@@ -1204,34 +1182,8 @@ impl GitReview {
 }
 
 impl ReviewFile {
-    fn path(&self) -> Cow<'_, str> {
-        match &self.content {
-            ReviewFileContent::Patch(file) => Cow::Borrowed(file.path().as_ref()),
-            ReviewFileContent::Commit(file) => file.path.to_string_lossy(),
-        }
-    }
-
-    fn mark(&self) -> GitFileMark {
-        match &self.content {
-            ReviewFileContent::Commit(file) => file.mark,
-            ReviewFileContent::Patch(file) => match file.status() {
-                DiffFileStatus::Added => GitFileMark::Added,
-                DiffFileStatus::Deleted => GitFileMark::Deleted,
-                DiffFileStatus::Renamed => GitFileMark::Renamed,
-                DiffFileStatus::Copied => GitFileMark::Copied,
-                DiffFileStatus::Conflicted => GitFileMark::Conflict,
-                _ => GitFileMark::Modified,
-            },
-        }
-    }
-
     fn patch(&self, root: &Path) -> anyhow::Result<DiffFile> {
-        match &self.content {
-            ReviewFileContent::Patch(file) => Ok(file.clone()),
-            ReviewFileContent::Commit(file) => {
-                RepositoryHistory::file_patch(root, &self.origin, file)
-            }
-        }
+        RepositoryHistory::file_patch(root, &self.origin, &self.file)
     }
 }
 
@@ -1274,9 +1226,9 @@ fn git_file_button(
     cx: &App,
 ) -> Button {
     let muted = cx.theme().muted_foreground;
-    let path = row.path();
+    let path = row.file.path.to_string_lossy();
     let (directory, name) = split_file_path(&path);
-    let mark = row.mark();
+    let mark = row.file.mark;
     let status = mark.glyph();
     let color = mark.color(decoration);
     let glyph = if crate::file_url::is_markdown_document(Path::new(path.as_ref())) {
@@ -1285,7 +1237,7 @@ fn git_file_button(
         IconName::File
     };
     let mut id = format!("git-file-{:?}-{path}", row.origin);
-    if matches!(&row.content, ReviewFileContent::Commit(file) if file.type_change) {
+    if row.file.type_change {
         id.push('-');
         id.push_str(status);
     }
