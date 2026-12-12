@@ -509,6 +509,32 @@ fn first_per_line_keeps_the_first_hit_of_each_matching_line() {
 }
 
 #[test]
+fn regex_matches_on_adjacent_lines_keep_their_own_start_lines() {
+    // ripgrep 可把相邻匹配行合并到一个报告。侧栏按命中起始行去重，不能整段共用一个行号。
+    for (source, pattern, expected) in [
+        ("abc abc\nabc\nabc\n", "^abc|abc$", vec![(1, 0..3), (1, 4..7), (2, 8..11), (3, 12..15)]),
+        ("x\ny\nx\ny", r"x\ny", vec![(1, 0..3), (3, 4..7)]),
+        ("中\n\n文\n", "^", vec![(1, 0..0), (2, 4..4), (3, 5..5), (4, 9..9)]),
+        ("中\n\n文", "$", vec![(1, 3..3), (2, 4..4), (3, 8..8)]),
+        ("a\na", "a*", vec![(1, 0..1), (2, 2..3)]),
+    ] {
+        let engine = compile(pattern, regex_options());
+        let all = engine.find_all(source.as_bytes());
+        assert_eq!(
+            all.iter().map(|hit| (hit.line.unwrap(), hit.range.clone())).collect::<Vec<_>>(),
+            expected, "{pattern:?}"
+        );
+        for limit in [1, 2, usize::MAX] {
+            assert_eq!(
+                engine.find_first_per_line(source.as_bytes(), limit),
+                CompiledQuery::first_hit_per_line(all.clone(), limit),
+                "{pattern:?} 取前 {limit} 行"
+            );
+        }
+    }
+}
+
+#[test]
 fn first_per_line_stops_once_it_has_enough_lines() {
     // 工作区的 200 条上限走的是这条早停：收满就不读文件剩余部分。
     let source = "a needle\n".repeat(500);

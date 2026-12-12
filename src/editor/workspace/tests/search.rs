@@ -3276,6 +3276,54 @@ async fn workspace_replace_defers_closed_file_writes_to_the_background(
     fs::remove_dir_all(root).expect("清理夹具");
 }
 
+#[gpui::test]
+fn workspace_replace_keeps_spaces_in_results_confirmation_and_disk_writes(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::i18n::I18nManager::init_with_language_id(cx, "zh-CN");
+        crate::theme::ThemeManager::init(cx);
+        crate::components::init(cx);
+    });
+    let root = super::tabs_sessions::review_workspace_fixture(cx, "replace-spaces");
+    let root = crate::file_url::canonical_path(&root);
+    let _config = crate::config::override_test_config_root(root.join("config"));
+    let opened = root.join("已打开.md");
+    let closed = root.join("未打开.md");
+    let unrelated = root.join("无关.md");
+    fs::write(&opened, "a bug here | bugs").unwrap();
+    fs::write(&closed, "debugger | a bug here").unwrap();
+    fs::write(&unrelated, "debugger | bugs").unwrap();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.open_workspace_file(opened.clone(), window, cx);
+        editor.new_workspace_document(window, cx);
+        editor.workspace.root = Some(root.clone());
+        editor.workspace.files_on_disk_root = Some(root.clone());
+        editor.workspace.files_on_disk = vec![opened.clone(), closed.clone(), unrelated.clone()];
+        editor.workspace.active_tab = WorkspaceTab::Search;
+        editor.workspace.search_scope = super::super::WorkspaceSearchScope::Workspace;
+        editor.workspace.search_query = " bug ".into();
+        editor.workspace.replace_query = " fixed ".into();
+        editor.schedule_workspace_search(cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.run_until_parked();
+    let (results, detail) = editor.update_in(cx, |editor, window, cx| {
+        let results = editor.workspace.search_results.iter()
+            .map(|hit| (hit.path.clone(), hit.match_range.clone()))
+            .collect::<Vec<_>>();
+        editor.request_replace_all_matches(cx);
+        let detail = editor.modal_spec().unwrap().detail.clone().unwrap();
+        editor.dismiss_modal(1, window, cx);
+        (results, detail)
+    });
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&unrelated).unwrap(), "debugger | bugs");
+    assert_eq!(fs::read_to_string(&closed).unwrap(), "debugger | a fixed here");
+    assert_eq!(fs::read_to_string(&opened).unwrap(), "a fixed here | bugs");
+    assert_eq!(detail.as_ref(), "「 bug 」 → 「 fixed 」\n共 2 处");
+    assert_eq!(results, vec![(opened, Some(1..6)), (closed, Some(12..17))]);
+}
+
 /// 「全部替换」的确认计数消费 cached_file_source（评审 1b0d669），执行走
 /// load_document：两边必须看同一批文件。不可无损写回的文件（坏 UTF-16）
 /// 计数与执行都不收——旧实现计数拿到 lossy 文本照常计数，执行却拒绝，

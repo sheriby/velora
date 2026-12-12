@@ -38,9 +38,9 @@ impl Editor {
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<Arc<Vec<SearchHit>>> {
-        let query = self.workspace.search_query.trim().to_string();
+        let query = &self.workspace.search_query;
         let options = self.search_options();
-        if query.is_empty() {
+        if is_blank_search_query(query) {
             self.workspace.document_matches = None;
             return None;
         }
@@ -48,13 +48,14 @@ impl Editor {
         if let Some(table) = self.workspace.document_matches.as_ref() {
             if table.identity == identity
                 && table.revision == revision
-                && table.query == query
+                && &table.query == query
                 && table.options == options
             {
                 return Some(table.hits.clone());
             }
         }
-        let compiled = super::CompiledQuery::compile(&query, options).ok()?;
+        let compiled = super::CompiledQuery::compile(query, options).ok()?;
+        let query = query.clone();
         self.document_match_scans
             .set(self.document_match_scans.get() + 1);
         // 引擎扫的是缓冲区这一份事实源，所以行号与字节区间和用户看到的文件一致。

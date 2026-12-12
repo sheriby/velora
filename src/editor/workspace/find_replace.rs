@@ -35,7 +35,7 @@ impl Editor {
             .as_ref()
             .is_some_and(|table| {
                 table.identity == self.buffer.identity()
-                    && table.query == self.workspace.search_query.trim()
+                    && table.query == self.workspace.search_query
                     && table.options == self.search_options()
             });
         let previous_range = same_query
@@ -46,7 +46,7 @@ impl Editor {
             self.workspace.document_active_range = None;
             self.workspace.document_active_index = None;
         }
-        let matcher = SearchMatcher::new(self.workspace.search_query.trim(), self.search_options());
+        let matcher = SearchMatcher::new(&self.workspace.search_query, self.search_options());
         // 模式编译失败：把引擎交回的原始诊断显示在搜索框下方，并**停止搜索**。
         // 旧行为是静默退化成字面量继续搜——用户以为在跑正则，实际搜的是另一回事。
         self.workspace.search_error = matcher.error_message().map(str::to_string);
@@ -421,7 +421,8 @@ impl Editor {
 
     pub(crate) fn refresh_document_find_after_edit(&mut self, cx: &mut Context<Self>) {
         if !self.workspace.is_open || self.workspace.active_tab != WorkspaceTab::Search
-            || self.workspace.search_scope != WorkspaceSearchScope::Document || self.workspace.search_query.trim().is_empty()
+            || self.workspace.search_scope != WorkspaceSearchScope::Document
+            || is_blank_search_query(&self.workspace.search_query)
         { return; }
         self.workspace.retire_search();
         self.defer_document_match_scan(cx);
@@ -438,7 +439,7 @@ impl Editor {
             let Ok(Some((source, query, options, identity, revision))) = editor.read_with(cx, |editor, _| {
                 (editor.workspace.is_open && editor.workspace.active_tab == WorkspaceTab::Search
                     && editor.workspace.search_scope == WorkspaceSearchScope::Document).then(|| (
-                    editor.buffer.text(), editor.workspace.search_query.trim().to_owned(), editor.search_options(),
+                    editor.buffer.text(), editor.workspace.search_query.clone(), editor.search_options(),
                     editor.buffer.identity(), editor.buffer.revision(),
                 ))
             }) else { return };
@@ -451,7 +452,7 @@ impl Editor {
             if let Err(error) = editor.update(cx, |editor, cx| {
                 let (source, query, hits) = result;
                 if editor.buffer.identity() != identity || editor.buffer.revision() != revision
-                    || editor.workspace.search_query.trim() != query || editor.search_options() != options
+                    || editor.workspace.search_query != query || editor.search_options() != options
                     || !editor.workspace.is_open || editor.workspace.active_tab != WorkspaceTab::Search
                     || editor.workspace.search_scope != WorkspaceSearchScope::Document { return; }
                 let hits = std::sync::Arc::new(hits);
@@ -675,7 +676,7 @@ impl Editor {
         let query = self.workspace.search_query.clone();
         let replacement = self.workspace.replace_query.clone();
         let options = self.search_options();
-        let matcher = SearchMatcher::new(query.trim(), options);
+        let matcher = SearchMatcher::new(&query, options);
         if matcher.is_empty() || matcher.error_message().is_some() {
             return;
         }
@@ -774,7 +775,7 @@ impl Editor {
             return 0;
         }
 
-        let matcher = SearchMatcher::new(self.workspace.search_query.trim(), self.search_options());
+        let matcher = SearchMatcher::new(&self.workspace.search_query, self.search_options());
         let replacement = self.workspace.replace_query.clone();
         let active_path = self.file_path.clone();
 
@@ -852,14 +853,10 @@ impl Editor {
             }
         }
         if !background_jobs.is_empty() {
-            let query = self.workspace.search_query.clone();
-            let options = self.search_options();
-            let replacement = replacement.clone();
             let weak_editor = cx.entity().downgrade();
             cx.spawn(
                 async move |_this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     let worker = cx.background_executor().spawn(async move {
-                        let matcher = SearchMatcher::new(query.trim(), options);
                         background_jobs
                             .into_iter()
                             .map(|path| {

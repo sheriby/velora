@@ -573,7 +573,7 @@ impl Editor {
         // 保留旧树直到新扫描落地，避免侧栏在扫描期间闪空。
         self.sync_workspace_file_tree_inner(true, cx);
         if self.workspace.active_tab == WorkspaceTab::Search
-            && !self.workspace.search_query.is_empty()
+            && !is_blank_search_query(&self.workspace.search_query)
         {
             self.schedule_workspace_search(cx);
         }

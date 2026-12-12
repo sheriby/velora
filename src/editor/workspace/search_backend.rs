@@ -35,7 +35,7 @@ impl SearchMatcher {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.query.trim().is_empty()
+        is_blank_search_query(&self.query)
     }
 
     /// 模式编译失败时引擎给的诊断原文（带出错列的 `^` 定位）。
@@ -79,7 +79,7 @@ impl SearchMatcher {
     /// 比较；大小写不敏感那档用标准的 `to_lowercase` 折叠，不再是手写的滑窗。
     pub(crate) fn matches_filename(&self, name: &str) -> bool {
         if self.options.fuzzy && !self.options.use_regex {
-            return !fuzzy_ranges_up_to(name, &self.query, 1).is_empty();
+            return first_fuzzy_range(name, &self.query).is_some();
         }
         if self.options.match_case {
             name.contains(&self.query)
@@ -95,33 +95,48 @@ thread_local! {
     static FUZZY_INDEX_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// fzf-style subsequence match: every query char must appear in order
-/// (case-insensitive); the returned range spans the first to last consumed
-/// char so the hit can be selected on jump.
-pub(crate) fn fuzzy_subsequence_ranges(line: &str, query: &str) -> Vec<Range<usize>> {
-    fuzzy_ranges_up_to(line, query, usize::MAX)
+fn fuzzy_letters(query: &str) -> impl Iterator<Item = char> + '_ {
+    query.chars().filter(|ch| !ch.is_whitespace()).flat_map(char::to_lowercase)
 }
 
-fn fuzzy_ranges_up_to(line: &str, query: &str, limit: usize) -> Vec<Range<usize>> {
-    let letters: Vec<_> = query.chars().filter(|ch| !ch.is_whitespace()).flat_map(char::to_lowercase).collect();
+/// 例如 İ 的小写有两个码点，先后顺序按展开后的码点算，选区仍覆盖原字符。
+fn folded_characters(line: &str) -> impl DoubleEndedIterator<Item = (char, Range<usize>)> + '_ {
+    line.char_indices().flat_map(|(offset, character)| {
+        #[cfg(test)]
+        FUZZY_STEPS.set(FUZZY_STEPS.get() + 1);
+        character.to_lowercase().map(move |folded| (folded, offset..offset + character.len_utf8()))
+    })
+}
+
+pub(super) fn first_fuzzy_range(line: &str, query: &str) -> Option<Range<usize>> {
+    let mut characters = folded_characters(line);
+    let mut letters = fuzzy_letters(query);
+    let first = letters.next()?;
+    let (_, mut range) = characters.find(|(folded, _)| *folded == first)?;
+    for required in letters {
+        let (_, next) = characters.find(|(folded, _)| *folded == required)?;
+        range.end = next.end;
+    }
+    Some(range)
+}
+
+pub(crate) fn fuzzy_subsequence_ranges(line: &str, query: &str) -> Vec<Range<usize>> {
+    let letters: Vec<_> = fuzzy_letters(query).collect();
     if letters.is_empty() {
         return Vec::new();
     }
     // 短查询只需保留每个后缀在右侧的最近终点，密集的相邻命中无需反复二分。
     const SHORT_QUERY: usize = 8;
-    if letters.len() <= SHORT_QUERY && limit == usize::MAX {
+    if letters.len() <= SHORT_QUERY {
         let mut ends = [0; SHORT_QUERY];
         let mut ranges = Vec::new();
-        for (offset, character) in line.char_indices().rev() {
-            #[cfg(test)]
-            FUZZY_STEPS.set(FUZZY_STEPS.get() + 1);
-            let folded = character.to_lowercase().next().unwrap_or(character);
-            // 从左到右更新，重复字符不能用同一字节补全两个位置。
+        for (folded, range) in folded_characters(line).rev() {
+            // 从左到右更新，重复字符不能用同一码点补全两个位置。
             for (index, &required) in letters.iter().enumerate() {
                 if folded == required {
-                    ends[index] = if index + 1 == letters.len() { offset + character.len_utf8() } else { ends[index + 1] };
+                    ends[index] = if index + 1 == letters.len() { range.end } else { ends[index + 1] };
                     if index == 0 && ends[0] != 0 {
-                        ranges.push(offset..ends[0]);
+                        ranges.push(range.start..ends[0]);
                     }
                 }
             }
@@ -130,7 +145,7 @@ fn fuzzy_ranges_up_to(line: &str, query: &str, limit: usize) -> Vec<Range<usize>
         return ranges;
     }
     let mut runs: Vec<(char, usize)> = Vec::new();
-    let mut positions = std::collections::HashMap::<char, Vec<Range<usize>>>::new();
+    let mut positions = std::collections::HashMap::<char, Vec<(usize, Range<usize>)>>::new();
     for required in letters {
         if let Some((previous, count)) = runs.last_mut() && required == *previous {
             *count += 1;
@@ -140,33 +155,28 @@ fn fuzzy_ranges_up_to(line: &str, query: &str, limit: usize) -> Vec<Range<usize>
         }
     }
     let Some((&(first, count), rest)) = runs.split_first() else { return Vec::new() };
-    for (offset, character) in line.char_indices() {
-        #[cfg(test)]
-        FUZZY_STEPS.set(FUZZY_STEPS.get() + 1);
-        let folded = character.to_lowercase().next().unwrap_or(character);
+    for (position, (folded, range)) in folded_characters(line).enumerate() {
         if let Some(indices) = positions.get_mut(&folded) {
-            indices.push(offset..offset + character.len_utf8());
+            indices.push((position, range));
         }
     }
     let Some(starts) = positions.get(&first) else { return Vec::new() };
     let mut ranges = Vec::new();
     // 同字符连续出现时直接取该游程的最后一项。不同起点可以有同一个终点，
     // 所有重叠结果仍按原文顺序登记。
-    for (index, start) in starts.iter().enumerate() {
-        let Some(last) = starts.get(index + count - 1) else { break };
-        let mut end = last.end;
+    for (index, (_, start)) in starts.iter().enumerate() {
+        let Some(mut last) = starts.get(index + count - 1) else { break };
         for (required, count) in rest {
             let Some(indices) = positions.get(required) else { return ranges };
             let next = indices.partition_point(|candidate| {
                 #[cfg(test)]
                 FUZZY_INDEX_PROBES.set(FUZZY_INDEX_PROBES.get() + 1);
-                candidate.start < end
+                candidate.0 <= last.0
             });
-            let Some(last) = indices.get(next + count - 1) else { return ranges };
-            end = last.end;
+            let Some(found) = indices.get(next + count - 1) else { return ranges };
+            last = found;
         }
-        ranges.push(start.start..end);
-        if ranges.len() == limit { break; }
+        ranges.push(start.start..last.1.end);
     }
     ranges
 }
@@ -569,24 +579,60 @@ pub(crate) fn is_code_file(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn fuzzy_search_matches_lowercase_expansions_in_original_byte_ranges() {
+        for (query, sample) in [
+            ("İ", "İ"),
+            ("İstanbul大学", "i\u{307}stanbul大学"),
+            ("i\u{307}stanbul大学", "İstanbul大学"),
+        ] {
+            let matcher = super::SearchMatcher::new(query, super::SearchOptions {
+                fuzzy: true,
+                ..Default::default()
+            });
+            let source = format!("甲{sample}乙");
+            let hits = matcher.find_all_in_text(&source);
+            assert_eq!(hits.len(), 1);
+            assert_eq!(&source[hits[0].range.clone()], sample);
+            assert_eq!(matcher.find_first_line_hits(&source, 1), hits);
+            assert!(matcher.matches_filename(sample));
+        }
+    }
+
+    #[test]
+    fn fuzzy_search_stops_at_the_requested_line_limit() {
+        let matcher = super::SearchMatcher::new("ab", super::SearchOptions {
+            fuzzy: true,
+            ..Default::default()
+        });
+        let source = "ab\n".repeat(4096);
+        super::FUZZY_STEPS.set(0);
+        let hits = matcher.find_first_line_hits(&source, 1);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].range, 0..2);
+        assert_eq!(super::FUZZY_STEPS.get(), 2, "已集满第一行仍在扫描后面的内容");
+    }
+
+    #[test]
     fn indexed_fuzzy_ranges_agree_with_greedy_matching_for_each_start() {
         for line in ["", "aaa", "aBa巴bA", "甲x甲乙中乙", "İi\u{307} İ", "aBbAaBbAaBbAaBbA"] {
             for query in ["", " a ", "aa", "aaa", "aba", "a巴a", "甲乙", "乙中乙", "İ", "abbaabbaa", "aaaaaaaaa"] {
                 let chars: Vec<_> = query.chars().filter(|ch| !ch.is_whitespace())
                     .flat_map(char::to_lowercase).collect();
                 let mut expected = Vec::new();
-                for (start, first) in line.char_indices() {
-                    if first.to_lowercase().next() != chars.first().copied() { continue; }
-                    let mut end = start + first.len_utf8();
-                    let mut rest = line.get(end..).unwrap().char_indices();
-                    let base = end;
+                let expanded: Vec<_> = line.char_indices().flat_map(|(start, character)| {
+                    character.to_lowercase().map(move |letter| (letter, start..start + character.len_utf8()))
+                }).collect();
+                for (index, (first, range)) in expanded.iter().enumerate() {
+                    if Some(first) != chars.first() { continue; }
+                    let mut end = range.end;
+                    let mut rest = expanded.iter().skip(index + 1);
                     if chars.iter().skip(1).all(|wanted| {
-                        rest.find(|(_, ch)| ch.to_lowercase().next() == Some(*wanted))
-                            .map(|(offset, ch)| end = base + offset + ch.len_utf8()).is_some()
-                    }) { expected.push(start..end); }
+                        rest.find(|(letter, _)| letter == wanted)
+                            .map(|(_, found)| end = found.end).is_some()
+                    }) { expected.push(range.start..end); }
                 }
                 assert_eq!(super::fuzzy_subsequence_ranges(line, query), expected, "{line} / {query}");
-                assert_eq!(super::fuzzy_ranges_up_to(line, query, 1), expected.into_iter().take(1).collect::<Vec<_>>());
+                assert_eq!(super::first_fuzzy_range(line, query), expected.into_iter().next());
             }
         }
     }

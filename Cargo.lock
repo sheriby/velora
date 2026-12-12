@@ -9012,6 +9012,7 @@ dependencies = [
  "icu_segmenter",
  "ignore",
  "markup5ever_rcdom 0.38.0+unofficial",
+ "memchr",
  "merman",
  "notify 6.1.1",
  "objc",

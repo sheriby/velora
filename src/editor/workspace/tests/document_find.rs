@@ -809,6 +809,49 @@ async fn audit_replace_cross_block_replace_then_close(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn literal_replace_all_keeps_spaces_entered_around_the_query(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let source = "debugger | a bug here | bugs";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    editor.update_in(cx, |editor, window, cx| {
+        editor.workspace.search_query = " bug ".into();
+        editor.workspace.replace_query = " fixed ".into();
+        assert_eq!(editor.replace_all_document_matches(window, cx), 1);
+        assert_eq!(editor.buffer.text(), "debugger | a fixed here | bugs");
+    });
+}
+
+#[gpui::test]
+fn regex_query_keeps_spaces_in_deferred_results_and_highlights(cx: &mut TestAppContext) {
+    init_review_workspace_app(cx);
+    let source = "debugger | a bug here | bugs";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.into(), None));
+    editor.update(cx, |editor, cx| {
+        editor.open_document_find(cx);
+        editor.workspace.search_use_regex = true;
+        editor.workspace.search_query = "b.g".into();
+        editor.schedule_workspace_search(cx);
+        assert_eq!(editor.document_matches(cx).unwrap().len(), 3);
+        editor.workspace.search_query = " b.g ".into();
+        editor.schedule_search(true, cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.run_until_parked();
+    editor.update_in(cx, |editor, window, cx| {
+        let start = source.find(" bug ").unwrap();
+        let expected = start..start + " bug ".len();
+        assert_eq!(editor.workspace.search_results.len(), 1);
+        assert_eq!(editor.workspace.search_results[0].source_range, Some(expected.clone()));
+        assert_eq!(editor.workspace.document_active_range, Some(expected.clone()));
+        let root = editor.document.first_root().unwrap();
+        assert_eq!(root.read(cx).search_highlight_ranges, vec![expected]);
+        editor.workspace.replace_query = " fixed ".into();
+        assert!(editor.replace_current_search_match(window, cx));
+        assert_eq!(editor.buffer.text(), "debugger | a fixed here | bugs");
+    });
+}
+
+#[gpui::test]
 async fn audit_replace_overlapping_fuzzy_replace_preserves_suffix(cx: &mut TestAppContext) {
     use super::super::{SearchMatcher, replace_in_source};
     init_review_workspace_app(cx);

@@ -31,7 +31,7 @@ impl Editor {
         // 键入时匹配表由防抖任务更新，重绘不能先行同步扫描新修订。
         if self.search_highlight_key.as_ref().is_some_and(|key|
             key.identity == self.buffer.identity() && key.revision == self.buffer.revision()
-                && key.query == self.workspace.search_query.trim() && key.options == self.search_options()
+                && key.query == self.workspace.search_query && key.options == self.search_options()
                 && key.visible != self.search_projection_window())
         {
             self.sync_document_search_highlights(cx);
@@ -39,7 +39,7 @@ impl Editor {
     }
 
     pub(crate) fn sync_document_search_highlights(&mut self, cx: &mut Context<Self>) {
-        let query = self.workspace.search_query.trim().to_string();
+        let query = &self.workspace.search_query;
         // 命中高亮有两个入口：搜索面板（原有的）与 vim 的 `/`。vim 只写
         // search_query / search_scope，不会把面板切到 Search，所以判据必须认它
         // 自己的 hlsearch——否则 `/` 的命中根本不画，`:noh` 也只是翻一个没人读的标志。
@@ -49,10 +49,10 @@ impl Editor {
                 .vim
                 .last_search
                 .as_ref()
-                .is_some_and(|search| search.query.trim() == query);
+                .is_some_and(|search| &search.query == query);
         let panel_shows_highlight =
             self.workspace.is_open && self.workspace.active_tab == WorkspaceTab::Search;
-        let active = !query.is_empty() && (panel_shows_highlight || vim_shows_highlight);
+        let active = !is_blank_search_query(query) && (panel_shows_highlight || vim_shows_highlight);
         let key = SearchHighlightKey {
             identity: self.buffer.identity(),
             revision: self.buffer.revision(),
@@ -548,7 +548,7 @@ impl Editor {
     pub(crate) fn refresh_workspace_file_consumers(&mut self, cx: &mut Context<Self>) {
         if (self.workspace.active_tab == WorkspaceTab::Search || self.workspace.search_pending)
             && self.workspace.search_scope == WorkspaceSearchScope::Workspace
-            && !self.workspace.search_query.is_empty()
+            && !is_blank_search_query(&self.workspace.search_query)
         {
             self.schedule_workspace_search(cx);
         }
