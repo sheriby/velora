@@ -1,4 +1,5 @@
 use super::*;
+use crate::components::markdown::inline::proportional_offset;
 
 impl ExpandedInlineProjection {
     // Projection is a temporary editing view over clean inline fragments. It
@@ -104,20 +105,12 @@ impl ExpandedInlineProjection {
                         kind: ExpandedInlineSegmentKind::FootnoteIdText,
                     });
                     for offset in 0..=fragment_len {
-                        let mapped = if fragment_len == 0 {
-                            0
-                        } else {
-                            (id_len * offset) / fragment_len
-                        };
+                        let mapped = proportional_offset(fragment_len, &footnote.id, offset);
                         clean_to_display_cursor[clean_range.start + offset] =
                             display_cursor + mapped;
                     }
                     for offset in 1..=id_len {
-                        let mapped = if id_len == 0 {
-                            0
-                        } else {
-                            (fragment_len * offset) / id_len
-                        };
+                        let mapped = proportional_offset(id_len, &fragment.text, offset);
                         display_to_clean.push(clean_range.start + mapped);
                     }
                     display_cursor += id_len;

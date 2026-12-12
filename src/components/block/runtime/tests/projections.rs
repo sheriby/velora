@@ -14,6 +14,31 @@ use gpui::{
 
 
 #[gpui::test]
+fn footnote_projection_keeps_the_caret_on_a_character_boundary(cx: &mut TestAppContext) {
+    let mut offsets = Vec::new();
+    for (source, ordinal, displayed, caret, expand) in [
+        ("[^中]", 12, "¹²", "¹".len(), true),
+        ("[^ab]", 1, "¹", "[^a".len(), false),
+    ] {
+        let block = cx.new(|cx| {
+            let mut title = InlineTextTree::from_markdown(source);
+            title.apply_footnote_reference_state(|_| Some((ordinal, 0)));
+            Block::with_record(cx, BlockRecord::new(BlockKind::Paragraph, title))
+        });
+        block.update(cx, |block, cx| {
+            block.sync_inline_projection_for_focus(!expand);
+            assert_eq!(block.display_text(), if expand { displayed } else { source });
+            block.move_to(caret, cx);
+            block.sync_inline_projection_for_focus(expand);
+            let text = block.display_text();
+            assert_eq!(text, if expand { source } else { displayed });
+            offsets.push((block.cursor_offset(), text.is_char_boundary(block.cursor_offset())));
+        });
+    }
+    assert_eq!(offsets, [("[^".len(), true), (0, true)]);
+}
+
+#[gpui::test]
 async fn enter_inside_projected_inline_code_inserts_hard_line_without_splitting(
     cx: &mut TestAppContext,
 ) {
