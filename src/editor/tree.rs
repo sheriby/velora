@@ -12,8 +12,17 @@ use gpui::*;
 
 use super::Editor;
 use super::document::{ChunkCursor, line_is_list_marker};
+use crate::components::markdown::is_toc_marker;
 use crate::components::serialize_table_markdown_lines;
 use crate::components::{Block, BlockKind, CalloutVariant, parse_standalone_image};
+
+fn is_toc_paragraph(block: &Block) -> bool {
+    // 显示文本会隐去转义与行内样式，只对看起来像目录的段落核对原写法。
+    block.kind() == BlockKind::Paragraph
+        && !block.is_source_raw_mode()
+        && is_toc_marker(block.render_cache.visible_text())
+        && is_toc_marker(&block.record.title_markdown())
+}
 
 // 计数器（测试）：结构重排时为 children 字段付出实体写的次数。叶子块
 // 没有子块，入口应当连 take 都不做。
@@ -324,7 +333,7 @@ impl DocumentTree {
         let block = visible.entity.read(cx);
         let is_paragraph = block.kind() == BlockKind::Paragraph;
         let dynamic_height = has_dynamic_row_height(block);
-        let is_toc = is_paragraph && block.display_text().trim().eq_ignore_ascii_case("[toc]");
+        let is_toc = is_toc_paragraph(block);
         let had_toc = is_paragraph && !block.toc_entries.is_empty();
         let source_document_lines = block.source_document_line_count();
         // kind 可推导的字段也要跟上：段首打 `# `/`- `/`> ` 是**同一个实体**就地
@@ -1381,9 +1390,7 @@ impl DocumentTree {
                         .is_some_and(|text| text.is_empty())
                         && block_ref.children.is_empty(),
                     title_visible.is_some() && !block_ref.toc_entries.is_empty(),
-                    title_visible
-                        .as_deref()
-                        .is_some_and(|text| text.trim().eq_ignore_ascii_case("[toc]")),
+                    is_toc_paragraph(block_ref),
                     has_dynamic_row_height(block_ref),
                     block_ref.record.list_start,
                     block_ref.source_document_line_count(),

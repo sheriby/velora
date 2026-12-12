@@ -27,6 +27,7 @@ use crate::components::markdown::image::{
 use crate::components::markdown::inline::{
     AnnotationGroupId, CriticMarkupKind, is_single_inline_dollar, looks_like_currency_between,
 };
+use crate::components::markdown::is_toc_marker;
 use crate::components::BlockKind;
 pub(super) use crate::components::{
     display_math_font_size, inline_math_font_size, is_mermaid_info_string, parse_display_math_source,
@@ -102,7 +103,7 @@ fn render_html_document(
     )
 }
 
-fn markdown_options() -> Options {
+pub(crate) fn markdown_options() -> Options {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
     options.insert(Options::ENABLE_FOOTNOTES);
@@ -115,23 +116,13 @@ fn markdown_options() -> Options {
 /// 文档开头的 YAML front matter（`---` 围栏对）不进 pulldown：转成 GitHub 风格的
 /// key/value 表后从正文剥掉，否则 `---` 会被拆成分隔线/ Setext 下划线、YAML 正文
 /// 被拆成段落和列表。关闭围栏只认 `---`，与编辑器导入的判定保持一致。
-fn split_front_matter(markdown: &str) -> Option<(String, &str)> {
+fn split_front_matter(markdown: &str) -> Option<(&str, &str)> {
     let mut lines = markdown.split_inclusive('\n');
-    let opening = lines.next()?;
-    if !crate::components::markdown::frontmatter::is_front_matter_fence_line(opening) {
-        return None;
-    }
-    let mut consumed = opening.len();
-    let mut body = String::new();
-    for line in lines {
-        if crate::components::markdown::frontmatter::is_front_matter_fence_line(line) {
-            consumed += line.len();
-            return Some((front_matter_table_html(&body), &markdown[consumed..]));
-        }
-        consumed += line.len();
-        body.push_str(line);
-    }
-    None
+    let close = crate::components::markdown::frontmatter::front_matter_closing_line(lines.clone())?;
+    let start = lines.next()?.len();
+    let end = start + lines.by_ref().take(close - 1).map(str::len).sum::<usize>();
+    let after_fence = end + lines.next()?.len();
+    Some((markdown.get(start..end)?, markdown.get(after_fence..)?))
 }
 
 /// 把 front matter 主体渲染成两列表格；行解析与编辑器属性卡共用
@@ -139,7 +130,11 @@ fn split_front_matter(markdown: &str) -> Option<(String, &str)> {
 fn front_matter_table_html(body: &str) -> String {
     let rows = crate::components::markdown::frontmatter::parse_front_matter_rows(body);
     if rows.is_empty() {
-        return String::new();
+        if body.trim().is_empty() {
+            return String::new();
+        }
+        // 与属性卡相同，不透明元数据没有可展示的属性时仍要保留原文。
+        return format!("<pre class=\"vlt-front-matter\">{}</pre>\n", css::escape_html(body));
     }
     let mut html = String::from("<div class=\"vlt-front-matter\"><table><tbody>\n");
     for (key, values) in &rows {
@@ -218,7 +213,7 @@ fn heading_separators_for_parse(body: &str) -> Cow<'_, str> {
 
 fn render_browser_html_body(markdown: &str, theme: &Theme, base_dir: Option<&Path>, critic_markup: bool) -> String {
     let (front_matter_html, body) = match split_front_matter(markdown) {
-        Some((table, rest)) => (table, rest),
+        Some((metadata, rest)) => (front_matter_table_html(metadata), rest),
         None => (String::new(), markdown),
     };
     let parse_body = heading_separators_for_parse(body);
@@ -291,14 +286,16 @@ pub(crate) fn heading_slug(text: &str) -> Option<String> {
 /// slug 去重规则与 GitHub 相同：第二次出现追加 `-1`、`-2`……
 pub(crate) fn unique_heading_slug(slug: Option<String>, seen: &mut HashMap<String, usize>) -> Option<String> {
     let base = slug?;
-    let count = seen.entry(base.clone()).or_insert(0usize);
-    let result = if *count == 0 {
-        base.clone()
-    } else {
-        format!("{base}-{count}")
-    };
-    *count += 1;
-    Some(result)
+    let mut suffix = seen.get(&base).copied().unwrap_or(0);
+    let mut slug = base.clone();
+    while seen.contains_key(&slug) {
+        suffix += 1;
+        slug = format!("{base}-{suffix}");
+    }
+    // 生成的名称也可能是后续标题的原名，必须和原名共用已占用表。
+    seen.insert(base, suffix);
+    seen.entry(slug.clone()).or_insert(0);
+    Some(slug)
 }
 
 #[derive(Clone, Debug)]
@@ -386,6 +383,9 @@ struct Recon {
     /// `positions[i]` = `text[i]` 这个字节在原文里的全局偏移。
     positions: Vec<usize>,
     critic_scopes: Vec<(usize, Option<CriticScope>)>,
+    // 代码跨度和行内 HTML 不参加公式扫描，但它们仍会占据段首和尾文。
+    first_literal: Option<usize>,
+    last_literal: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -397,6 +397,11 @@ struct CriticScope {
 impl Recon {
     fn is_blank(&self) -> bool {
         self.text.trim().is_empty()
+    }
+
+    fn has_content_after(&self, cursor: usize) -> bool {
+        self.last_literal.is_some_and(|offset| offset >= cursor)
+            || self.text.get(cursor..).is_some_and(|text| !text.trim().is_empty())
     }
 
     fn global_start(&self, index: usize) -> Option<usize> {
@@ -424,8 +429,6 @@ impl Recon {
     }
 }
 
-/// `group` 必须包含配对的 Start/End 事件：Start 的 range.start 是段首锚点，
-/// 用来接住「段落第一个字符是被转义标记的前导反斜杠」这种情况。
 /// 形状探针：一次导出里 recon 的全量重建次数（未闭合 `$$` 并段曾每段重建）。
 #[cfg(test)]
 mod probe {
@@ -448,14 +451,17 @@ fn build_recon(body: &str, group: &[(Event<'_>, Range<usize>)], critic_markup: b
     let mut bytes = Vec::new();
     let mut positions: Vec<usize> = Vec::new();
     let mut last_end: Option<usize> = group.first().map(|(_, range)| range.start);
-    let root_scope = group.first().map(|(_, range)| CriticScope {
-        event_index: 0,
+    // 紧凑列表项的连续行内事件没有 Paragraph 外壳，作用域到最后一个事件为止。
+    let root_scope = group.last().map(|(_, range)| CriticScope {
+        event_index: group.len(),
         source_end: range.end,
     });
     let mut critic_scopes = Vec::new();
     let mut scope_stack = Vec::new();
+    let mut first_literal = None;
+    let mut last_literal = None;
 
-    for (event_index, (event, range)) in group.iter().enumerate().skip(1) {
+    for (event_index, (event, range)) in group.iter().enumerate() {
         if critic_markup {
             match event {
                 Event::Start(tag) => {
@@ -494,6 +500,8 @@ fn build_recon(body: &str, group: &[(Event<'_>, Range<usize>)], critic_markup: b
                 // 代码跨度与内联 HTML 是公式/高亮扫描的屏障：内容不进 recon，
                 // 只推进游标。这正是「代码里的 `$` 不再被当公式」的实现点。
                 push_recon_gap(body, &mut bytes, &mut positions, last_end, range.start);
+                first_literal.get_or_insert(bytes.len());
+                last_literal = Some(bytes.len());
                 last_end = Some(range.end);
             }
             _ => {}
@@ -504,6 +512,8 @@ fn build_recon(body: &str, group: &[(Event<'_>, Range<usize>)], critic_markup: b
         text: String::from_utf8_lossy(&bytes).into_owned(),
         positions,
         critic_scopes,
+        first_literal,
+        last_literal,
     }
 }
 
@@ -1021,15 +1031,27 @@ fn is_escaped_ascii(line: &str, index: usize) -> bool {
 /// 事件流分发描述：先按不可变借用取出需要的信息，再调用会改 self 的方法，
 /// 避免 match  scrutinee 借用与 &mut self 冲突。
 enum Dispatch {
-    IndentedCode,
-    Mermaid,
+    CodeBlock,
     BlockQuote(Option<BlockQuoteKind>),
     Paragraph,
     Heading(HeadingLevel),
     TableCell,
-    ListItem,
+    TightItemContent,
     HtmlBlock,
     Pass,
+}
+
+fn is_inline_event(event: &Event<'_>) -> bool {
+    let tag = match event {
+        Event::Start(tag) => tag.to_end(),
+        Event::End(tag) => *tag,
+        _ => return !matches!(event, Event::Rule | Event::TaskListMarker(_)),
+    };
+    matches!(
+        tag,
+        TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Superscript
+            | TagEnd::Subscript | TagEnd::Link | TagEnd::Image
+    )
 }
 
 struct ExportRewriter<'a> {
@@ -1071,38 +1093,43 @@ impl<'a> ExportRewriter<'a> {
         }
     }
 
-    /// 缩进代码块里其实是显示公式时按公式渲染；不是就交回普通那条路（返回 `None`）。
-    ///
+    fn rewrite_code_block(&self, start: usize, output: &mut Vec<Event<'a>>) -> usize {
+        let end = self.group_end(start, |event| matches!(event, Event::End(TagEnd::CodeBlock)));
+        let group = self.events.get(start..end).unwrap_or_default();
+        // 跨行的源码范围包含引用和列表前缀，只有 pulldown 给出的文本才是代码本身。
+        let content = || {
+            group.iter()
+                .filter_map(|(event, _)| match event {
+                    Event::Text(text) => Some(text.as_ref()),
+                    _ => None,
+                })
+                .collect::<String>()
+        };
+        if let Some((Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))), _)) = group.first()
+            && is_mermaid_info_string(Some(info.as_ref()))
+        {
+            self.rewrite_mermaid_block(info.trim(), &content(), output);
+        } else if matches!(group.first(), Some((Event::Start(Tag::CodeBlock(CodeBlockKind::Indented)), _)))
+            && let Some(segments) = crate::components::latex::parse_display_math_segments(&content())
+        {
+            self.rewrite_indented_math_block(segments, output);
+        } else {
+            output.extend(group.iter().map(|(event, _)| event.clone()));
+        }
+        end - start
+    }
+
     /// 块模型认「任意缩进的 `$$…$$` 块」是公式（`components::latex::parse_display_math_segments`：
     /// 人们常把公式写在 4 空格缩进里，Typora 粘过来的文档尤其多），而 pulldown 先把它读成
     /// **缩进代码块**——不在这里接住，同一段 `$$` 界面是公式、导出是
     /// `<pre><code>$$…$$</code></pre>`。
     fn rewrite_indented_math_block(
         &self,
-        start: usize,
+        segments: Vec<crate::components::latex::DisplayMathSegment>,
         output: &mut Vec<Event<'a>>,
-    ) -> Option<usize> {
-        let end = self.group_end(start, |event| matches!(event, Event::End(TagEnd::CodeBlock)));
-        let mut content_start = usize::MAX;
-        let mut content_end = 0usize;
-        for (event, range) in &self.events[start..end] {
-            if matches!(event, Event::Text(_)) {
-                content_start = content_start.min(range.start);
-                content_end = content_end.max(range.end);
-            }
-        }
-        if content_start > content_end {
-            return None;
-        }
-        let body = self.body.get(content_start..content_end)?;
-        let lines = body
-            .trim_matches('\n')
-            .split('\n')
-            .map(str::to_string)
-            .collect::<Vec<_>>();
+    ) {
         // 分段表而不是「第一个公式」视图：`$$…$$` 之后的文字与同块里的第二条公式都要
         // 留在导出里，与阅读视图 `render_math_content` 消费同一份分段。
-        let segments = crate::components::latex::parse_display_math_segments(&lines.join("\n"))?;
         for segment in segments {
             match segment {
                 crate::components::latex::DisplayMathSegment::Formula { raw, body } => {
@@ -1132,7 +1159,6 @@ impl<'a> ExportRewriter<'a> {
                 }
             }
         }
-        Some(end - start)
     }
 
     /// 一段孤立的 markdown 走行内管线，产物连 `<p>` 一起返回：与顶格 `$$…$$ 尾文`
@@ -1143,8 +1169,12 @@ impl<'a> ExportRewriter<'a> {
                 .into_offset_iter()
                 .collect();
         sanitize_url_events(&mut events, self.base_dir);
+        let rewriter = ExportRewriter::new(
+            markdown, &events, Vec::new(), self.theme, self.base_dir, self.critic_markup,
+        );
+        let rewritten = rewriter.walk_group(&events, &[], 0, markdown.len());
         let mut fragment = String::new();
-        html::push_html(&mut fragment, events.into_iter().map(|(event, _)| event));
+        html::push_html(&mut fragment, rewritten.into_iter());
         fragment
     }
 
@@ -1153,33 +1183,22 @@ impl<'a> ExportRewriter<'a> {
         let mut index = 0usize;
         while index < self.events.len() {
             let dispatch = match &self.events[index].0 {
-                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
-                    if is_mermaid_info_string(Some(info.as_ref())) =>
-                {
-                    Dispatch::Mermaid
-                }
-                Event::Start(Tag::CodeBlock(CodeBlockKind::Indented)) => Dispatch::IndentedCode,
+                Event::Start(Tag::CodeBlock(_)) => Dispatch::CodeBlock,
                 Event::Start(Tag::BlockQuote(kind)) => Dispatch::BlockQuote(*kind),
                 Event::Start(Tag::Paragraph) => Dispatch::Paragraph,
                 Event::Start(Tag::Heading { level, .. }) => Dispatch::Heading(*level),
                 Event::Start(Tag::TableCell) => Dispatch::TableCell,
-                Event::Start(Tag::Item) => Dispatch::ListItem,
                 Event::Start(Tag::HtmlBlock) => Dispatch::HtmlBlock,
+                event if is_inline_event(event) => Dispatch::TightItemContent,
                 _ => Dispatch::Pass,
             };
             let consumed = match dispatch {
-                Dispatch::Mermaid => self.rewrite_mermaid_block(index, &mut output),
-                Dispatch::IndentedCode => self
-                    .rewrite_indented_math_block(index, &mut output)
-                    .unwrap_or_else(|| {
-                        output.extend(self.transform_event(self.events[index].0.clone()));
-                        1
-                    }),
+                Dispatch::CodeBlock => self.rewrite_code_block(index, &mut output),
                 Dispatch::BlockQuote(kind) => self.rewrite_blockquote(index, kind, &mut output),
                 Dispatch::Paragraph => self.rewrite_paragraph(index, &mut output),
                 Dispatch::Heading(level) => self.rewrite_heading(index, level, &mut output),
                 Dispatch::TableCell => self.rewrite_table_cell(index, &mut output),
-                Dispatch::ListItem => self.rewrite_item(index, &mut output),
+                Dispatch::TightItemContent => self.rewrite_item(index, &mut output),
                 Dispatch::HtmlBlock => self.rewrite_html_block(index, &mut output),
                 Dispatch::Pass => {
                     output.extend(self.transform_event(self.events[index].0.clone()));
@@ -1346,27 +1365,7 @@ impl<'a> ExportRewriter<'a> {
         }
     }
 
-    fn rewrite_mermaid_block(&self, start: usize, output: &mut Vec<Event<'a>>) -> usize {
-        let end = self.group_end(start, |event| matches!(event, Event::End(TagEnd::CodeBlock)));
-        let info = match &self.events[start].0 {
-            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
-                info.as_ref().trim().to_string()
-            }
-            _ => return 1,
-        };
-        let mut content_start = usize::MAX;
-        let mut content_end = 0usize;
-        for (event, range) in &self.events[start..end] {
-            if matches!(event, Event::Text(_)) {
-                content_start = content_start.min(range.start);
-                content_end = content_end.max(range.end);
-            }
-        }
-        let content = if content_start <= content_end {
-            self.body.get(content_start..content_end).unwrap_or_default()
-        } else {
-            ""
-        };
+    fn rewrite_mermaid_block(&self, info: &str, content: &str, output: &mut Vec<Event<'a>>) {
         let body = content.trim_matches(|ch| ch == '\n' || ch == '\r');
         match render_mermaid_to_svg_for_theme(body, self.theme.is_dark()) {
             Ok(svg) => {
@@ -1385,7 +1384,6 @@ impl<'a> ExportRewriter<'a> {
                 ))));
             }
         }
-        end - start
     }
 
     fn rewrite_blockquote(
@@ -1413,72 +1411,42 @@ impl<'a> ExportRewriter<'a> {
     /// 「标题段 + 正文段」。
     fn rewrite_alert_blockquote(&mut self, start: usize, output: &mut Vec<Event<'a>>) -> usize {
         let next = start + 1;
-        let Some(Event::Start(Tag::Paragraph)) = self.events.get(next).map(|(event, _)| event)
-        else {
+        let Some((Event::Start(Tag::Paragraph), paragraph)) = self.events.get(next) else {
             output.push(self.events[start].0.clone());
             return 1;
         };
         let paragraph_end =
             self.group_end(next, |event| matches!(event, Event::End(TagEnd::Paragraph)));
         let group = &self.events[next..paragraph_end];
-        let recon = build_recon(self.body, group, self.critic_markup);
-        let Some((alert_kind, marker_end)) = parse_alert_marker(&recon.text) else {
+        // 代码跨度和行内 HTML 不在 recon 里，标题与正文边界必须取自原始事件。
+        let Some((alert_kind, marker_end)) = self.body.get(paragraph.clone()).and_then(parse_alert_marker)
+        else {
             output.push(self.events[start].0.clone());
             return 1;
         };
 
-        output.push(Event::Start(Tag::BlockQuote(Some(alert_kind))));
-
+        let recon = build_recon(self.body, group, self.critic_markup);
         let spans = detect_inline_spans(&recon, 0);
         let replacements = self.materialize_spans_all(&spans, &recon);
         let inner = group_inner(group);
-
-        let title_end_recon = recon
-            .text
-            .get(marker_end..)
-            .and_then(|rest| rest.find('\n'))
-            .map(|offset| marker_end + offset)
-            .unwrap_or(recon.text.len());
-        let title_text = recon
-            .text
-            .get(marker_end..title_end_recon)
-            .unwrap_or_default()
-            .trim();
-
-        if title_text.is_empty() {
-            output.push(Event::Html(CowStr::from(format!(
-                "<p class=\"markdown-alert-title\">{}</p>",
-                css::escape_html(alert_title(alert_kind))
-            ))));
+        let line_break = inner.iter().find_map(|(event, range)| {
+            matches!(event, Event::SoftBreak | Event::HardBreak).then_some(range)
+        });
+        let title_end = line_break.map_or(paragraph.end, |range| range.start);
+        let title = self.body.get(paragraph.start + marker_end..title_end).unwrap_or_default();
+        output.push(Event::Start(Tag::BlockQuote(Some(alert_kind))));
+        output.push(Event::Html(CowStr::from("<p class=\"markdown-alert-title\">")));
+        if title.trim().is_empty() {
+            output.push(Event::Text(CowStr::from(alert_title(alert_kind))));
         } else {
-            let title_start = trim_start_recon(&recon.text, marker_end, title_end_recon);
-            let title_floor = recon.global_start(title_start).unwrap_or(0);
-            let title_end_trimmed = trim_end_recon(&recon.text, marker_end, title_end_recon);
-            let title_ceiling = recon
-                .global_end(title_end_trimmed)
-                .unwrap_or(title_floor + 1);
-            output.push(Event::Html(CowStr::from(
-                "<p class=\"markdown-alert-title\">",
-            )));
-            output.extend(self.walk_group(inner, &replacements, title_floor, title_ceiling));
-            output.push(Event::Html(CowStr::from("</p>")));
+            let floor = title_end - title.trim_start().len();
+            output.extend(self.walk_group(inner, &replacements, floor, floor + title.trim().len()));
         }
+        output.push(Event::Html(CowStr::from("</p>")));
 
-        let body_start_recon = if recon.text.get(title_end_recon..title_end_recon + 1) == Some("\n") {
-            title_end_recon + 1
-        } else {
-            title_end_recon
-        };
-        let body_rest = recon.text.get(body_start_recon..).unwrap_or_default();
-        if !body_rest.trim().is_empty() {
-            let body_floor = recon.global_start(body_start_recon).unwrap_or(0);
-            let body_ceiling = inner
-                .iter()
-                .map(|(_, range)| range.end)
-                .max()
-                .unwrap_or(self.body.len());
+        if let Some(line_break) = line_break {
             output.push(Event::Html(CowStr::from("<p>")));
-            output.extend(self.walk_group(inner, &replacements, body_floor, body_ceiling));
+            output.extend(self.walk_group(inner, &replacements, line_break.end, paragraph.end));
             output.push(Event::Html(CowStr::from("</p>")));
         }
 
@@ -1490,19 +1458,14 @@ impl<'a> ExportRewriter<'a> {
         self.process_content_group(start, end, output, true)
     }
 
-    /// 紧凑列表项的内容直接挂在 `Event::Start(Tag::Item)` 下（pulldown 不为紧凑
-    /// 项发 Paragraph 事件），不按段落处理的话公式/高亮在 `- item $x$` 里会失效。
+    /// 紧凑列表项没有 Paragraph 外壳，只收连续行内事件。嵌套标题、围栏和子列表
+    /// 仍由主循环分派，否则会漏掉标题 id，还会让后续标题拿到前一个标题的锚点。
     fn rewrite_item(&mut self, start: usize, output: &mut Vec<Event<'a>>) -> usize {
-        let end = self.group_end(start, |event| matches!(event, Event::End(TagEnd::Item)));
-        let has_paragraph = self.events[start + 1..end]
+        let count = self.events.get(start..).unwrap_or_default()
             .iter()
-            .any(|(event, _)| matches!(event, Event::Start(Tag::Paragraph)));
-        if has_paragraph {
-            // 宽松列表：子段落会各自走 Paragraph 分发，Item 标签原样透传。
-            output.push(self.events[start].0.clone());
-            return 1;
-        }
-        self.process_content_group(start, end, output, false)
+            .take_while(|(event, _)| is_inline_event(event))
+            .count();
+        self.process_content_group(start, start + count, output, false)
     }
 
     /// HTML 块在 pulldown 里是「每行一个 `Event::Html`」；必须整块合并后再净化，
@@ -1539,12 +1502,18 @@ impl<'a> ExportRewriter<'a> {
     ) -> usize {
         let group = &self.events[start..end];
         let recon = build_recon(self.body, group, self.critic_markup);
+        let ceiling = group.last().map_or(self.body.len(), |(_, range)| range.end);
 
         if recon.is_blank() {
-            output.extend(self.walk_group(group, &[], 0, self.body.len()));
+            output.extend(self.walk_group(group, &[], 0, ceiling));
             return end - start;
         }
-        if is_paragraph && recon.text.trim() == "[TOC]" {
+        // recon 会略去代码跨度和行内标签；占位符必须独占源码段落，且不能是引用式链接。
+        if is_paragraph
+            && is_toc_marker(&recon.text)
+            && group.first().and_then(|(_, range)| self.body.get(range.clone())).is_some_and(is_toc_marker)
+            && group_inner(group).iter().all(|(event, _)| matches!(event, Event::Text(_)))
+        {
             output.extend(self.toc_events());
             return end - start;
         }
@@ -1558,7 +1527,8 @@ impl<'a> ExportRewriter<'a> {
         // 段首 `$$` 在本段没闭合：向后并段直到找到闭合的 `$$`（Typora 粘贴里
         // 块中留空行的写法）。失败则按普通段落继续，绝不吞内容。
         if is_paragraph
-            && recon.text.trim_start().starts_with("$$")
+            && recon.text.get(..recon.first_literal.unwrap_or(recon.text.len()))
+                .is_some_and(crate::components::latex::starts_display_math_block)
             && display_spans.is_empty()
             && let Some(merged_end) = self.merge_display_paragraphs(start, end)
             && self.emit_merged_display(start, merged_end, output)
@@ -1568,23 +1538,12 @@ impl<'a> ExportRewriter<'a> {
 
         // 段首被完整块级公式占据：公式出 `<div>`，剩余文字单独成段（内容不丢）。
         if let Some((prefix_count, cursor)) = Self::leading_display_prefix(&display_spans, &recon) {
-            let remainder = recon.text.get(cursor..).unwrap_or_default();
-            let has_remainder = !remainder.trim().is_empty();
-            if !is_paragraph {
-                // 紧凑列表项里块级公式仍要包在 <li> 内，否则 `<ul>` 直接套 `<div>`。
-                output.push(group[0].0.clone());
-            }
             for span in display_spans.iter().take(prefix_count) {
                 self.push_display_block(span, &recon, output);
             }
-            if has_remainder {
+            if recon.has_content_after(cursor) {
                 let floor = recon.global_end(cursor).unwrap_or(0);
-                let inner = group_inner(group);
-                let ceiling = inner
-                    .iter()
-                    .map(|(_, range)| range.end)
-                    .max()
-                    .unwrap_or(self.body.len());
+                let inner = if is_paragraph { group_inner(group) } else { group };
                 let tail_spans: Vec<&DetectedSpan> =
                     spans.iter().filter(|span| span.start >= cursor).collect();
                 let replacements = self.materialize_spans(&tail_spans, &recon);
@@ -1596,14 +1555,11 @@ impl<'a> ExportRewriter<'a> {
                     output.push(Event::Html(CowStr::from("</p>")));
                 }
             }
-            if !is_paragraph {
-                output.push(group[group.len() - 1].0.clone());
-            }
             return end - start;
         }
 
         let replacements = self.materialize_spans_all(&spans, &recon);
-        output.extend(self.walk_group(group, &replacements, 0, self.body.len()));
+        output.extend(self.walk_group(group, &replacements, 0, ceiling));
         end - start
     }
 
@@ -1612,14 +1568,10 @@ impl<'a> ExportRewriter<'a> {
         display_spans: &[&DetectedSpan],
         recon: &Recon,
     ) -> Option<(usize, usize)> {
-        let first = *display_spans.first()?;
-        if !recon.text.get(..first.start)?.trim().is_empty() {
-            return None;
-        }
         let mut count = 0usize;
         let mut cursor = 0usize;
         for span in display_spans {
-            if span.start < cursor {
+            if span.start < cursor || recon.first_literal.is_some_and(|offset| offset <= span.start) {
                 break;
             }
             if !recon.text.get(cursor..span.start)?.trim().is_empty() {
@@ -1628,7 +1580,7 @@ impl<'a> ExportRewriter<'a> {
             cursor = span.end;
             count += 1;
         }
-        Some((count, cursor))
+        (count > 0).then_some((count, cursor))
     }
 
     fn push_display_block(&self, span: &DetectedSpan, recon: &Recon, output: &mut Vec<Event<'a>>) {
@@ -1737,7 +1689,7 @@ impl<'a> ExportRewriter<'a> {
             kind: SpanKind::Display,
         };
         self.push_display_block(&span, &recon, output);
-        if recon.text.get(span_end..).unwrap_or_default().trim().is_empty() {
+        if !recon.has_content_after(span_end) {
             return true;
         }
         let floor = recon.global_end(span_end).unwrap_or(self.body.len());
@@ -2085,7 +2037,7 @@ fn alert_title(kind: BlockQuoteKind) -> &'static str {
     }
 }
 
-/// recon 文本开头是否是 `[!TYPE]` 告警标记；返回类型与标记结束的 recon 偏移。
+/// 段落源码开头是否是 `[!TYPE]` 告警标记；返回类型与标记结束的段内偏移。
 /// 与 pulldown 的 `scan_blockquote_tag` 对齐：大小写不敏感、`]` 后必须紧跟空白
 /// 或行尾——差别只在「同行还有自定义标题」时 pulldown 放弃、我们接住。
 fn parse_alert_marker(text: &str) -> Option<(BlockQuoteKind, usize)> {
@@ -2114,17 +2066,6 @@ fn parse_alert_marker(text: &str) -> Option<(BlockQuoteKind, usize)> {
         }
     }
     None
-}
-
-/// recon 偏移 → 去掉首尾空白后的真实内容边界（标题/正文切分用）。
-fn trim_start_recon(text: &str, from: usize, to: usize) -> usize {
-    let slice = text.get(from..to).unwrap_or_default();
-    from + (slice.len() - slice.trim_start().len())
-}
-
-fn trim_end_recon(text: &str, from: usize, to: usize) -> usize {
-    let slice = text.get(from..to).unwrap_or_default();
-    from + slice.trim_end().len()
 }
 
 /// 导出能内联的本地图片格式 = `gpui::Img::extensions()`（真正把这张图解码画出来的

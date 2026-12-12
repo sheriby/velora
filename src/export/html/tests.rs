@@ -725,7 +725,12 @@ mod tests {
         let source = concat!(
             "---\n",
             "name: triton-ascend-coder\n",
+            "\n",
             "temperature: 0.1\n",
+            "description: |\n",
+            "  第一段\n",
+            "\n",
+            "  第二段\n",
             "skills:\n",
             "  - op-task-extractor\n",
             "  - kernel-designer\n",
@@ -738,11 +743,64 @@ mod tests {
         assert!(html.contains("vlt-front-matter"));
         assert!(html.contains("<th>name</th><td>triton-ascend-coder</td>"));
         assert!(html.contains("<th>temperature</th><td>0.1</td>"));
+        assert!(body_only(&html).contains("<li>第一段</li><li>第二段</li>"));
         assert!(html.contains("<li>op-task-extractor</li>"));
         assert!(html.contains("<li>kernel-designer</li>"));
         // 围栏不能漏进 pulldown，否则会被拆成分隔线；正文照常渲染。
         assert!(!html.contains("<hr"));
         assert!(html.contains("<h1 id=\"body\">Body</h1>"), "actual: {html}");
+    }
+
+    #[test]
+    fn opening_thematic_break_preserves_following_headings_in_export() {
+        let source = "---\n\n# 会议纪要\n\n正文\n\n---\n\n尾部";
+        let html = render_html(source, &Theme::default_theme(), "会议纪要");
+        let body = body_only(&html);
+        assert!(body.contains("<h1 id=\"会议纪要\">会议纪要</h1>"), "{body}");
+        assert!(body.contains("<p>正文</p>"), "{body}");
+        assert_eq!(super::super::heading_line_for_anchor(source, "会议纪要"), Some(2));
+    }
+
+    #[test]
+    fn prose_colons_between_rules_preserve_links_and_heading_anchors() {
+        let source = "---\n\n# 资料\n\n[官网](https://example.org)\n\n---\n\n正文";
+        let html = render_html(source, &Theme::default_theme(), "资料");
+        let body = body_only(&html);
+        assert!(body.contains("<h1 id=\"资料\">资料</h1>"), "{body}");
+        assert!(body.contains("href=\"https://example.org\""), "{body}");
+        assert_eq!(super::super::heading_line_for_anchor(source, "资料"), Some(2));
+    }
+
+    #[test]
+    fn opaque_front_matter_keeps_its_text_when_it_has_no_displayable_properties() {
+        for (text, expected) in [
+            ("https://example.org", "https://example.org"),
+            ("[官网](https://example.org)", "[官网](https://example.org)"),
+            ("<note>文本 & 数据</note>", "&lt;note&gt;文本 &amp; 数据&lt;/note&gt;"),
+        ] {
+            let source = format!("---\n{text}\n---\n正文");
+            let html = render_html(&source, &Theme::default_theme(), "资料");
+            let body = body_only(&html);
+            assert!(body.contains(expected), "{body}");
+            assert!(body.contains("<p>正文</p>"));
+        }
+    }
+
+    #[test]
+    fn heading_slugs_reserve_numbered_names_in_document_order() {
+        for (headings, expected) in [
+            (["A", "A", "A-1"], ["a", "a-1", "a-1-1"]),
+            (["A", "A-1", "A"], ["a", "a-1", "a-2"]),
+        ] {
+            let source = format!("[TOC]\n\n# {}", headings.join("\n# "));
+            let html = render_html(&source, &Theme::default_theme(), "目录");
+            let body = body_only(&html);
+            for (index, slug) in expected.iter().enumerate() {
+                assert_eq!(body.matches(&format!("id=\"{slug}\"")).count(), 1, "{body}");
+                assert_eq!(body.matches(&format!("href=\"#{slug}\"")).count(), 1, "{body}");
+                assert_eq!(super::super::heading_line_for_anchor(&source, slug), Some(index + 2));
+            }
+        }
     }
 
     #[test]
@@ -1175,6 +1233,108 @@ mod tests {
             body.contains("<a href=\"#second-section\">Second section</a>"),
             "actual: {html}"
         );
+    }
+
+    #[test]
+    fn toc_requires_an_entire_plain_paragraph() {
+        for (source, expected) in [
+            ("[TOC] `保留`", "[TOC] <code>保留</code>"),
+            ("**[TOC]**", "<strong>[TOC]</strong>"),
+            ("<em>[TOC]</em>", "<em>[TOC]</em>"),
+            (r"\[TOC]", "<p>[TOC]</p>"),
+            ("[TOC]\n\n[TOC]: #part", "<a href=\"#part\">TOC</a>"),
+            ("[TOC]\n\n[TOC]: file:///tmp/manual.md", "<p>TOC</p>"),
+        ] {
+            let html = render_html(source, &Theme::default_theme(), "正文");
+            let body = body_only(&html);
+            assert!(body.contains(expected), "{source:?} 导出正文被替换：{body}");
+        }
+    }
+
+    #[test]
+    fn toc_inserted_by_editor_links_to_headings_in_export() {
+        let html = render_html("> [toc]  \n\n# 章节", &Theme::default_theme(), "目录");
+        let body = body_only(&html);
+        assert!(body.contains("<nav class=\"vlt-toc\">"), "{body}");
+        assert!(body.contains("<a href=\"#章节\">章节</a>"), "{body}");
+    }
+
+    #[test]
+    fn toc_links_to_headings_inside_tight_list_items() {
+        let source = "[TOC]\n\n- ==开头==\n  # 内层标题\n  尾文 ==强调==\n  - ## 子标题\n\n# 后续标题";
+        let html = render_html(source, &Theme::default_theme(), "目录");
+        let body = body_only(&html);
+        for (level, title) in [(1, "内层标题"), (2, "子标题"), (1, "后续标题")] {
+            assert!(body.contains(&format!("<a href=\"#{title}\">{title}</a>")), "{body}");
+            assert!(body.contains(&format!("<h{level} id=\"{title}\">{title}</h{level}>")), "{body}");
+        }
+        assert!(body.contains("<li><mark>开头</mark>"), "{body}");
+        assert!(body.contains("尾文 <mark>强调</mark>"), "{body}");
+    }
+
+    #[test]
+    fn nested_mermaid_uses_the_same_diagram_as_its_top_level_fence() {
+        let graph = "```mermaid\nflowchart LR\nA --> B\n```";
+        let theme = Theme::default_theme();
+        let html = render_html(graph, &theme, "图表");
+        let (_, image) = body_only(&html).split_once("<img alt=\"Mermaid diagram\"").unwrap();
+        let (image, _) = image.split_once('>').unwrap();
+        for source in [
+            "> ```mermaid\n> flowchart LR\n> A --> B\n> ```",
+            "- ```mermaid\n  flowchart LR\n  A --> B\n  ```",
+        ] {
+            let html = render_html(source, &theme, "图表");
+            assert!(body_only(&html).contains(image), "{source:?} 中图表内容发生了变化");
+        }
+    }
+
+    #[test]
+    fn quoted_indented_math_uses_only_the_code_block_content() {
+        let source = ">     $$\n>     x^2\n>     $$ 尾文";
+        let theme = Theme::default_theme();
+        let html = render_html("    $$\n    x^2\n    $$ 尾文", &theme, "公式");
+        let (_, formula) = body_only(&html).split_once("<div class=\"vlt-math\">").unwrap();
+        let (svg, _) = formula.split_once("</div>").unwrap();
+        let html = render_html(source, &theme, "公式");
+        let body = body_only(&html);
+        assert!(body.contains(svg), "引用中的缩进公式与正文公式渲染结果不同");
+        assert!(body.contains("<p>尾文</p>"), "{body}");
+    }
+
+    #[test]
+    fn indented_math_tail_uses_normal_inline_html_handling() {
+        let theme = Theme::default_theme();
+        let tail = "尾文 <velora-example>标记</velora-example>";
+        let html = render_html(tail, &theme, "正文");
+        let (_, paragraph) = body_only(&html).split_once("<p>").unwrap();
+        let (paragraph, _) = paragraph.split_once("</p>").unwrap();
+        assert!(paragraph.contains("标记"));
+        let html = render_html(&format!("    $$x$$ {tail}"), &theme, "公式");
+        let body = body_only(&html);
+        assert!(body.contains(paragraph), "缩进公式尾文应与普通段落相同：{body}");
+    }
+
+    #[test]
+    fn display_math_preserves_adjacent_inline_code() {
+        for (source, before) in [
+            ("$$x$$ `保留`", false),
+            ("`保留` $$x$$", true),
+            ("$$x\n\ny$$ `保留`", false),
+        ] {
+            let html = render_html(source, &Theme::default_theme(), "公式");
+            let body = body_only(&html);
+            let code = body.find("<code>保留</code>").expect("公式旁的代码必须保留");
+            let formula = body.find("class=\"vlt-math\"").expect("公式必须渲染");
+            assert_eq!(code < formula, before, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn custom_alert_preserves_code_in_its_title_and_body() {
+        let html = render_html("> [!NOTE] `标题`\n> `正文`", &Theme::default_theme(), "提示");
+        let body = body_only(&html);
+        assert!(body.contains("<p class=\"markdown-alert-title\"><code>标题</code></p>"), "{body}");
+        assert!(body.contains("<p><code>正文</code></p>"), "{body}");
     }
 
     #[test]

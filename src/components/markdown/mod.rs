@@ -12,3 +12,7 @@ pub(crate) mod paste;
 pub(crate) mod references;
 pub(crate) mod source_highlight;
 pub mod table;
+
+pub(crate) fn is_toc_marker(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case("[toc]")
+}

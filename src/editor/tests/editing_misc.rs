@@ -22,6 +22,28 @@ async fn undo_reverts_recent_rendered_typing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn toc_rendering_keeps_formatted_and_escaped_markers_as_text(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let markdown = "# 标题\n\n**[TOC]**\n\n\\[TOC]\n\n`[TOC]`\n\n[toc]";
+    let (editor, cx) =
+        cx.add_window_view(|_window, cx| Editor::from_markdown(cx, markdown.into(), None));
+    redraw(cx);
+    let (initial, refreshed) = editor.update(cx, |editor, cx| {
+        let rows = editor.document.visible_blocks().iter().skip(1)
+            .map(|row| row.entity.clone()).collect::<Vec<_>>();
+        let initial = rows.iter().map(|row| row.read(cx).toc_entries.len()).collect::<Vec<_>>();
+        for row in &rows {
+            editor.document.refresh_row_spacing_for(row.entity_id(), cx);
+        }
+        let refreshed = (1..=rows.len()).map(|index| editor.document.row_spacing_at(index).is_toc)
+            .collect::<Vec<_>>();
+        (initial, refreshed)
+    });
+    assert_eq!((initial, refreshed), (vec![0, 0, 0, 1], vec![false, false, false, true]),
+        "行内记号隐藏后，字面量不能也变成目录");
+}
+
+#[gpui::test]
 async fn toc_block_renders_entries_and_jumps_to_heading(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
     let markdown = "# Title\n\n[TOC]\n\n## Section\n\nbody";
