@@ -1,21 +1,45 @@
 //! 正文媒体在仍有绘制它的元素时共享一次解码。
 
 use gpui::{
-    App, AppContext, Entity, Global, ImageCacheItem, ImageSource, Img, Resource, WeakEntity,
-    Window, img,
+    App, AppContext, BorrowAppContext, Entity, Global, ImageCacheItem, ImageSource, Img, Resource,
+    WeakEntity, Window, img,
 };
 use std::collections::HashMap;
 
+struct ImageEntry {
+    image: WeakEntity<ImageCacheItem>,
+    retry_on_failure: bool,
+}
+
 #[derive(Default)]
-struct DocumentImages(HashMap<Resource, WeakEntity<ImageCacheItem>>);
+struct DocumentImages(HashMap<Resource, ImageEntry>);
 
 impl Global for DocumentImages {}
 
 fn active_image(resource: &Resource, cx: &App) -> Option<Entity<ImageCacheItem>> {
-    cx.try_global::<DocumentImages>()?
-        .0
-        .get(resource)?
-        .upgrade()
+    let entry = cx.try_global::<DocumentImages>()?.0.get(resource)?;
+    let image = entry.image.upgrade()?;
+    if entry.retry_on_failure && matches!(image.read(cx).get(), Some(Err(_))) {
+        return None;
+    }
+    Some(image)
+}
+
+pub(crate) fn retry_failed_remote_images(cx: &mut App) {
+    if !cx.has_global::<DocumentImages>() {
+        return;
+    }
+    // 旧请求可能在代理切换后才失败。等绘制时再判断，保留在途请求和已解码的图片。
+    cx.update_global::<DocumentImages, _>(|images, cx| {
+        for (resource, entry) in &mut images.0 {
+            if matches!(resource, Resource::Uri(_))
+                && let Some(image) = entry.image.upgrade()
+            {
+                entry.retry_on_failure = !matches!(image.read(cx).get(), Some(Ok(_)));
+            }
+        }
+    });
+    cx.refresh_windows();
 }
 
 fn shared_image(resource: &Resource, cx: &mut App) -> Entity<ImageCacheItem> {
@@ -30,7 +54,7 @@ fn shared_image(resource: &Resource, cx: &mut App) -> Entity<ImageCacheItem> {
             if cx
                 .try_global::<DocumentImages>()
                 .and_then(|images| images.0.get(&key))
-                .is_some_and(|entry| entry.entity_id() == id)
+                .is_some_and(|entry| entry.image.entity_id() == id)
             {
                 cx.global_mut::<DocumentImages>().0.remove(&key);
             }
@@ -41,9 +65,13 @@ fn shared_image(resource: &Resource, cx: &mut App) -> Entity<ImageCacheItem> {
         .detach();
         ImageCacheItem::new(resource, cx)
     });
-    cx.default_global::<DocumentImages>()
-        .0
-        .insert(resource.clone(), image.downgrade());
+    cx.default_global::<DocumentImages>().0.insert(
+        resource.clone(),
+        ImageEntry {
+            image: image.downgrade(),
+            retry_on_failure: false,
+        },
+    );
     image
 }
 
@@ -169,6 +197,21 @@ mod tests {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div().children(self.0.clone().map(super::document_image))
         }
+    }
+
+    #[gpui::test]
+    fn client_change_leaves_failed_local_images_for_the_file_watcher(cx: &mut TestAppContext) {
+        let missing =
+            std::env::temp_dir().join(format!("velora-missing-{}.svg", uuid::Uuid::new_v4()));
+        let resource = gpui::Resource::from(missing);
+        let original = cx.update(|cx| super::shared_image(&resource, cx));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(matches!(original.read(cx).get(), Some(Err(_))));
+            super::retry_failed_remote_images(cx);
+            let current = super::shared_image(&resource, cx);
+            assert_eq!(current.entity_id(), original.entity_id());
+        });
     }
 
     #[gpui::test]

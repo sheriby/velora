@@ -4,7 +4,7 @@ pub(crate) mod update;
 
 use std::io;
 use std::str::FromStr;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use futures::AsyncReadExt;
 use futures::FutureExt;
@@ -20,33 +20,51 @@ const DEFAULT_ACCEPT_LANGUAGE: &str = "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7";
 const DEFAULT_CACHE_CONTROL: &str = "no-cache";
 pub(crate) const MAX_IMAGE_BYTES: usize = 50 * 1024 * 1024;
 
-/// HTTP 客户端装配失败的原因（进程内只装一次，失败即定格）。远程图占位框
-/// 据此把「整篇没有网络能力」与「这一张加载失败」分开说——gpui 的回退闭包
-/// 不带错误参数，界面层只能从这里拿到真实原因（评审报告安全建议 7）。
-static HTTP_CLIENT_INSTALL_ERROR: OnceLock<String> = OnceLock::new();
+enum ImageClientStatus {
+    Ready,
+    Unavailable(String),
+}
 
-pub(crate) fn http_client_install_error() -> Option<&'static str> {
-    HTTP_CLIENT_INSTALL_ERROR.get().map(String::as_str)
+impl gpui::Global for ImageClientStatus {}
+
+pub(crate) fn http_client_install_error(cx: &App) -> Option<&str> {
+    match cx.try_global::<ImageClientStatus>()? {
+        ImageClientStatus::Ready => None,
+        ImageClientStatus::Unavailable(error) => Some(error),
+    }
 }
 
 pub(crate) fn install_http_client(cx: &mut App) {
-    // 测试进程里所有用例共用这一个客户端：别把某个用例配的代理带进来，否则
-    // 后来跑的网络用例会被导去那个地址、一路卡到超时。
     #[cfg(not(test))]
     let proxy = proxy::reqwest_proxy(cx);
     #[cfg(test)]
-    let proxy = {
-        let _ = cx;
-        None
-    };
-    match ReqwestTransportHttpClient::new(
+    let proxy = None;
+    let client = ReqwestTransportHttpClient::new(
         proxy,
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
-    ) {
-        Ok(client) => cx.set_http_client(Arc::new(client)),
+    );
+    finish_http_client_install(
+        client.map(|client| Arc::new(client) as Arc<dyn HttpClient>),
+        cx,
+    );
+}
+
+fn finish_http_client_install(client: anyhow::Result<Arc<dyn HttpClient>>, cx: &mut App) {
+    match client {
+        Ok(client) => {
+            cx.set_http_client(client);
+            cx.set_global(ImageClientStatus::Ready);
+            crate::components::document_image::retry_failed_remote_images(cx);
+        }
         Err(error) => {
-            let _ = HTTP_CLIENT_INSTALL_ERROR.set(error.to_string());
-            eprintln!("failed to install HTTP client for image loading: {error}");
+            // 改代理时可能装配失败。旧客户端仍可用时，单图失败不能误报成整篇断网。
+            if !matches!(
+                cx.try_global::<ImageClientStatus>(),
+                Some(ImageClientStatus::Ready)
+            ) {
+                cx.set_global(ImageClientStatus::Unavailable(error.to_string()));
+            }
+            eprintln!("无法安装远程图片客户端：{error}");
         }
     }
 }
@@ -385,19 +403,132 @@ mod tests {
 
 #[cfg(test)]
 mod install_visibility_tests {
-    use super::{HTTP_CLIENT_INSTALL_ERROR, http_client_install_error};
+    use super::{finish_http_client_install, http_client_install_error};
+    use crate::components::document_image::{decoded_document_image, document_image};
+    use gpui::http_client::{FakeHttpClient, Response};
+    use gpui::{
+        Context, IntoElement, ParentElement, Render, Resource, TestAppContext, Window, div,
+    };
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// 占位框区分「整篇没有网络能力」依据的就是这条读回契约（评审报告
-    /// 安全建议 7）。失败分支本机构造不出（reqwest 总能装上，install_http_
-    /// client 由 main 持有），注入侧写侧各断一端：写入可见、未写为 None。
-    #[test]
-    fn install_error_is_readable_once_recorded() {
-        assert!(http_client_install_error().is_none(), "进程初装不该有错误记录");
-        assert!(HTTP_CLIENT_INSTALL_ERROR.set("probe: no network".into()).is_ok());
-        assert_eq!(
-            http_client_install_error(),
-            Some("probe: no network"),
-            "装配失败的原因必须能被界面层读到"
-        );
+    #[gpui::test]
+    fn client_install_errors_are_local_to_each_app(
+        first: &mut TestAppContext,
+        second: &mut TestAppContext,
+    ) {
+        first.update(|cx| {
+            finish_http_client_install(Err(anyhow::anyhow!("初装失败")), cx);
+            assert_eq!(http_client_install_error(cx), Some("初装失败"));
+        });
+        second.update(|cx| assert_eq!(http_client_install_error(cx), None));
+    }
+
+    #[gpui::test]
+    fn client_install_success_clears_prior_errors(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            finish_http_client_install(Err(anyhow::anyhow!("初装失败")), cx);
+            assert_eq!(http_client_install_error(cx), Some("初装失败"));
+            finish_http_client_install(Ok(FakeHttpClient::with_404_response()), cx);
+            assert_eq!(http_client_install_error(cx), None);
+        });
+    }
+
+    #[gpui::test]
+    fn failed_client_reinstall_preserves_working_client(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            finish_http_client_install(Ok(FakeHttpClient::with_404_response()), cx);
+            let original = cx.http_client();
+            finish_http_client_install(Err(anyhow::anyhow!("重装失败")), cx);
+            assert!(Arc::ptr_eq(&cx.http_client(), &original));
+            assert_eq!(http_client_install_error(cx), None);
+        });
+    }
+
+    const PICTURE: &str = "https://example.test/picture.svg";
+    const SVG: &str =
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle r="4"/></svg>"#;
+
+    struct Picture;
+
+    impl Render for Picture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(document_image(PICTURE))
+        }
+    }
+
+    #[gpui::test]
+    fn client_change_retries_a_failed_picture_once_across_windows(cx: &mut TestAppContext) {
+        let resource = Resource::Uri(PICTURE.into());
+        let mut other_app = cx.clone();
+        let (_first, first) = cx.add_window_view(|_, _| Picture);
+        let (_second, second) = other_app.add_window_view(|_, _| Picture);
+        for view in [&mut *first, &mut *second] {
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            view.run_until_parked();
+            view.update(|_, cx| assert!(decoded_document_image(&resource, cx).is_none()));
+        }
+
+        // 测试应用默认返回 404，两窗口共享的失败结果应当只由新客户端重试一次。
+        for status in [404u16, 200] {
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let client = FakeHttpClient::create({
+                let attempts = attempts.clone();
+                move |_| {
+                    attempts.fetch_add(1, Ordering::Relaxed);
+                    async move { Ok(Response::builder().status(status).body(SVG.into())?) }
+                }
+            });
+            first.update(|_, cx| finish_http_client_install(Ok(client), cx));
+            for view in [&mut *first, &mut *second] {
+                view.update(|window, cx| window.draw(cx).clear(cx));
+                view.run_until_parked();
+                view.update(|_, cx| {
+                    assert_eq!(
+                        decoded_document_image(&resource, cx).is_some(),
+                        status == 200
+                    )
+                });
+            }
+            assert_eq!(attempts.load(Ordering::Relaxed), 1);
+        }
+
+        // 再次切换代理不应清理已加载的图片。
+        first.update(|_, cx| {
+            finish_http_client_install(Ok(FakeHttpClient::with_404_response()), cx)
+        });
+        first.update(|window, cx| window.draw(cx).clear(cx));
+        first.run_until_parked();
+        first.update(|_, cx| assert!(decoded_document_image(&resource, cx).is_some()));
+    }
+
+    #[gpui::test]
+    fn client_change_retries_a_late_failure_without_restarting_pending_requests(
+        cx: &mut TestAppContext,
+    ) {
+        let (release, pending) = futures::channel::oneshot::channel::<()>();
+        let pending = std::sync::Mutex::new(Some(pending));
+        let original = FakeHttpClient::create(move |_| {
+            let pending = pending.lock().unwrap().take().unwrap();
+            async move {
+                pending.await?;
+                anyhow::bail!("旧请求失败")
+            }
+        });
+        cx.update(|cx| finish_http_client_install(Ok(original), cx));
+        let (_owner, view) = cx.add_window_view(|_, _| Picture);
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        view.run_until_parked();
+        let replacement = FakeHttpClient::create(|_| async { Ok(Response::new(SVG.into())) });
+        view.update(|_, cx| finish_http_client_install(Ok(replacement), cx));
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        view.run_until_parked();
+        let resource = Resource::Uri(PICTURE.into());
+        view.update(|_, cx| assert!(decoded_document_image(&resource, cx).is_none()));
+        release.send(()).expect("切换代理时旧请求应仍在执行");
+        view.run_until_parked();
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        view.run_until_parked();
+        view.update(|_, cx| assert!(decoded_document_image(&resource, cx).is_some()));
     }
 }

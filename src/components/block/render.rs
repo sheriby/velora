@@ -336,6 +336,23 @@ fn fallback_image_label(alt: &str, strings: &I18nStrings) -> SharedString {
     }
 }
 
+// GPUI 的图片回退闭包没有 App 参数，绘制文案时才能读取所属应用的客户端状态。
+#[derive(IntoElement)]
+struct ImageFailureLabel {
+    remote: bool,
+    strings: std::sync::Arc<I18nStrings>,
+}
+
+impl RenderOnce for ImageFailureLabel {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        if self.remote && crate::net::http_client_install_error(cx).is_some() {
+            SharedString::from(self.strings.image_network_unavailable.clone())
+        } else {
+            SharedString::from(self.strings.image_load_failed.clone())
+        }
+    }
+}
+
 /// Compact strip shown when an image fails to load. A full-size empty box
 /// reads as a rendering bug, so the failure state stays one line tall.
 fn render_image_placeholder(
@@ -343,22 +360,13 @@ fn render_image_placeholder(
     width: Length,
     height: Pixels,
     theme: &Theme,
-    strings: &I18nStrings,
+    strings: &std::sync::Arc<I18nStrings>,
 ) -> AnyElement {
     let c = &theme.colors;
     let d = &theme.dimensions;
     let t = &theme.typography;
     let compact_height = height.min(px(72.0));
     let label = fallback_image_label(&runtime.alt, strings);
-    // 装配失败（进程内没有 HTTP 客户端）时远程图永远加载不出：把「整篇没有
-    // 网络能力」与「这一张加载失败」分开说（评审报告安全建议 7）。
-    let failure_reason = if matches!(runtime.resolved_source, ImageResolvedSource::Remote(_))
-        && crate::net::http_client_install_error().is_some()
-    {
-        strings.image_network_unavailable.clone()
-    } else {
-        strings.image_load_failed.clone()
-    };
     div()
         .min_w(px(0.0))
         .max_w(width)
@@ -375,7 +383,10 @@ fn render_image_placeholder(
         .px(px(d.block_padding_x))
         .text_size(px(t.text_size * 0.82))
         .text_color(c.image_placeholder_text)
-        .child(SharedString::from(failure_reason))
+        .child(ImageFailureLabel {
+            remote: matches!(runtime.resolved_source, ImageResolvedSource::Remote(_)),
+            strings: strings.clone(),
+        })
         .child(
             div()
                 .min_w(px(0.0))
