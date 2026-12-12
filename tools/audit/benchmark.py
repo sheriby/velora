@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""用隔离进程测量 Velora 核心路径和已有 GPUI 无窗口探针。"""
+"""用隔离测试进程测量 Velora 核心路径和已有 GPUI 无窗口探针。
+
+核心探针使用 Cargo 的测试构建，实际优化级别见报告 cargo_profile。
+即使指定 release，也含测试计数器，不能与旧独立探针或发行包直接比较。
+editor 使用指定的外部测试程序，无法核实构建配置，报告中对应字段为空。
+"""
 
 import argparse
 import collections
@@ -40,10 +45,8 @@ UNITS["mixed"] = "".join(UNITS[name] for name in (
     "headings", "plain", "lists", "code", "unicode",
 )) + ("正文为可预测的固定样本，用来单独测量文档规模变化。English paragraph.\n" * 20) + "\n"
 
-EXTERNS = {
-    "anyhow", "directories", "encoding_rs", "grep_matcher", "grep_regex", "grep_searcher",
-    "merman", "pulldown_cmark", "serde_json", "uuid",
-}
+CORE_PROBE = "editor::tests::perf_bench::core_probe::run"
+EDITOR_PROBE = "editor::tests::loading_chunks::manual_markdown_load_probe"
 
 
 def command(*args):
@@ -63,103 +66,28 @@ def write_fixture(path, shape, size):
     assert path.stat().st_size == size
 
 
-def extract(path, signature):
-    source = (ROOT / path).read_text()
-    start = source.index(signature)
-    end = source.index("\n}", start) + 2
-    return source[start:end]
+def compile_probe(target, profile):
+    # cargo check 与链接构建可以共享目标目录，只认本次构建报告的测试可执行文件。
+    args = ["cargo", "test", "--locked", "--no-run", "--bin", "velora",
+            "--message-format=json-render-diagnostics", "--target-dir", str(target)]
+    if profile == "release":
+        args.append("--release")
+    for line in command(*args).splitlines():
+        message = json.loads(line)
+        if (message["reason"] == "compiler-artifact"
+                and message["target"]["name"] == "velora"
+                and message["profile"]["test"] and message["executable"]):
+            return Path(message["executable"]), message["profile"]
+    raise ValueError("Cargo 未返回 velora 的测试可执行文件")
 
 
-def rust_path(relative):
-    return json.dumps(str(ROOT / relative), ensure_ascii=False)
-
-
-def compile_probe(target, profile, directory):
-    fingerprints = list((target / ".fingerprint").glob("velora-*/bin-velora.json"))
-    if not fingerprints:
-        raise ValueError(f"缺少 {target} 的应用产物。先按对应 profile 执行 cargo build --locked。")
-    manifest = max(fingerprints, key=lambda path: path.stat().st_mtime_ns)
-    fingerprints = target / ".fingerprint"
-    externs = []
-    seen = set()
-    for _, name, _, hashed in json.loads(manifest.read_text())["deps"]:
-        if name not in EXTERNS:
-            continue
-        sig = hashed.to_bytes(8, "little").hex()
-        for marker in fingerprints.glob(f"*/lib-{name}"):
-            if marker.read_text().strip() != sig:
-                continue
-            suffix = marker.parent.name.rsplit("-", 1)[-1]
-            lib = target / "deps" / f"lib{name}-{suffix}.rlib"
-            if lib.is_file():
-                externs.extend(("--extern", f"{name}={lib}"))
-                seen.add(name)
-                break
-    if seen != EXTERNS:
-        raise ValueError(f"{manifest} 的库产物缺失：{', '.join(sorted(EXTERNS - seen))}")
-
-    backend = "src/editor/workspace/search_backend.rs"
-    options = extract(backend, "pub(crate) struct SearchOptions")
-    fuzzy = extract(backend, "pub(crate) fn fuzzy_subsequence_ranges")
-    markdown_options = extract("src/export/html.rs", "fn markdown_options()")
-    buffer_copy = directory / "buffer.rs"
-    buffer_copy.write_text((ROOT / "src/editor/buffer.rs").read_text().replace(
-        "mod file_shape;", f"#[path = {rust_path('src/editor/buffer/file_shape.rs')}] mod file_shape;", 1,
-    ))
-    modules = directory / "modules.rs"
-    modules.write_text(f"""
-        #[path = {json.dumps(str(buffer_copy), ensure_ascii=False)}] mod buffer;
-        #[path = {rust_path('src/editor/encoding.rs')}] mod encoding;
-        #[path = {rust_path('src/components/mermaid/mod.rs')}] mod mermaid;
-        mod config {{
-            pub(crate) mod file_history {{
-                pub(crate) fn read_snapshot_bytes(_: &std::path::Path) -> std::io::Result<Vec<u8>> {{
-                    unreachable!("独立基准不访问历史快照")
-                }}
-            }}
-        }}
-        mod components {{
-            pub(crate) mod block {{
-                pub(crate) struct BlockKind;
-                impl BlockKind {{
-                    pub(crate) fn strip_code_fence_indent(_: &str) -> Option<&str> {{
-                        unreachable!("独立 SVG 基准从图表 body 开始")
-                    }}
-                    pub(crate) fn closes_code_fence(_: &str, _: char, _: usize) -> bool {{
-                        unreachable!("独立 SVG 基准从图表 body 开始")
-                    }}
-                }}
-            }}
-        }}
-        mod search {{
-            use std::ops::Range;
-            #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-            {options}
-            {fuzzy}
-            #[path = {rust_path('src/editor/workspace/search_engine.rs')}] pub(crate) mod search_engine;
-        }}
-        {markdown_options}
-        """)
-    binary = directory / profile
-    subprocess.run([
-        "rustc", "--edition=2024", "--crate-name=velora_audit_core",
-        "-C", f"opt-level={'0' if profile == 'debug' else '3'}",
-        "-C", f"panic={'unwind' if profile == 'debug' else 'abort'}",
-        *(["-C", "lto=fat", "-C", "codegen-units=1"] if profile == "release" else []),
-        "-L", f"dependency={target / 'deps'}", *externs,
-        str(ROOT / "tools/audit/core_probe.rs"), "-o", str(binary),
-    ], cwd=ROOT, env={**os.environ, "VELORA_AUDIT_MODULES": str(modules)}, check=True)
-    return binary
-
-
-def run_limited(args, directory, timeout, max_rss):
+def run_limited(binary, probe, variables, directory, timeout, max_rss):
     with tempfile.TemporaryDirectory(dir=directory) as tmp, tempfile.TemporaryFile() as stdout:
         env = {**os.environ, "HOME": tmp, "CFFIXED_USER_HOME": tmp, "XDG_CACHE_HOME": tmp,
                "TMPDIR": tmp, "CARGO_TERM_COLOR": "never"}
-        if isinstance(args, tuple):
-            args, overrides = args
-            env.update(overrides)
-        process = subprocess.Popen([str(arg) for arg in args], env=env, stdout=stdout, stderr=stdout)
+        env.update(variables)
+        args = [binary, probe, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
+        process = subprocess.Popen(args, env=env, stdout=stdout, stderr=stdout)
         start = time.monotonic()
         reason = None
         next_memory_check = 0
@@ -215,23 +143,46 @@ def summarize(values):
     }
 
 
-def record(result, core=True):
+def expected_samples(mode, case, repeats):
+    if mode == "editor":
+        return dict.fromkeys(("bytes", "rows", "editor_constructor_ms", "construct_ms", "first_draw_ms",
+                              "steady_p95_ms", "edit_update_ms", "edit_draw_ms", "serialized_bytes",
+                              "serialize_ms"), 1)
+    if mode == "document":
+        return dict.fromkeys(("read_decode", "normalize", "buffer_build", "buffer_edit_head",
+                              "buffer_edit_tail", "export_parser_events", "search_find_all",
+                              "replace_literal_core", "buffer_snapshot", "events", "hits"), repeats)
+    if mode == "fuzzy":
+        return {"fuzzy_no_match": repeats}
+    counts = {"light_svg_cold": 1, "dark_svg_cold": 1}
+    if case != "invalid":
+        counts.update(light_svg_hot=repeats, dark_svg_hot=repeats, svg_bytes=2,
+                      width_millipx=2, height_millipx=2)
+    return counts
+
+
+def record(result, mode, repeats):
     output = result.pop("output")
     values = collections.defaultdict(list)
     for line in output.splitlines():
-        if core:
+        if mode != "editor":
             match = re.fullmatch(r"([a-z0-9_]+)\t(\d+)", line)
             if match:
                 values[match[1]].append(int(match[2]))
         else:
-            for key, value in re.findall(r"(\w+)=([\d.]+)", line):
+            for key, value in re.findall(r"(\w+)=(\d+(?:\.\d+)?)(?=\s|$)", line):
                 values[key].append(float(value))
     result["samples"] = dict(values)
     result["summary"] = {key: summarize(samples) for key, samples in values.items()}
-    if not core:
+    if mode == "editor":
         result["test_output"] = output
-    if result["status"] != "ok" or not values:
-        result["status"] = "missing_samples" if result["status"] == "ok" else result["status"]
+    expected = expected_samples(mode, result["case"], repeats)
+    # libtest 过滤后即使没有选中任何测试也会成功退出。
+    passed = re.search(r"^test result: ok\. 1 passed;", output, re.MULTILINE)
+    complete = all(len(values.get(key, ())) == count for key, count in expected.items())
+    if result["status"] == "ok" and not (passed and complete):
+        result["status"] = "missing_samples"
+    if result["status"] != "ok":
         result["diagnostic"] = output[-2400:]
     return result
 
@@ -262,27 +213,41 @@ def main():
         parser.error("资源限制超出范围")
     if args.mode == "editor" and not args.editor_test_binary:
         parser.error("请传入包含 manual_markdown_load_probe 的测试二进制")
-    target = args.target_dir.resolve() / args.profile
     with tempfile.TemporaryDirectory(prefix="velora-audit-") as directory:
         directory = Path(directory)
         if shutil.disk_usage(directory).free < 512 * MIB:
             parser.error("临时目录少于 512 MiB 可用空间")
-        binary = (args.editor_test_binary.resolve() if args.mode == "editor"
-                  else compile_probe(target, args.profile, directory))
+        if args.mode == "editor":
+            binary = args.editor_test_binary.resolve()
+            cargo_profile = None  # 外部传入的二进制没有本次 Cargo 构建元数据。
+            probe = EDITOR_PROBE
+        else:
+            binary, cargo_profile = compile_probe(args.target_dir.resolve(), args.profile)
+            probe = CORE_PROBE
         report = {
             "commit": command("git", "rev-parse", "HEAD"),
             "rustc": command("rustc", "-V"),
             "platform": platform.platform(),
-            "profile": args.profile,
+            "profile": args.profile if cargo_profile else None,
+            "cargo_profile": cargo_profile,
+            "test_binary": binary.name,
             "mode": args.mode,
             "limits": {"timeout_s": args.timeout, "max_rss_mib": args.max_rss_mib},
             "results": [],
         }
 
-        def append(label, child_args, **tags):
-            result = run_limited(child_args, directory, args.timeout, args.max_rss_mib * MIB)
+        def append(label, fixture, repeats, **tags):
+            if args.mode == "editor":
+                variables = {"VELORA_PERF_FILE": str(fixture), "VELORA_STEADY_COUNT": "4"}
+            else:
+                params = [args.mode, str(fixture)]
+                if args.mode == "mermaid":
+                    params.append("err" if label == "invalid" else "ok")
+                params.append(str(repeats))
+                variables = {"VELORA_AUDIT_ARGS": json.dumps(params)}
+            result = run_limited(binary, probe, variables, directory, args.timeout, args.max_rss_mib * MIB)
             result.update(case=label, **tags)
-            report["results"].append(record(result, core=args.mode != "editor"))
+            report["results"].append(record(result, args.mode, repeats))
             save_report(args.output, report)
             print(f"{label} {result['status']}", flush=True)
 
@@ -295,12 +260,9 @@ def main():
                     repeats = args.repeats if size <= 10 * MIB else args.large_repeats
                     if args.mode == "editor":
                         for index in range(repeats):
-                            append(f"{shape}-{label}", ([binary, "manual_markdown_load_probe",
-                                    "--ignored", "--nocapture", "--test-threads=1"],
-                                    {"VELORA_PERF_FILE": str(fixture), "VELORA_STEADY_COUNT": "4"}),
-                                   bytes=size, repetition=index + 1)
+                            append(f"{shape}-{label}", fixture, 1, bytes=size, repetition=index + 1)
                     else:
-                        append(f"{shape}-{label}", [binary, "document", fixture, repeats], bytes=size)
+                        append(f"{shape}-{label}", fixture, repeats, bytes=size)
                     fixture.unlink()
         elif args.mode == "mermaid":
             cases = sorted((ROOT / "fixtures/audit/mermaid").glob("*.mmd"))
@@ -311,11 +273,10 @@ def main():
                 graph.write_text("flowchart LR\n" + "\n".join(edges) + "\n")
                 cases.append(graph)
             for case in cases:
-                append(case.stem, [binary, "mermaid", case,
-                       "err" if case.stem == "invalid" else "ok", args.repeats])
+                append(case.stem, case, args.repeats)
         else:
             for chars in (512, 1024, 2048, 4096):
-                append(str(chars), [binary, "fuzzy", chars, args.repeats], chars=chars)
+                append(str(chars), chars, args.repeats, chars=chars)
         return int(any(result["status"] != "ok" for result in report["results"]))
 
 

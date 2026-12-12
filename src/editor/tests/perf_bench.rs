@@ -35,6 +35,9 @@ use crate::editor::status_bar::count_words;
 use crate::components::{parse_image_reference_definitions, parse_link_reference_definitions};
 use gpui::Entity;
 
+#[path = "../../../tools/audit/core_probe.rs"]
+mod core_probe;
+
 /// 单个样本的最短时长。
 const TARGET_SAMPLE: Duration = Duration::from_millis(20);
 /// 每用例的采样次数（取中位数）。
