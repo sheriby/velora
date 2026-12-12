@@ -1,4 +1,20 @@
 use super::*;
+use std::io::Write;
+
+/// 只有独占新建的副本随失败的插入一起回收。正文接收引用后，所有权交给文档。
+struct PastedImageFile {
+    path: PathBuf,
+    relative: bool,
+    remove_on_drop: bool,
+}
+
+impl Drop for PastedImageFile {
+    fn drop(&mut self) {
+        if self.remove_on_drop && let Err(error) = fs::remove_file(&self.path) {
+            eprintln!("未能删除未接收的粘贴图片 {}：{error}", self.path.display());
+        }
+    }
+}
 
 impl Editor {
     /// 多行粘贴在缓冲区里是一次替换：剪贴板文本覆盖原选择，别的块一个字节
@@ -161,7 +177,7 @@ impl Editor {
         format!("{:08x}", hasher.finish() as u32)
     }
 
-    pub(crate) fn unique_file_path(dir: &Path, preferred_name: &str) -> anyhow::Result<PathBuf> {
+    fn create_pasted_image_file(dir: &Path, preferred_name: &str) -> anyhow::Result<(PathBuf, fs::File)> {
         let preferred = Path::new(preferred_name);
         let stem = preferred
             .file_stem()
@@ -181,8 +197,10 @@ impl Editor {
                 format!("{stem}{index}")
             };
             let candidate = dir.join(file_name);
-            if !candidate.exists() {
-                return Ok(candidate);
+            match fs::File::create_new(&candidate) {
+                Ok(file) => return Ok((candidate, file)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
             }
         }
         Err(anyhow::anyhow!(
@@ -208,51 +226,45 @@ impl Editor {
         root_dir: &Path,
         file_path: Option<&Path>,
         source: &PastedImageSource,
-    ) -> anyhow::Result<(PathBuf, bool)> {
-        if matches!(behavior, ImagePasteBehavior::None)
-            && let PastedImageSource::LocalPath(path) = source
-        {
-            return Ok((path.clone(), false));
+    ) -> anyhow::Result<PastedImageFile> {
+        let relative = behavior != ImagePasteBehavior::None;
+        if !relative && let PastedImageSource::LocalPath(path) = source {
+            return Ok(PastedImageFile { path: path.clone(), relative, remove_on_drop: false });
         }
 
         let target_dir = Self::image_target_dir_for(behavior, root_dir, file_path, source)?;
         fs::create_dir_all(&target_dir)
-            .with_context(|| format!("failed to create '{}'", target_dir.display()))?;
-
-        match source {
+            .with_context(|| format!("无法创建图片目录 {}", target_dir.display()))?;
+        let name = match source {
             PastedImageSource::LocalPath(path) => {
                 if Self::path_parent_eq(path, &target_dir) {
-                    return Ok((path.clone(), behavior != ImagePasteBehavior::None));
+                    return Ok(PastedImageFile { path: path.clone(), relative, remove_on_drop: false });
                 }
-                let file_name = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("image");
-                let target = Self::unique_file_path(&target_dir, file_name)
-                    .with_context(|| format!("failed to reserve a file name in '{}'", target_dir.display()))?;
-                fs::copy(path, &target).with_context(|| {
-                    format!(
-                        "failed to copy '{}' to '{}'",
-                        path.display(),
-                        target.display()
-                    )
-                })?;
-                Ok((target, behavior != ImagePasteBehavior::None))
+                path.file_name().and_then(|name| name.to_str()).unwrap_or("image").to_owned()
             }
-            PastedImageSource::ClipboardImage(image) => {
-                let file_name = format!(
-                    "{}-{}.{}",
-                    crate::config::today_local_date(),
-                    Self::pasted_image_hash(&image.bytes),
-                    crate::editor::workspace::clipboard_image_extension(image.format)
-                );
-                let target = Self::unique_file_path(&target_dir, &file_name)
-                    .with_context(|| format!("failed to reserve a file name in '{}'", target_dir.display()))?;
-                fs::write(&target, &image.bytes)
-                    .with_context(|| format!("failed to write '{}'", target.display()))?;
-                Ok((target, behavior != ImagePasteBehavior::None))
+            PastedImageSource::ClipboardImage(image) => format!(
+                "{}-{}.{}",
+                crate::config::today_local_date(),
+                Self::pasted_image_hash(&image.bytes),
+                crate::editor::workspace::clipboard_image_extension(image.format)
+            ),
+        };
+        let (path, destination) = Self::create_pasted_image_file(&target_dir, &name)
+            .with_context(|| format!("无法在 {} 创建图片 {name}", target_dir.display()))?;
+        let image = PastedImageFile { path, relative, remove_on_drop: true };
+        // 在 Windows 上必须先关闭句柄，失败时才删得掉未写完的副本。
+        let mut destination = destination;
+        match source {
+            PastedImageSource::LocalPath(path) => {
+                let mut source = fs::File::open(path)
+                    .with_context(|| format!("无法读取图片 {}", path.display()))?;
+                std::io::copy(&mut source, &mut destination)
+                    .with_context(|| format!("无法复制图片到 {}", image.path.display()))?;
             }
+            PastedImageSource::ClipboardImage(clipboard) => destination.write_all(&clipboard.bytes)
+                .with_context(|| format!("无法写入图片 {}", image.path.display()))?,
         }
+        Ok(image)
     }
 
     pub(crate) fn markdown_path_string(path: &Path) -> String {
@@ -315,15 +327,6 @@ impl Editor {
             Self::markdown_image_alt(path),
             Self::markdown_image_target(&path_text)
         ))
-    }
-
-    /// 物化结果是不是这次调用新建的文件（决定失败时能否安全删除）。
-    fn materialized_image_was_created(source: &PastedImageSource, materialized: &PathBuf) -> bool {
-        match source {
-            // behavior = None 时直接引用原路径，没有新建。
-            PastedImageSource::LocalPath(path) => path != materialized,
-            PastedImageSource::ClipboardImage(_) => true,
-        }
     }
 
     pub(crate) fn show_image_paste_error(&mut self, err: anyhow::Error, cx: &mut Context<Self>) {
@@ -461,67 +464,62 @@ impl Editor {
         let source = source.clone();
         let leading = leading.clone();
         let trailing = trailing.clone();
-        let editor = cx.entity().downgrade();
-        cx.spawn(async move |_this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let block_id = block.entity_id();
+        let version = (self.buffer.identity(), self.buffer.revision());
+        let selection = self.capture_source_selection_snapshot(cx);
+        let table_selection = self.table_text_selection;
+        cx.spawn(async move |editor: WeakEntity<Self>, cx: &mut AsyncApp| {
             let write_root = root_dir.clone();
-            let write_file_path = file_path.clone();
-            let write_source = source.clone();
-            let materialized = cx
-                .background_executor()
-                .spawn(async move {
-                    Self::materialize_pasted_image_into(
-                        behavior,
-                        &write_root,
-                        write_file_path.as_deref(),
-                        &write_source,
-                    )
-                })
-                .await;
-            let _ = editor.update(cx, move |editor, cx| match materialized {
-                Ok((path, relative)) => {
-                    let markdown =
-                        match Self::pasted_image_markdown_for(&root_dir, &path, relative) {
-                            Ok(markdown) => markdown,
-                            Err(error) => {
-                                editor.show_image_paste_error(error, cx);
-                                return;
-                            }
-                        };
-                    let created = Self::materialized_image_was_created(&source, &path);
-                    editor.insert_pasted_image_markdown(
-                        block,
-                        &leading,
-                        &trailing,
-                        markdown,
-                        created.then_some(path),
-                        cx,
-                    );
+            let materialized = cx.background_executor().spawn(async move {
+                Self::materialize_pasted_image_into(behavior, &write_root, file_path.as_deref(), &source)
+            }).await;
+            if let Err(error) = editor.update(cx, move |editor, cx| {
+                if editor.buffer.identity() != version.0 {
+                    return;
                 }
-                Err(error) => editor.show_image_paste_error(error, cx),
-            });
+                let Some(block) = editor.focusable_entity_by_id(block_id) else { return };
+                if editor.is_read_only()
+                    || editor.image_paste_root_dir().as_ref().ok() != Some(&root_dir)
+                    || editor.buffer.revision() != version.1
+                    || table_selection != editor.table_text_selection
+                    || selection != editor.capture_source_selection_snapshot(cx)
+                {
+                    editor.show_image_paste_error(anyhow!("粘贴期间文档或选区已改变，请重新粘贴图片。"), cx);
+                    return;
+                }
+                let mut image = match materialized {
+                    Ok(image) => image,
+                    Err(error) => {
+                        editor.show_image_paste_error(error, cx);
+                        return;
+                    }
+                };
+                match Self::pasted_image_markdown_for(&root_dir, &image.path, image.relative) {
+                    Ok(markdown) => {
+                        if editor.insert_pasted_image_markdown(block, &leading, &trailing, markdown, cx)
+                            && image.remove_on_drop
+                        {
+                            image.remove_on_drop = false;
+                            editor.remember_session_created_image(image.path.clone());
+                        }
+                    }
+                    Err(error) => editor.show_image_paste_error(error, cx),
+                }
+            }) {
+                eprintln!("粘贴图片时编辑器已关闭：{error}");
+            }
         })
         .detach();
     }
 
-    /// 图片文件已就绪：把引用写进文档。插入失败时删掉这次新建的文件。
     fn insert_pasted_image_markdown(
         &mut self,
         block: Entity<crate::editor::Block>,
         leading: &InlineTextTree,
         trailing: &InlineTextTree,
         markdown: String,
-        created_path: Option<PathBuf>,
         cx: &mut Context<Self>,
-    ) {
-        if self.is_read_only()
-            || block
-                .downgrade()
-                .read_with(cx, |_, _| ())
-                .is_err()
-        {
-            Self::discard_unaccepted_pasted_image(created_path);
-            return;
-        }
+    ) -> bool {
         if self.replace_cross_block_selection_with_text(
             &markdown,
             None,
@@ -529,7 +527,7 @@ impl Editor {
             crate::components::UndoCaptureKind::NonCoalescible,
             cx,
         ) {
-            return;
+            return true;
         }
 
         self.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
@@ -547,11 +545,8 @@ impl Editor {
             )
         };
         if !inserted {
-            // 图片文件已经落盘、文档却没接收（锚点不在树里等边角）：删掉刚建的
-            // 文件，别在磁盘上留孤儿资源。
-            Self::discard_unaccepted_pasted_image(created_path);
-        } else if let Some(path) = created_path {
-            self.remember_session_created_image(path);
+            self.finalize_pending_undo_capture(cx);
+            return false;
         }
 
         // 一段变三段（前面 + 图片行 + 后面）改的是根块序列，但变的只有落点那一段：
@@ -563,6 +558,7 @@ impl Editor {
         }
         self.finalize_pending_undo_capture(cx);
         cx.notify();
+        true
     }
 
     /// 记下这次会话新建的图片：保存时若没有任何打开文档再引用它，就删掉。
@@ -576,7 +572,19 @@ impl Editor {
             return;
         };
         self.session_created_images
-            .push(crate::editor::SessionCreatedImage { path, file_name });
+            .push(crate::editor::SessionCreatedImage { path, file_name, document_id: self.recovery_id });
+    }
+
+    /// 一旦正文已落盘，关闭原标签或另存为都不能再清走其中的图片。
+    pub(in crate::editor) fn release_saved_image_references(&mut self, markdown: &str) {
+        if self.session_created_images.is_empty() {
+            return;
+        }
+        // 已编码的文件名可能不以原文出现；此时保留磁盘素材。
+        let encoded = markdown.contains(['%', '&']);
+        self.session_created_images.retain(|image| {
+            !encoded && !image.referenced_by(markdown)
+        });
     }
 
     /// 保存后的清扫：本次会话新建、且当前缓冲区与其它打开文档都不再引用的图片
@@ -587,19 +595,30 @@ impl Editor {
             return;
         }
         let current = self.buffer.text();
-        let mut sources: Vec<&str> = vec![current.as_str()];
-        sources.extend(self.workspace.open_document_sources());
-        // 重做栈条目的 `removed` 是 redo 会放回正文的文本：引用刚被删、还没
-        // 保存，按一下重做就能把引用带回来——此刻删文件会让重做指向缺失
-        // 素材。撤销栈不算：撤销只会移除内容，活着的引用在重做栈里。
-        for entry in self.redo_history.iter() {
-            for edit in &entry.edits {
-                sources.push(edit.removed.as_str());
-            }
-        }
+        // removed 可能只存文件名里一个被删的字符。只要历史会插回字节，就无法仅凭
+        // 其中一条增量断言撤销后没有引用；还可以恢复的素材留待下次保存。
+        let can_restore_text = self.undo_history.iter().chain(&self.redo_history)
+            .chain(self.pending_undo_capture.iter().map(|pending| &pending.snapshot))
+            .any(|entry| entry.edits.iter().any(|edit| !edit.removed.is_empty()));
+        let has_history = !self.undo_history.is_empty() || !self.redo_history.is_empty()
+            || self.pending_undo_capture.is_some();
         let mut kept = Vec::new();
         for image in std::mem::take(&mut self.session_created_images) {
-            if sources.iter().any(|source| source.contains(&image.file_name)) {
+            if image.referenced_by(&current)
+                || self.workspace.open_document_sources().any(|source| image.referenced_by(source))
+            {
+                // 一旦发布，随后关闭原标签、另存或撤销都不能再收走这张图。
+                continue;
+            }
+            // 即使所有 removed 都是空串，撤销仍可能删掉插在文件名中间的字。
+            // 此时旧名字的字符必按顺序留在正文中；编码过的目标无法用这个判据排除。
+            let mut characters = current.chars();
+            let deletion_can_restore = has_history && image.file_name.chars()
+                .all(|expected| characters.any(|character| character == expected));
+            let encoded_target = |source: &str| source.contains(['%', '&']);
+            if image.document_id != self.recovery_id || can_restore_text || deletion_can_restore
+                || encoded_target(&current) || self.workspace.open_document_sources().any(encoded_target)
+            {
                 kept.push(image);
                 continue;
             }
@@ -617,17 +636,15 @@ impl Editor {
         self.session_created_images = kept;
     }
 
-    fn discard_unaccepted_pasted_image(path: Option<PathBuf>) {
-        let Some(path) = path else {
-            return;
-        };
-        if let Err(error) = std::fs::remove_file(&path) {
-            // 清理失败多半是文件被占用（Windows 索引器）或权限问题：孤儿
-            // 文件会一直留在磁盘上，至少让它可排查。
-            eprintln!(
-                "velora: 未能删除未接收的粘贴图片 {}：{error}",
-                path.display()
-            );
+}
+
+impl crate::editor::SessionCreatedImage {
+    fn referenced_by(&self, source: &str) -> bool {
+        if source.contains(&self.file_name) {
+            return true;
         }
+        let escaped = Editor::markdown_image_target(&self.file_name);
+        let target = escaped.strip_prefix('<').and_then(|name| name.strip_suffix('>')).unwrap_or(&escaped);
+        target != self.file_name && source.contains(target)
     }
 }

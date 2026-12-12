@@ -84,6 +84,7 @@ use self::workspace::WorkspaceState;
 /// 本次会话为粘贴/插入图片新建的磁盘文件。保存时若当前缓冲区与其它打开文档
 /// 都不再引用它，就删掉——撤销可以重做，所以不在撤销那一刻删。
 pub(crate) struct SessionCreatedImage {
+    pub(crate) document_id: uuid::Uuid,
     pub(crate) path: std::path::PathBuf,
     /// 文件名（含扩展名）：引用检查按它扫开放文档的源码。
     pub(crate) file_name: String,

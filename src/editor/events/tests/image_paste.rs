@@ -333,62 +333,143 @@ use std::path::{Path, PathBuf};
         let _ = std::fs::remove_file(&source_path);
     }
 
-    /// 重做栈条目的 `removed` 是 redo 会放回正文的文本：引用刚被删、还没
-    /// 保存就重做的话，文件必须还在——旧实现只扫缓冲区与打开标签，把
-    /// 「撤销后保存」当成无引用清掉文件，重做后引用指向缺失素材。撤销栈
-    /// 不算：撤销只会移除内容（撤销后保存照常清，见 insert_image 组）。
+    /// 模拟后台复制期间用户再次输入，旧的段落快照不能覆盖新正文。
     #[gpui::test]
-    async fn redo_stack_reference_keeps_a_session_image_alive(cx: &mut TestAppContext) {
-        let workdir =
-            std::env::temp_dir().join(format!("velora-orphan-undo-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&workdir).expect("workdir");
-        let image_path = workdir.join("assets/pic.png");
-        std::fs::create_dir_all(image_path.parent().unwrap()).expect("assets");
-        std::fs::write(&image_path, b"png").expect("image");
-        let file_name = "pic.png".to_string();
-
-        let editor = cx.new(|cx| {
-            Editor::from_markdown(cx, "![图](assets/pic.png)\n".to_string(), None)
+    async fn pending_image_paste_preserves_later_typing(cx: &mut TestAppContext) {
+        let workdir = std::env::temp_dir().join(format!("velora-paste-race-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&workdir).unwrap();
+        let _config = crate::config::override_test_config_root(&workdir);
+        crate::editor::tests::common::init_editor_test_app(cx);
+        let path = workdir.join("doc.md");
+        let image = workdir.join("pic.png");
+        std::fs::write(&image, b"original").unwrap();
+        let (editor, cx) = cx.add_window_view(move |_, cx| {
+            Editor::from_markdown(cx, "原文".into(), Some(path))
         });
-        editor.update(cx, |editor, _cx| {
-            editor
-                .session_created_images
-                .push(crate::editor::SessionCreatedImage {
-                    path: image_path.clone(),
-                    file_name: file_name.clone(),
+        editor.update(cx, |editor, cx| {
+            assert!(editor.insert_image_at_caret(image.clone(), cx));
+            let block = editor.document.first_root().unwrap().clone();
+            block.update(cx, |block, cx| {
+                block.replace_text_in_visible_range(0..0, "刚输入", None, false, cx);
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), "刚输入原文");
+        assert_eq!(std::fs::read(&image).unwrap(), b"original");
+        assert!(!workdir.join("assets/pic.png").exists(), "未插入的副本应清除");
+        std::fs::remove_dir_all(workdir).unwrap();
+    }
+
+    #[gpui::test]
+    async fn pending_image_paste_preserves_a_new_document_selection(cx: &mut TestAppContext) {
+        let workdir = std::env::temp_dir().join(format!("velora-paste-selection-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&workdir).unwrap();
+        let _config = crate::config::override_test_config_root(&workdir);
+        crate::editor::tests::common::init_editor_test_app(cx);
+        let path = workdir.join("doc.md");
+        let image = workdir.join("pic.png");
+        std::fs::write(&image, b"original").unwrap();
+        let original = "before\n\nafter";
+        let (editor, cx) = cx.add_window_view(move |_, cx| {
+            Editor::from_markdown(cx, original.into(), Some(path))
+        });
+        editor.update(cx, |editor, cx| {
+            assert!(editor.insert_image_at_caret(image.clone(), cx));
+            editor.apply_selection_snapshot_in_current_mode(&crate::editor::UndoSelectionSnapshot {
+                range: 1..original.len() - 1,
+                reversed: false,
+            }, cx);
+            assert!(editor.normalized_cross_block_selection(cx).is_some());
+        });
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), original);
+        assert_eq!(std::fs::read(&image).unwrap(), b"original");
+        assert!(!workdir.join("assets/pic.png").exists());
+        std::fs::remove_dir_all(workdir).unwrap();
+    }
+
+    /// 首次保存前删除引用，历史若还能恢复它就保留素材。
+    #[gpui::test]
+    async fn undoable_deletion_keeps_a_session_image_alive(cx: &mut TestAppContext) {
+        let root = crate::editor::tests::common::temp_fixture_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&root).unwrap();
+        let image = root.join("picture.png");
+        std::fs::write(&image, b"picture").unwrap();
+        let source = "![图](picture.png)";
+        let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
+        editor.update(cx, |editor, cx| {
+            editor.session_created_images.push(crate::editor::SessionCreatedImage {
+                document_id: editor.recovery_id,
+                path: image.clone(), file_name: "picture.png".into(),
+            });
+            editor.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, cx);
+            let edit = editor.buffer.edit(0..source.len(), "");
+            editor.record_buffer_edit(edit);
+            editor.finalize_pending_undo_capture(cx);
+            editor.cleanup_unreferenced_session_images();
+            editor.undo_document(cx);
+        });
+        assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), source);
+        assert!(image.is_file(), "撤销所恢复的引用必须仍能打开");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[gpui::test]
+    async fn autosaved_image_is_still_available_after_save_as(cx: &mut TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let _config = crate::config::override_test_config_root(root.path());
+        crate::editor::tests::common::init_editor_test_app(cx);
+        let path = root.path().join("a.md");
+        let second = root.path().join("b.md");
+        let image = root.path().join("picture.png");
+        std::fs::write(&path, "").unwrap();
+        std::fs::write(&image, b"picture").unwrap();
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, String::new(), None));
+        let reference = "![图](picture.png)";
+        editor.update_in(cx, |editor, window, cx| {
+            editor.open_workspace_file(path.clone(), window, cx);
+            editor.session_created_images.push(crate::editor::SessionCreatedImage {
+                path: image.clone(), file_name: "picture.png".into(), document_id: editor.recovery_id,
+            });
+            let block = editor.document.first_root().unwrap().clone();
+            block.update(cx, |block, cx| block.replace_text_in_visible_range(0..0, reference, None, false, cx));
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), reference);
+        editor.update(cx, |editor, cx| {
+            editor.replace_document_from_markdown("新稿".into(), Some(path.clone()), cx);
+            editor.complete_save_request(second.clone(), editor.document_save_identity(), "新稿".into(),
+                "新稿".as_bytes().to_vec(), cx).unwrap();
+        });
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "新稿");
+        assert!(image.is_file(), "a.md 的磁盘正文仍引用这张图片");
+    }
+
+    #[gpui::test]
+    async fn first_save_removes_an_abandoned_image_but_releases_a_published_one(cx: &mut TestAppContext) {
+        let root = crate::editor::tests::common::temp_fixture_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&root).unwrap();
+        let kept = root.join("kept.png");
+        let abandoned = root.join("abandoned.png");
+        std::fs::write(&kept, b"kept").unwrap();
+        std::fs::write(&abandoned, b"abandoned").unwrap();
+        let source = "![图](kept.png)";
+        let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
+        editor.update(cx, |editor, _| {
+            for path in [&kept, &abandoned] {
+                editor.session_created_images.push(crate::editor::SessionCreatedImage {
+                document_id: editor.recovery_id,
+                    file_name: path.file_name().unwrap().to_str().unwrap().into(),
+                    path: path.clone(),
                 });
-            // 删掉引用，再撤销把它推上重做栈：重做能把引用放回正文。
-            let range = 0..editor.buffer.byte_len();
-            editor.prepare_undo_capture(crate::components::UndoCaptureKind::NonCoalescible, _cx);
-            let applied = editor.buffer.edit(range, "");
-            editor.record_buffer_edit(applied);
-            editor.finalize_pending_undo_capture(_cx);
-            editor.undo_document(_cx);
-            assert!(!editor.redo_history.is_empty(), "重做栈该持有被删文本");
-        });
-
-        editor.update(cx, |editor, _cx| {
+            }
+            editor.cleanup_unreferenced_session_images();
+            assert!(!abandoned.exists(), "首次保存时清理已放弃的图片");
+            editor.buffer.edit(0..source.len(), "");
             editor.cleanup_unreferenced_session_images();
         });
-        assert!(
-            image_path.exists(),
-            "重做栈还能把引用放回正文，文件不许被清"
-        );
-
-        // 正控：重做栈清空后，引用再被一笔新鲜编辑删掉（该编辑会清空重做
-        // 栈）：缓冲区、标签、重做栈都无引用，文件才该被清。
-        editor.update(cx, |editor, _cx| {
-            editor.redo_history.clear();
-            editor.prepare_undo_capture(
-                crate::components::UndoCaptureKind::NonCoalescible,
-                _cx,
-            );
-            let applied = editor.buffer.edit(0..editor.buffer.byte_len(), "");
-            editor.record_buffer_edit(applied);
-            editor.finalize_pending_undo_capture(_cx);
-            editor.cleanup_unreferenced_session_images();
-        });
-        assert!(!image_path.exists(), "无任何引用后孤儿图片该被清");
-
-        let _ = std::fs::remove_dir_all(&workdir);
+        assert!(kept.exists(), "已保存过的引用可能仍在磁盘上的其他文档中");
+        std::fs::remove_dir_all(root).unwrap();
     }

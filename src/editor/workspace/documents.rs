@@ -405,6 +405,7 @@ impl Editor {
     ) -> bool {
         let mut active_document_saved = false;
         for document in saved {
+            self.release_saved_image_references(&document.markdown);
             let Some(tab) =
                 self.workspace.open_documents.iter_mut().find(|tab| {
                     tab.recovery_id == document.recovery_id && tab.path == document.path
@@ -440,6 +441,7 @@ impl Editor {
         file_version: DiskVersion,
         markdown: &str,
     ) {
+        self.release_saved_image_references(markdown);
         if let Some(tab) = self
             .workspace
             .open_documents

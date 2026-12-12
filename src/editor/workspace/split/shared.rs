@@ -421,6 +421,7 @@ impl Editor {
             }
             for group in &groups {
                 group.update(cx, |editor, cx| {
+                    editor.release_saved_image_references(&saved.markdown);
                     let mut changed = false;
                     if let Some(tab) = editor
                         .workspace
