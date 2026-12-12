@@ -5,10 +5,10 @@
 
 ## 1. 启动（src/main.rs）
 
-1. 解析参数（`-v/-h/-d(--detach)` + 文件/目录）；macOS detach 会重新拉起自身。
+1. 按系统原生路径解析文件和目录参数。`-v` 显示版本，`-h` 显示帮助，`--` 之后的参数均为路径。macOS 的 `-d/--detach` 会在后台重新启动并传递已解析的路径。
 2. `gpui_kit::application().with_assets(VeloraAssets)`——自定义 SVG 按精确路径内嵌，其余资源交给 Kit 图标库。
 3. `app.run` 体内顺序：Dock 图标 → `config::load_or_create_app_preferences` → `I18nManager::init_with_language_id` → `ThemeManager::init_with_theme_id` → `EditorSettings::init` → `net::install_http_client` → `components::init_with_keybindings`。**菜单延迟安装**（首帧后计时器），首帧只画窗口。
-4. 首窗口：无参数 → `restore_last_session`（session.json；活动标签同步开，其余每帧间隔开一个）；有参数 → `open_startup_window`。随后 `restore_recovery_windows`（内容与磁盘一致的快照跳过）。
+4. 没有路径参数时，`restore_last_session` 从 session.json 恢复活动标签，其余标签分帧打开。没有可恢复的会话时走 `open_startup_window`。传入路径时逐项打开文件或工作区目录。随后 `restore_recovery_windows` 恢复内容与磁盘不同的草稿。
 5. `open_editor_window`（app_menu.rs）：恢复记住的窗口 frame（不在任何屏上就搬回主屏、尺寸保留）→ `Editor::from_file_source`；目录参数 → `open_workspace_window` + `set_workspace_root`。开窗后装两个监听：关窗前落盘 frame、拖动/缩放防抖落盘 frame（`editor/close.rs`）。
 
 `VELORA_STARTUP_TIMING=1` 把分阶段耗时打到 stderr。

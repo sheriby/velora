@@ -394,76 +394,112 @@ fn log_startup_phase(start: std::time::Instant, phase: &str) {
     }
 }
 
-fn main() {
-    let startup_start = std::time::Instant::now();
-    let args: Vec<String> = std::env::args().collect();
+enum StartupCommand {
+    Help,
+    Version,
+    Open { detach: bool, paths: Vec<PathBuf> },
+}
 
-    // Parse command-line arguments
+fn parse_startup_command(
+    arguments: impl IntoIterator<Item = std::ffi::OsString>,
+) -> std::result::Result<StartupCommand, std::ffi::OsString> {
+    let mut paths = Vec::new();
     let mut detach = false;
-    let mut input_paths = Vec::new();
-
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--version" | "-v" => {
-                println!("velora {}", env!("CARGO_PKG_VERSION"));
-                return;
-            }
-            "--help" | "-h" => {
-                println!(
-                    "velora {} - A block-based Markdown editor",
-                    env!("CARGO_PKG_VERSION")
-                );
-                println!();
-                println!("USAGE:");
-                println!("    velora [OPTIONS] [FILES...]");
-                println!();
-                println!("OPTIONS:");
-                println!("    -v, --version    Print version information");
-                println!("    -h, --help       Print this help message");
-                println!("    -d, --detach     Launch in background (non-blocking)");
-                println!();
-                println!("FILES:");
-                println!("    One or more markdown files to open. If no files are specified,");
-                println!("    opens an empty document.");
-                return;
-            }
-            "--detach" | "-d" => {
-                detach = true;
-            }
-            option if option.starts_with('-') => {
-                eprintln!("Unknown option: {}", option);
-                std::process::exit(1);
-            }
-            path => {
-                input_paths.push(PathBuf::from(path));
+    let mut options = true;
+    for argument in arguments {
+        if options {
+            match argument.to_str() {
+                Some("--") => {
+                    options = false;
+                    continue;
+                }
+                Some("--help" | "-h") => return Ok(StartupCommand::Help),
+                Some("--version" | "-v") => return Ok(StartupCommand::Version),
+                Some("--detach" | "-d") => {
+                    detach = true;
+                    continue;
+                }
+                _ if argument.as_encoded_bytes().starts_with(b"-") => return Err(argument),
+                _ => {}
             }
         }
-        i += 1;
+        paths.push(PathBuf::from(argument));
     }
+    Ok(StartupCommand::Open { detach, paths })
+}
+
+#[cfg(test)]
+mod startup_argument_tests {
+    use super::{StartupCommand, parse_startup_command};
+    use std::{ffi::OsString, path::PathBuf};
+
+    #[test]
+    fn end_of_options_preserves_filenames_including_detach_and_help() {
+        let arguments = ["-d", "笔记.md", "--", "-d", "--help", "--"].map(OsString::from);
+        let Ok(StartupCommand::Open { detach, paths }) = parse_startup_command(arguments) else {
+            panic!("终止符之后应当按文件名解析");
+        };
+        assert!(detach);
+        assert_eq!(paths, ["笔记.md", "-d", "--help", "--"].map(PathBuf::from));
+        assert!(parse_startup_command([OsString::from("--unknown")]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn command_line_preserves_native_path_bytes() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let path = OsString::from_vec(b"notes-\xff.md".to_vec());
+        let Ok(StartupCommand::Open { paths, .. }) = parse_startup_command([path.clone()]) else {
+            panic!("非 UTF-8 文件名仍是本机路径");
+        };
+        assert_eq!(paths, [PathBuf::from(path)]);
+    }
+}
+
+fn main() {
+    let startup_start = std::time::Instant::now();
+    let (detach, input_paths) = match parse_startup_command(std::env::args_os().skip(1)) {
+        Ok(StartupCommand::Open { detach, paths }) => (detach, paths),
+        Ok(StartupCommand::Version) => {
+            println!("velora {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        Ok(StartupCommand::Help) => {
+            println!("velora {} - A block-based Markdown editor", env!("CARGO_PKG_VERSION"));
+            println!();
+            println!("USAGE:");
+            println!("    velora [OPTIONS] [--] [FILES...]");
+            println!();
+            println!("OPTIONS:");
+            println!("    -v, --version    Print version information");
+            println!("    -h, --help       Print this help message");
+            #[cfg(target_os = "macos")]
+            println!("    -d, --detach     Launch in background (non-blocking)");
+            println!("    --               Treat remaining arguments as paths");
+            println!();
+            println!("FILES:");
+            println!("    One or more files or workspace directories to open.");
+            return;
+        }
+        Err(option) => {
+            eprintln!("Unknown option: {}", option.to_string_lossy());
+            std::process::exit(1);
+        }
+    };
 
     #[cfg(not(target_os = "macos"))]
     let _ = detach;
 
-    // On macOS, detach from terminal if requested
-    // TODO: Other platforms may also need to be adapted
     #[cfg(target_os = "macos")]
     if detach {
-        use std::process::Command;
-
-        // Re-launch the application in the background without the --detach flag
-        let exe_path = std::env::current_exe().expect("Failed to get executable path");
-        let non_detach_args: Vec<String> = args
-            .iter()
-            .filter(|arg| *arg != "--detach" && *arg != "-d")
-            .cloned()
-            .collect();
-
-        Command::new(exe_path)
-            .args(&non_detach_args[1..])
-            .spawn()
-            .expect("Failed to detach process");
-
+        // 余下全是已解析的路径，子进程不能把名为 -d 或 --help 的文件再解释成选项。
+        let child = std::env::current_exe().and_then(|executable| {
+            std::process::Command::new(executable).arg("--").args(&input_paths).spawn()
+        });
+        if let Err(error) = child {
+            eprintln!("无法在后台启动 Velora：{error}");
+            std::process::exit(1);
+        }
         return;
     }
 
