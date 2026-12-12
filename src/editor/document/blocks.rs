@@ -28,6 +28,19 @@ impl Editor {
         let mut index = start + 1;
         while index < lines.len() {
             let line = &lines[index];
+            // 下划线闭合整段标题，紧接它的普通文本属于下一段。
+            if let Some(level) = BlockKind::parse_setext_underline(line)
+                && paragraph_lines.last().is_some_and(|last| line_is_setext_heading_content(last))
+            {
+                let heading = native_block(cx, BlockKind::Heading { level }, paragraph_lines.join("\n"));
+                heading.update(cx, |heading, _cx| {
+                    heading.record.source_line_prefixes = (start..index)
+                        .map(|at| origins.get(at).copied().unwrap_or(0) as u32)
+                        .collect();
+                    heading.record.setext_underline = Some(line.clone());
+                });
+                return (heading, index + 1);
+            }
             // 缩进代码块与空列表项都不能打断段落（CommonMark）：紧邻的 4 空格行、
             // 裸记号行（`-`/`*`/`1.` 行尾没有内容）是上一行的续行。拆出去的话
             // 序列化时段落→代码接缝固定补一个空行，原文被加行改写。公式在应用里
@@ -39,7 +52,7 @@ impl Editor {
                         || marker.numbered_start.is_some_and(|start| start != 1)
                 });
             // setext 内容可以连续多行（CommonMark）：段落开着时，「这一行 + 下一行
-            // 是下划线」不算根块起点，整段连同下划线在循环出口并成一个标题。
+            // 是下划线」不算根块起点，下一轮读到下划线时合成整个标题。
             // 表格候选行有自己的判据（表头 + 分隔行），不按 setext 续行吞。
             let setext_continuation = looks_like_root_block_start(lines, index)
                 && !is_root_table_candidate_line(line)
@@ -86,57 +99,7 @@ impl Editor {
             index += 1;
         }
 
-        // 段落停在 setext 下划线上（断在 underline 行），或下划线被当续行吞进了
-        // 段落（`===` 不是任何根块起点，进不了上面的断点判据）：两种都把整段连同
-        // 下划线并成一个标题——按「段落 + 分隔线」落的话标题被拆成两块，接缝还会
-        // 凭空多补一个空行。
-        let mut content_lines = paragraph_lines;
-        let mut end = index;
-        let underline = match lines
-            .get(index)
-            .and_then(|line| BlockKind::parse_setext_underline(line))
-        {
-            Some(level) => {
-                end = (index + 1).min(lines.len());
-                Some((level, lines.get(index).cloned().unwrap_or_default()))
-            }
-            // 被吞进段落的下划线：它前面还得有合格的内容行才成标题，
-            // 不然只按普通段落落笔。
-            None => match content_lines
-                .last()
-                .and_then(|last| BlockKind::parse_setext_underline(last))
-                .filter(|_| {
-                    content_lines
-                        .iter()
-                        .rev()
-                        .nth(1)
-                        .is_some_and(|before_last| line_is_setext_heading_content(before_last))
-                }) {
-                Some(level) => {
-                    let underline = content_lines.pop().unwrap_or_default();
-                    Some((level, underline))
-                }
-                None => None,
-            },
-        };
-        if let Some((level, underline)) = underline
-            && content_lines
-                .last()
-                .is_some_and(|last| line_is_setext_heading_content(last))
-        {
-            let content = content_lines.join("\n");
-            let heading = native_block(cx, BlockKind::Heading { level }, content);
-            heading.update(cx, |heading, _cx| {
-                heading.record.source_line_prefixes = (start..end.saturating_sub(1))
-                    .map(|at| origins.get(at).copied().unwrap_or(0) as u32)
-                    .collect();
-                // 下划线原文照记：写回按它落笔，未编辑的标题不换形状。
-                heading.record.setext_underline = Some(underline);
-            });
-            return (heading, end);
-        }
-
-        let content = content_lines.join("\n");
+        let content = paragraph_lines.join("\n");
         let block = native_block(cx, BlockKind::Paragraph, content);
         // 段落一行都不剥（内容就是传进来的那一行），所以宽度就是上级容器已经吃掉的
         // 那几字节——解析期就知道的事实，交给位置换算直接用，不再拿文件行与模型行比。

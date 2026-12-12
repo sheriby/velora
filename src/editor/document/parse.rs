@@ -95,13 +95,13 @@ struct FenceSuffix {
 }
 
 pub(crate) struct MarkdownLookahead {
-    backtick_last_line: std::collections::HashMap<usize, usize>,
+    backtick_lines: std::collections::HashMap<usize, Vec<usize>>,
     fence_suffix_max: Vec<FenceSuffix>,
 }
 
 impl MarkdownLookahead {
     pub(crate) fn new(lines: &[String]) -> Self {
-        let mut backtick_last_line = std::collections::HashMap::new();
+        let mut backtick_lines = std::collections::HashMap::<usize, Vec<usize>>::new();
         for (index, line) in lines.iter().enumerate() {
             #[cfg(test)]
             scan_probe::add(line.len());
@@ -114,7 +114,10 @@ impl MarkdownLookahead {
                     characters.next();
                     length += 1;
                 }
-                backtick_last_line.insert(length, index);
+                let occurrences = backtick_lines.entry(length).or_default();
+                if occurrences.last() != Some(&index) {
+                    occurrences.push(index);
+                }
             }
         }
         let mut maximum = FenceSuffix::default();
@@ -132,7 +135,7 @@ impl MarkdownLookahead {
             fence_suffix_max.push(maximum);
         }
         fence_suffix_max.reverse();
-        Self { backtick_last_line, fence_suffix_max }
+        Self { backtick_lines, fence_suffix_max }
     }
 
     /// 同长反引号游程是否在 `line..before` 之间出现：空行豁免要先确认闭合同一段落内
@@ -143,9 +146,10 @@ impl MarkdownLookahead {
         line: usize,
         before: usize,
     ) -> bool {
-        self.backtick_last_line
-            .get(&length)
-            .is_some_and(|last| *last >= line && *last < before)
+        self.backtick_lines.get(&length).is_some_and(|occurrences| {
+            let next = occurrences.partition_point(|index| *index < line);
+            occurrences.get(next).is_some_and(|index| *index < before)
+        })
     }
 
     pub(super) fn matching_fence(&self, lines: &[String], start: usize, opener: &FenceInfo, line_base: usize) -> Option<usize> {

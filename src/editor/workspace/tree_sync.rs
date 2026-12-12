@@ -1005,26 +1005,47 @@ impl Editor {
             ),
             (edits, repartitioned) => edits.or(repartitioned),
         };
-        let source = OutlineSourceState {
+        let started = std::time::Instant::now();
+        let mut source = OutlineSourceState {
             buffer_id: self.buffer.identity(),
             revision: self.buffer.revision(),
             bytes: self.buffer.byte_len(),
             lines: self.buffer.line_count(),
             root_count: self.document.root_count(),
             row_meta_version: self.document.row_meta_version(),
+            body_start: 0,
+            metadata_checked_through: 0,
         };
-        let previous = self.workspace.outline_source.replace(source);
+        let previous = self.workspace.outline_source;
         let fresh_document = std::mem::replace(&mut self.workspace.outline_stale, false);
+        let mut metadata_scans = 0;
+        if let Some(cached) = previous.filter(|cached| {
+            cached.buffer_id == source.buffer_id && (cached.revision == source.revision
+                || dirty.as_ref().is_some_and(|range| range.start > cached.metadata_checked_through))
+        }) {
+            source.body_start = cached.body_start;
+            source.metadata_checked_through = cached.metadata_checked_through;
+        } else if self.buffer.byte_at(0) == Some(b'-') {
+            // 只读到闭合围栏或首条排除属性的证据。源码分块可能在二者之前结束。
+            let lines = (0..source.lines).map(|line| {
+                let range = self.buffer.line_range(line);
+                source.metadata_checked_through = range.end;
+                metadata_scans += 1;
+                self.buffer.slice(range)
+            });
+            source.body_start = crate::components::markdown::frontmatter::front_matter_closing_line(lines)
+                .map_or(0, |end| end + 1);
+        }
+        self.workspace.outline_source = Some(source);
         if dirty.is_none() && !fresh_document && previous == Some(source) {
             return;
         }
 
-        let started = std::time::Instant::now();
         if !fresh_document && !boundaries_changed
             && let (Some(previous), Some(dirty)) = (previous, &dirty)
             && let Some(lines) = self.update_outline_for_local_edit(previous, source, dirty)
         {
-            self.record_outline_scan(lines, started);
+            self.record_outline_scan(lines + metadata_scans, started);
             return;
         }
         let roots = self.document.root_blocks().to_vec();
@@ -1058,7 +1079,7 @@ impl Editor {
 
         let mut segments: HashMap<EntityId, OutlineSegment> =
             HashMap::with_capacity(roots.len());
-        let mut rescanned_lines = 0usize;
+        let mut rescanned_lines = metadata_scans;
         let mut changed = false;
         // 有一根块带不出可用的区间（懒导入还没接上的尾段）：只能整篇重扫。
         let mut rescan_everything = false;
@@ -1068,6 +1089,7 @@ impl Editor {
         // 增量路作废了（实测每帧一次大纲同步 142ms、重扫 585499 行 = 全文；见闸门
         // `one_mib_code_document_with_a_fence_on_the_seam_scans_one_chunk` 的成对数字）。
         let mut fence: OutlineFence = None;
+        self.workspace.outline_setext_dependencies.clear();
         for (index, root) in roots.iter().enumerate() {
             let id = root.entity_id();
             let (Some(span), Some(first_line)) = (spans[index].clone(), first_lines[index]) else {
@@ -1085,7 +1107,16 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|dirty| Self::region_touches(dirty, &span));
             let cached = self.workspace.outline_segments.remove(&id)
-                .filter(|segment| segment.fence_in == fence);
+                .filter(|segment| {
+                    segment.fence_in == fence
+                        && segment.metadata_lines == source.body_start.saturating_sub(first_line)
+                        && segment.can_reuse_prefix(first_line, dirty.as_ref(), &self.buffer)
+                        && previous.is_some_and(|previous| {
+                            previous.body_start == source.body_start
+                                || (first_line > previous.body_start.max(source.body_start)
+                                    && segment.lookbehind == 0)
+                        })
+                });
             match cached {
                 // 这块的字节一个都没动、段的字节数也没变：摘要照用，至多把行号平移
                 // 到现在的位置。字节数变了说明接缝被重新分过（拆块、合块），那段
@@ -1104,13 +1135,22 @@ impl Editor {
                 // 改动落在这一块里（或者它是刚换上去的新块、又或者上面的编辑把围栏
                 // 状态推到它身上来了）：只重扫它自己那几行。
                 cached => {
-                    let segment =
-                        outline_segment(first_line, &self.buffer.slice(span), fence);
-                    rescanned_lines += segment.lines;
+                    let segment = outline_headings(
+                        first_line, &self.buffer.slice(span), fence, source.body_start,
+                        (self.view_mode == ViewMode::Source).then_some(&self.buffer),
+                    );
+                    rescanned_lines += segment.lines + segment.lookbehind;
                     changed |= cached.is_none_or(|cached| !cached.same_content_as(&segment));
                     fence = segment.fence_out;
                     segments.insert(id, segment);
                 }
+            }
+            if let Some(segment) = segments.get(&id)
+                && segment.lookbehind > 0
+            {
+                self.workspace.outline_setext_dependencies.push(
+                    first_line.saturating_sub(segment.lookbehind)..first_line,
+                );
             }
         }
         // 整篇重扫这条退回路径不缓存任何东西：下一帧重新按块算。
@@ -1168,6 +1208,7 @@ impl Editor {
             || previous.lines != current.lines
             || previous.root_count != current.root_count
             || previous.row_meta_version != current.row_meta_version
+            || previous.body_start != current.body_start
             || self.workspace.outline_segments.len() != current.root_count
         {
             return None;
@@ -1185,8 +1226,19 @@ impl Editor {
         {
             return None;
         }
-        let segment = outline_segment(cached.first_line, &self.buffer.slice(span), cached.fence_in);
+        let dependencies = &self.workspace.outline_setext_dependencies;
+        let next = dependencies.partition_point(|range| range.end <= cached.first_line);
+        if let Some(range) = dependencies.get(next)
+            && self.buffer.line_start(range.start) <= dirty.end
+        {
+            return None;
+        }
+        let segment = outline_headings(
+            cached.first_line, &self.buffer.slice(span), cached.fence_in, current.body_start,
+            (self.view_mode == ViewMode::Source).then_some(&self.buffer),
+        );
         if cached.fence_out != segment.fence_out || cached.lines != segment.lines
+            || cached.lookbehind != segment.lookbehind
             || cached.headings.len() != segment.headings.len()
             || cached.headings.iter().zip(&segment.headings)
                 .any(|(before, after)| before.line != after.line || before.level != after.level)
@@ -1202,7 +1254,7 @@ impl Editor {
         if !renamed.is_empty() {
             self.refresh_outline_readers();
         }
-        let lines = segment.lines;
+        let lines = segment.lines + segment.lookbehind;
         self.workspace.outline_segments.insert(root, segment);
         Some(lines)
     }

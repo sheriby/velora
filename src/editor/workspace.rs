@@ -414,6 +414,8 @@ struct OutlineSourceState {
     lines: usize,
     root_count: usize,
     row_meta_version: u64,
+    body_start: usize,
+    metadata_checked_through: usize,
 }
 
 pub(super) struct WorkspaceState {
@@ -434,6 +436,8 @@ pub(super) struct WorkspaceState {
     /// 摘要按块实体存，重投影替换过的块要重新扫描。复用时还要核对摘要的入围栏状态，
     /// 因为源码视图的一片可能从围栏中间开始。
     outline_segments: HashMap<EntityId, OutlineSegment>,
+    /// 按下划线所在片的起始行排序。局部改动只须检查下一处跨片标题的回看范围。
+    outline_setext_dependencies: Vec<Range<usize>>,
     outline_source: Option<OutlineSourceState>,
     /// 整份缓存作废（换文档、整篇重投影）：下一次同步无条件重扫。
     outline_stale: bool,
@@ -541,6 +545,7 @@ impl Default for WorkspaceState {
             outline_tree: Vec::new(),
             outline_reveal_pending: false,
             outline_segments: HashMap::new(),
+            outline_setext_dependencies: Vec::new(),
             outline_source: None,
             outline_stale: true,
             outline_dirty: None,

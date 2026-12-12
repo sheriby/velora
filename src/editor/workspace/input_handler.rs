@@ -401,14 +401,15 @@ pub(crate) type OutlineFence = Option<(char, usize)>;
 ///
 /// 分块扫再拼起来，与整篇扫一遍，必须给出同一个结果：`headings` 由
 /// [`outline_headings`] 这同一个函数产出，行号只是差了 `first_line`。
-/// 跨块的状态只有两处可能漏：围栏（进出各记一份，`fence_in` 由调用方按前一块的
-/// `fence_out` 喂进来）与 Setext 的「上一行」——后者的正文与划线之间没有空行，
-/// 解析器不会在那里分块，所以划线所在块的上一行必是空行或前一块的最后一行，
-/// 两种都当不出标题。
+/// 源码视图按固定行数切片，围栏、文首属性和 Setext 标题都可能跨片。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OutlineSegment {
     /// 围栏状态变了必须重新扫描。围栏内的 `#` 不参与大纲。
     pub(crate) fence_in: OutlineFence,
+    /// 片首有多少行仍在文首属性里。
+    pub(crate) metadata_lines: usize,
+    /// Setext 下划线需要回看前片时，首个不合格的行也是缓存依赖。
+    pub(crate) lookbehind: usize,
     /// 这段第一行在整篇里的行号。存绝对行号，但块整体上移/下移时可以用
     /// [`Self::shifted_to`] 平移，不必回头重扫字节。
     pub(crate) first_line: usize,
@@ -423,11 +424,26 @@ pub(crate) struct OutlineSegment {
 }
 
 impl OutlineSegment {
+    pub(super) fn can_reuse_prefix(
+        &self,
+        first_line: usize,
+        dirty: Option<&Range<usize>>,
+        buffer: &crate::editor::buffer::TextBuffer,
+    ) -> bool {
+        self.lookbehind == 0 || (self.first_line == first_line && dirty.is_none_or(|region| {
+            // 删除整行时新范围可能为空，仍然要检查它的起点。
+            region.end < buffer.line_start(first_line.saturating_sub(self.lookbehind))
+                || region.start >= buffer.line_start(first_line)
+        }))
+    }
+
     /// 平移行号（内容没变，只是这块被上面的编辑挪了位置）。
     pub(crate) fn shifted_to(&self, first_line: usize) -> Self {
         let delta = first_line as i64 - self.first_line as i64;
         Self {
             fence_in: self.fence_in,
+            metadata_lines: self.metadata_lines,
+            lookbehind: self.lookbehind,
             first_line,
             byte_len: self.byte_len,
             lines: self.lines,
@@ -468,35 +484,31 @@ impl OutlineSegment {
 ///
 /// 大纲读的是文件里的那份文本，所以 Setext 标题必须在这里也认得——以前它读重新
 /// 序列化的文本，Setext 已经被转成 `#` 才进来。
-fn outline_headings(
+pub(super) fn outline_headings(
     first_line: usize,
     lines: &str,
     fence_in: OutlineFence,
-) -> (Vec<OutlineHeading>, OutlineFence) {
+    body_start: usize,
+    source_buffer: Option<&crate::editor::buffer::TextBuffer>,
+) -> OutlineSegment {
     let mut headings = Vec::new();
     let mut fence = fence_in;
-    let mut previous: Option<(usize, &str)> = None;
-    // front matter：文档最前面的 `---` 围栏对，与导入器同一条规则——整个块是
-    // 一个 FrontMatter 块，里面的 `#` 与划线都不是大纲条目。
-    let mut in_front_matter = false;
-
-    for (offset, line) in lines.lines().enumerate() {
-        if first_line == 0 && offset == 0 && line.trim_end_matches('\r') == "---" {
-            in_front_matter = true;
+    let metadata_lines = body_start.saturating_sub(first_line);
+    let mut lookbehind = 0;
+    let mut paragraph_start = metadata_lines;
+    let mut byte_end = 0;
+    for (offset, raw) in lines.split_inclusive('\n').enumerate() {
+        let byte_start = byte_end;
+        byte_end += raw.len();
+        if offset < metadata_lines {
             continue;
         }
-        if in_front_matter {
-            if line.trim_end_matches('\r') == "---" {
-                in_front_matter = false;
-            }
-            previous = None;
-            continue;
-        }
+        let line = raw.trim_end_matches(['\n', '\r']);
         if let Some((marker, len)) = fence {
             if crate::components::BlockKind::closes_code_fence(line, marker, len) {
                 fence = None;
             }
-            previous = None;
+            paragraph_start = offset + 1;
             continue;
         }
 
@@ -509,36 +521,53 @@ fn outline_headings(
                 .trim_end(),
         ) {
             fence = Some((opener.ch, opener.len));
-            previous = None;
+            paragraph_start = offset + 1;
             continue;
         }
 
-        let heading = match BlockKind::parse_atx_heading_line(line) {
-            Some((level, title)) => Some((offset, level, title)),
-            None => match BlockKind::parse_setext_underline(line).zip(previous) {
-                Some((level, (caption_index, caption)))
-                    if crate::editor::document::line_is_setext_heading_content(caption) =>
-                {
-                    Some((caption_index, level, caption.trim().to_string()))
+        if let Some((level, label)) = BlockKind::parse_atx_heading_line(line) {
+            headings.push(OutlineHeading { line: first_line + offset, level, label });
+        } else if let Some(level) = BlockKind::parse_setext_underline(line) {
+            // 只在下划线处回看前面的段落，普通长段落无需在每个片尾拷贝。
+            let mut caption = lines.get(..byte_start).unwrap_or_default()
+                .lines().rev().take(offset.saturating_sub(paragraph_start))
+                .take_while(|text| crate::editor::document::line_is_setext_heading_content(text))
+                .map(|text| text.trim().to_owned()).collect::<Vec<_>>();
+            if caption.len() == offset && let Some(buffer) = source_buffer {
+                for previous in (body_start..first_line).rev() {
+                    lookbehind += 1;
+                    let text = buffer.slice(buffer.line_range(previous));
+                    if BlockKind::parse_setext_underline(&text).is_some()
+                        || !crate::editor::document::line_is_setext_heading_content(&text)
+                    {
+                        break;
+                    }
+                    caption.push(text.trim().to_owned());
                 }
-                _ => None,
-            },
-        };
-
-        if let Some((heading_line, level, label)) = heading {
-            headings.push(OutlineHeading {
-                line: first_line + heading_line,
-                level,
-                label,
-            });
-            previous = None;
+            }
+            if !caption.is_empty() {
+                caption.reverse();
+                headings.push(OutlineHeading {
+                    line: first_line + offset - caption.len(),
+                    level,
+                    label: caption.join(" "),
+                });
+            }
+        } else if !line.trim().is_empty() {
             continue;
         }
-
-        previous = Some((offset, line));
+        paragraph_start = offset + 1;
     }
-
-    (headings, fence)
+    OutlineSegment {
+        fence_in,
+        metadata_lines,
+        lookbehind,
+        first_line,
+        byte_len: lines.len(),
+        lines: lines.lines().count(),
+        headings,
+        fence_out: fence,
+    }
 }
 
 /// 一段（通常是一根块）行的大纲摘要。
@@ -547,15 +576,13 @@ pub(crate) fn outline_segment(
     source: &str,
     fence_in: OutlineFence,
 ) -> OutlineSegment {
-    let (headings, fence_out) = outline_headings(first_line, source, fence_in);
-    OutlineSegment {
-        fence_in,
-        first_line,
-        byte_len: source.len(),
-        lines: source.lines().count(),
-        headings,
-        fence_out,
-    }
+    let body_start = if first_line == 0 {
+        crate::components::markdown::frontmatter::front_matter_closing_line(source.lines())
+            .map_or(0, |end| end + 1)
+    } else {
+        0
+    };
+    outline_headings(first_line, source, fence_in, body_start, None)
 }
 
 /// 把按文档顺序排好的标题拼成嵌套树。嵌套只由层级序列决定，所以逐段拼出来
@@ -603,8 +630,7 @@ pub(crate) fn nest_outline_headings(headings: &[OutlineHeading]) -> Vec<Workspac
 }
 
 pub(crate) fn build_outline_tree(markdown: &str) -> Vec<WorkspaceTreeNode> {
-    let (headings, _) = outline_headings(0, markdown, None);
-    nest_outline_headings(&headings)
+    nest_outline_headings(&outline_segment(0, markdown, None).headings)
 }
 
 pub(crate) fn children_at_path_mut<'a>(

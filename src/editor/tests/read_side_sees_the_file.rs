@@ -20,6 +20,100 @@ const LOSSY_READ_DOC: &str = concat!(
 );
 
 #[gpui::test]
+async fn outline_after_a_thematic_break_survives_source_mode(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = "---\n\n# 资料\n\n[官网](https://example.org)\n\n---\n\n# 尾文";
+    let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
+    editor.update(cx, |editor, cx| {
+        for _ in 0..2 {
+            editor.sync_workspace_outline(cx);
+            let headings = editor.workspace.toc_entries.iter()
+                .map(|entry| (entry.title.as_str(), entry.line))
+                .collect::<Vec<_>>();
+            assert_eq!(headings, [("资料", 2), ("尾文", 8)]);
+            editor.toggle_view_mode(cx);
+        }
+    });
+    let whole = crate::editor::workspace::build_outline_tree(source);
+    assert_eq!(whole.iter().map(|node| node.label.as_str()).collect::<Vec<_>>(), ["资料", "尾文"]);
+}
+
+#[gpui::test]
+async fn outline_skips_yaml_comments_across_source_chunks(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let chunk = crate::editor::file_drop::SOURCE_DOCUMENT_CHUNK_LINES;
+    let source = format!(
+        "---\n'项目: 代号': 甲\n\n标签:\n{}# 注释\n---\n# 正文",
+        "  - 乙\n".repeat(chunk - 4)
+    );
+    let editor = cx.new(|cx| Editor::from_markdown(cx, source, None));
+    let (last, scanned) = editor.update(cx, |editor, cx| {
+        editor.toggle_view_mode(cx);
+        editor.sync_workspace_outline(cx);
+        let headings = editor.workspace.toc_entries.iter()
+            .map(|entry| (entry.title.as_str(), entry.line))
+            .collect::<Vec<_>>();
+        assert_eq!(headings, [("正文", chunk + 2)]);
+        let last = editor.document.root_blocks().last().unwrap().clone();
+        editor.active_entity_id = Some(last.entity_id());
+        (last, editor.outline_lines_scanned.get())
+    });
+    last.update(cx, |block, cx| {
+        let end = block.visible_len();
+        block.prepare_undo_capture(UndoCaptureKind::CoalescibleText, cx);
+        block.replace_text_in_visible_range(end..end, "乙", None, false, cx);
+    });
+    cx.run_until_parked();
+    editor.update(cx, |editor, cx| {
+        editor.sync_workspace_outline(cx);
+        assert_eq!(editor.workspace.toc_entries.first().map(|entry| entry.title.as_str()), Some("正文乙"));
+        assert_eq!(editor.outline_lines_scanned.get() - scanned, 3, "修改标题不应重读跨片属性");
+    });
+}
+
+#[gpui::test]
+async fn outline_multiline_setext_starts_on_the_first_line(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let chunk = crate::editor::file_drop::SOURCE_DOCUMENT_CHUNK_LINES;
+    let source = format!("{}第一行\n第二行\n===\n正文", "\n".repeat(chunk - 1));
+    let editor = cx.new(|cx| Editor::from_markdown(cx, source, None));
+    editor.update(cx, |editor, cx| {
+        for _ in 0..2 {
+            editor.sync_workspace_outline(cx);
+            let headings = editor.workspace.toc_entries.iter()
+                .map(|entry| (entry.title.as_str(), entry.line))
+                .collect::<Vec<_>>();
+            assert_eq!(headings, [("第一行 第二行", chunk - 1)]);
+            editor.toggle_view_mode(cx);
+        }
+    });
+}
+
+#[gpui::test]
+async fn outline_updates_setext_when_the_previous_chunk_changes(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let chunk = crate::editor::file_drop::SOURCE_DOCUMENT_CHUNK_LINES;
+    let source = format!("{}甲\n---\n正文", "\n".repeat(chunk - 1));
+    let editor = cx.new(|cx| Editor::from_markdown(cx, source, None));
+    let first = editor.update(cx, |editor, cx| {
+        editor.toggle_view_mode(cx);
+        editor.sync_workspace_outline(cx);
+        let first = editor.document.first_root().unwrap().clone();
+        editor.active_entity_id = Some(first.entity_id());
+        first
+    });
+    first.update(cx, |block, cx| {
+        block.prepare_undo_capture(UndoCaptureKind::CoalescibleText, cx);
+        block.replace_text_in_visible_range(chunk - 1..block.visible_len(), "乙", None, false, cx);
+    });
+    cx.run_until_parked();
+    editor.update(cx, |editor, cx| {
+        editor.sync_workspace_outline(cx);
+        assert_eq!(editor.workspace.toc_entries.first().map(|entry| entry.title.as_str()), Some("乙"));
+    });
+}
+
+#[gpui::test]
 async fn outline_lines_are_the_lines_in_the_file(cx: &mut TestAppContext) {
     init_editor_test_app(cx);
 

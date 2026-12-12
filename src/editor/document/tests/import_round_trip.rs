@@ -677,6 +677,33 @@
     }
 
     #[gpui::test]
+    async fn multiline_setext_ends_before_following_prose(cx: &mut TestAppContext) {
+        let source = "第一行\n第二行\n===\n正文";
+        let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
+        editor.read_with(cx, |editor, cx| {
+            let blocks = editor.document.visible_blocks();
+            assert_eq!(blocks.len(), 2);
+            assert_eq!(blocks[0].entity.read(cx).kind(), BlockKind::Heading { level: 1 });
+            assert_eq!(blocks[0].entity.read(cx).display_text(), "第一行\n第二行");
+            assert_eq!(blocks[1].entity.read(cx).kind(), BlockKind::Paragraph);
+            assert_eq!(blocks[1].entity.read(cx).display_text(), "正文");
+        });
+    }
+
+    #[gpui::test]
+    async fn later_backticks_keep_an_earlier_closed_code_span(cx: &mut TestAppContext) {
+        let paragraph = "前`a\n\nb`";
+        let source = format!("{paragraph}\n# 标题\n后文`c`");
+        let editor = cx.new(|cx| Editor::from_markdown(cx, source, None));
+        editor.read_with(cx, |editor, _cx| {
+            let root = editor.document.first_root().expect("首段");
+            let span = editor.document.source_span_of(root.entity_id()).expect("首段源码区间");
+            assert_eq!(editor.buffer.slice(span), paragraph);
+            assert_eq!(editor.document.root_count(), 3);
+        });
+    }
+
+    #[gpui::test]
     async fn indented_line_after_paragraph_stays_paragraph_text(cx: &mut TestAppContext) {
         // 缩进代码块不能打断段落（CommonMark）：紧邻的 4 空格行是续行，
         // 拆成代码块的话序列化时段落→代码接缝再补一个空行，原文被加行改写。
@@ -770,6 +797,18 @@
                 !editor.link_reference_definitions.contains_key("foo"),
                 "非法目的地被登记成了链接定义"
             );
+        });
+    }
+
+    #[gpui::test]
+    async fn prose_colons_between_rules_preserve_visible_document_blocks(cx: &mut TestAppContext) {
+        let source = "---\n\n# 资料\n\n[官网](https://example.org)\n\n---\n\n正文";
+        let editor = cx.new(|cx| Editor::from_markdown(cx, source.into(), None));
+        editor.read_with(cx, |editor, cx| {
+            let blocks = editor.document.visible_blocks();
+            assert!(blocks.iter().any(|row| row.entity.read(cx).kind() == BlockKind::Heading { level: 1 }));
+            assert!(blocks.iter().any(|row| row.entity.read(cx).display_text() == "官网"));
+            assert!(!blocks.iter().any(|row| row.entity.read(cx).kind() == BlockKind::FrontMatter));
         });
     }
 
