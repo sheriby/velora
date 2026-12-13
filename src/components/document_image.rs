@@ -106,10 +106,11 @@ pub(crate) fn invalidate_document_image(resource: &Resource, cx: &mut App) {
     }
 }
 
-pub(crate) fn natural_image_width(
+pub(crate) fn natural_image_size(
     source: &crate::components::ImageResolvedSource,
+    previous: Option<gpui::Size<gpui::Pixels>>,
     cx: &App,
-) -> Option<gpui::Pixels> {
+) -> Option<gpui::Size<gpui::Pixels>> {
     use crate::components::ImageResolvedSource;
 
     let (resource, path) = match source {
@@ -120,16 +121,25 @@ pub(crate) fn natural_image_width(
             (Resource::from(uri.clone()), std::path::Path::new(path))
         }
     };
-    let image = decoded_document_image(&resource, cx)?;
+    // 离屏会释放位图。重新挂载到解码完成之间沿用上次尺寸，避免视口上方的
+    // 图片先塌成零高再撑开。确定加载失败后改由错误占位决定高度。
+    let image = match active_image(&resource, cx).and_then(|entry| entry.read(cx).get()) {
+        Some(Ok(image)) => image,
+        Some(Err(_)) => return None,
+        None => return previous,
+    };
     // GPUI 的 SVG 缓存是超采样位图，不能把解码宽度当作排版宽度。
     let scale = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) {
         gpui::SMOOTH_SVG_SCALE_FACTOR
     } else {
         1.0
     };
-    Some(gpui::px(image.size(0).width.0 as f32 / scale))
+    let size = image.size(0);
+    (size.width.0 > 0 && size.height.0 > 0)
+        .then(|| size.map(|dimension| gpui::px(dimension.0 as f32 / scale)))
 }
 
+#[cfg(test)]
 pub(crate) fn decoded_document_image(
     resource: &Resource,
     cx: &App,

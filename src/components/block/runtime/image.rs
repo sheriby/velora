@@ -83,6 +83,11 @@ impl Block {
             self.image_edit_expanded = false;
             self.image_expand_requested = false;
         }
+        if self.image_runtime.as_ref().map(|image| &image.resolved_source)
+            != next_runtime.as_ref().map(|image| &image.resolved_source)
+        {
+            self.image_natural_size = None;
+        }
         self.image_runtime = next_runtime;
         // 宽度因子以源码中的 `{width=NN%}` 为准（roadmap C10 v2）。
         self.image_width_factor = markdown

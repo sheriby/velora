@@ -62,6 +62,9 @@ impl Block {
         }
         .debug_selector(|| "image-content".to_string())
         .when(fit_container_width || self.is_table_cell(), |this| this.w_full())
+        .when_some(self.image_natural_size, |image, size| {
+            image.aspect_ratio(size.width / size.height)
+        })
         .max_w(relative(1.0))
         .when(max_height > px(0.0), |this| this.max_h(max_height))
         .object_fit(ObjectFit::Contain)

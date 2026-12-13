@@ -43,6 +43,13 @@ impl Render for Block {
         }
 
         let showing_rendered_image = self.showing_rendered_image();
+        if showing_rendered_image && let Some(runtime) = self.image_runtime() {
+            self.image_natural_size = crate::components::document_image::natural_image_size(
+                &runtime.resolved_source,
+                self.image_natural_size,
+                cx,
+            );
+        }
         // Inline math stays in the projected view while focused (its `$...$`
         // source shows as editable text), so links and other styling in the same
         // block keep their attributes instead of collapsing to raw Markdown, the
@@ -147,11 +154,9 @@ impl Render for Block {
 
             if showing_rendered_image && let Some(runtime) = self.image_runtime() {
                 // 列宽决定实际显示宽度，小图仍以原宽为上限。
-                let max_width = crate::components::document_image::natural_image_width(
-                    &runtime.resolved_source, cx,
-                )
-                .map(Length::from)
-                .unwrap_or_else(|| relative(1.0).into());
+                let max_width = self.image_natural_size
+                    .map(|size| size.width.into())
+                    .unwrap_or_else(|| relative(1.0).into());
                 return cell_base
                     .child(self.render_image_content(
                         runtime,

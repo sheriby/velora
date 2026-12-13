@@ -2142,3 +2142,84 @@ fn hiyori_opens_with_rendered_heading_until_clicked(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("image-content").is_none(), "主动点击标题仍能编辑源码");
     assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), source);
 }
+
+fn check_image_remount(cx: &mut TestAppContext, table: bool) {
+    init_editor_test_app(cx);
+    let directory = image_preview_fixture_root(cx);
+    let path = directory.join("review.svg");
+    fs::write(&path, r#"<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844"><rect width="390" height="844" fill="red"/></svg>"#).unwrap();
+    let section = if table {
+        include_str!("../../../fixtures/regressions/hiyori-ui-review.md")
+            .replace("\r\n", "\n")
+            .replace("screenshots/review/dark-kana.png", "review.svg")
+            .replace("screenshots/review/dark-voices.png", "review.svg")
+    } else {
+        "![截图](review.svg){width=30%}".to_string()
+    };
+    let source = format!(
+        "开头\n\n{}\n\n阅读位置\n\n{}",
+        section.trim(),
+        "后文\n\n".repeat(180)
+    );
+    let (editor, cx) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown(cx, source, Some(directory.join("ui-review.md")))
+    });
+    for _ in 0..6 {
+        redraw(cx);
+    }
+    let (anchor, offset) = editor.read_with(cx, |editor, cx| {
+        let anchor = editor
+            .document
+            .root_blocks()
+            .iter()
+            .find(|block| block.read(cx).display_text() == "阅读位置")
+            .unwrap()
+            .clone();
+        let top = anchor.read(cx).last_bounds.unwrap().top() - editor.scroll_handle.bounds().top();
+        assert!(top > px(400.0), "截图应已解码，段落位于 {top:?}");
+        (anchor, top - px(40.0))
+    });
+    editor.update(cx, |editor, _| {
+        editor
+            .scroll_handle
+            .set_offset(gpui::point(px(0.), -editor.scroll_handle.max_offset().y));
+    });
+    for _ in 0..5 {
+        redraw(cx);
+    }
+    let resource = gpui::Resource::from(path);
+    // 滚远后应释放位图。只对比稳定帧会漏掉回滚首帧图片塌陷造成的跳动。
+    let first = cx.update(|window, cx| {
+        assert!(crate::components::document_image::decoded_document_image(&resource, cx).is_none());
+        let handle = editor.read(cx).scroll_handle.clone();
+        handle.set_offset(gpui::point(px(0.), -offset));
+        window.draw(cx).clear(cx);
+        assert!(editor.read(cx).entity_is_mounted(anchor.entity_id()));
+        anchor.read(cx).last_bounds.unwrap().top()
+    });
+    let expected = editor.read_with(cx, |editor, _| {
+        editor.scroll_handle.bounds().top() + px(40.)
+    });
+    assert!(
+        (first - expected).abs() < px(1.0),
+        "回滚首帧 {first:?}，预期 {expected:?}"
+    );
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    let settled = anchor.read_with(cx, |block, _| block.last_bounds.unwrap().top());
+    assert!(
+        (settled - expected).abs() < px(1.0),
+        "加载后 {settled:?}，预期 {expected:?}"
+    );
+}
+
+#[gpui::test]
+fn remounted_review_table_keeps_reading_position(cx: &mut TestAppContext) {
+    check_image_remount(cx, true);
+}
+
+#[gpui::test]
+fn remounted_review_image_keeps_reading_position(cx: &mut TestAppContext) {
+    check_image_remount(cx, false);
+}
