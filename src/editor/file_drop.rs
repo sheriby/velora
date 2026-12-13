@@ -520,7 +520,7 @@ impl Editor {
                 self.last_scroll_viewport_size = None;
                 self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
                 self.pending_scroll_restore = None;
-                self.pending_focus = self.first_focusable_entity_id(cx);
+                self.pending_focus = self.initial_document_focus(cx);
                 self.active_entity_id = self.pending_focus;
             }
             Some(view) => {

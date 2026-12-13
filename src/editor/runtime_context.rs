@@ -457,8 +457,26 @@ impl Editor {
         })
     }
 
+    pub(super) fn initial_document_focus(&self, cx: &App) -> Option<EntityId> {
+        let first = self.document.first_root()?.read(cx);
+        // 自动聚焦会把整个 HTML 标题切回源码。首次打开时让光标越过连续的
+        // HTML 页首，显式点击和恢复选区仍然允许直接编辑标题。
+        if first.kind() == BlockKind::HtmlBlock
+            && first.record.html.as_ref().and_then(|html| html.nodes.first())
+                .is_some_and(|node| crate::components::heading_level(&node.tag_name).is_some())
+        {
+            let body = self.document.root_blocks().iter()
+                .find(|block| block.read(cx).kind() != BlockKind::HtmlBlock)?;
+            return Some(Self::root_focus_target(body, cx));
+        }
+        self.first_focusable_entity_id(cx)
+    }
+
     pub(super) fn first_focusable_entity_id(&self, cx: &App) -> Option<EntityId> {
-        let first_root = self.document.first_root()?.clone();
+        Some(Self::root_focus_target(self.document.first_root()?, cx))
+    }
+
+    fn root_focus_target(first_root: &Entity<Block>, cx: &App) -> EntityId {
         if first_root.read(cx).kind() == BlockKind::Table {
             return first_root
                 .read(cx)
@@ -466,9 +484,9 @@ impl Editor {
                 .as_ref()
                 .and_then(|runtime| runtime.header.first())
                 .map(|cell| cell.entity_id())
-                .or_else(|| Some(first_root.entity_id()));
+                .unwrap_or_else(|| first_root.entity_id());
         }
-        Some(first_root.entity_id())
+        first_root.entity_id()
     }
 
     pub(super) fn focused_edit_target_entity_id(

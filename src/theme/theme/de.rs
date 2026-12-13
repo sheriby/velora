@@ -561,7 +561,7 @@ impl<'de> Deserialize<'de> for ThemeDimensions {
             image_radius: raw.image_radius.unwrap_or(12.0),
             image_root_max_height: raw.image_root_max_height.unwrap_or(0.0),
             image_root_max_width: raw.image_root_max_width.unwrap_or(0.0),
-            image_cell_max_height: raw.image_cell_max_height.unwrap_or(180.0),
+            image_cell_max_height: raw.image_cell_max_height.unwrap_or(720.0),
             image_root_placeholder_height: raw.image_root_placeholder_height.unwrap_or(260.0),
             image_cell_placeholder_height: raw.image_cell_placeholder_height.unwrap_or(120.0),
             image_caption_gap: raw.image_caption_gap.unwrap_or(8.0),

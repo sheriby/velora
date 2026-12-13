@@ -195,6 +195,7 @@ impl Block {
             .min_w(px(0.0))
             .flex()
             .flex_col()
+            .debug_selector(|| "html-document".into())
             .gap(px(d.block_gap * 0.4))
             .children(
                 document.nodes.iter().map(|node| {
@@ -242,6 +243,51 @@ impl Block {
         }
 
         let node_style = html_node_visual_style(node, inherited_style, theme);
+        let is_image = |child: &HtmlNode| {
+            child.tag_name == "img"
+                || (child.tag_name == "a"
+                    && child.children.iter().any(|nested| nested.tag_name == "img"))
+        };
+        if node_style.heading_weight.is_some()
+            || (matches!(node.tag_name.as_str(), "p" | "div" | "center")
+                && node.children.iter().any(is_image)
+                && node.children.iter().all(|child| {
+                    is_image(child) || child.kind == HtmlNodeKind::InlineSemantic
+                }))
+        {
+            let mut style = node_style.computed;
+            let align = style.text_align.take();
+            let mut row = div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(style.font_size * 0.25))
+                .text_size(px(style.font_size))
+                .text_color(style.color)
+                .when_some(node_style.background, |row, color| row.bg(color));
+            if let Some(weight) = node_style.heading_weight {
+                row = row.font(font(t.heading_font_family.clone())).font_weight(weight);
+            }
+            row = match align {
+                Some(TextAlign::Center) => row.justify_center(),
+                Some(TextAlign::Right) => row.justify_end(),
+                _ => row,
+            };
+            return row.children(node.children.iter().filter_map(|child| {
+                // HTML 源码里的换行和缩进只表示行内间距，不能占据独立一行。
+                if child.tag_name == "#text" {
+                    let text = child.raw_source.trim();
+                    return (!text.is_empty()).then(|| {
+                        div()
+                            .min_w(px(0.0))
+                            .child(SharedString::from(text.to_owned()))
+                            .into_any_element()
+                    });
+                }
+                Some(self.render_html_node(child, theme, style, cx))
+            })).into_any_element();
+        }
         match node.tag_name.as_str() {
             "strong" | "b" => {
                 self.render_html_inline_container(node, theme, node_style, FontWeight::BOLD, cx)
@@ -518,7 +564,11 @@ impl Block {
         let strings = cx.global::<I18nManager>().strings_arc();
         let content = self.render_image_content(
             &runtime,
-            Length::Definite(relative(zoom)),
+            attr_value(node, "width")
+                .and_then(|value| value.trim().parse::<u16>().ok())
+                .filter(|width| *width > 0)
+                .map(|width| px(f32::from(width) * zoom).into())
+                .unwrap_or_else(|| relative(zoom).into()),
             px(theme.dimensions.image_root_max_height * zoom),
             px(theme.dimensions.image_root_placeholder_height * zoom),
             theme,

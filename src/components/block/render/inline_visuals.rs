@@ -61,7 +61,7 @@ impl Block {
             ImageResolvedSource::Remote(uri) => document_image(uri),
         }
         .debug_selector(|| "image-content".to_string())
-        .when(fit_container_width, |this| this.w_full())
+        .when(fit_container_width || self.is_table_cell(), |this| this.w_full())
         .max_w(relative(1.0))
         .when(max_height > px(0.0), |this| this.max_h(max_height))
         .object_fit(ObjectFit::Contain)
@@ -89,6 +89,14 @@ impl Block {
                 &loading_strings,
             )
         });
+
+        // HTML 行内图必须保留固有宽度，否则每个链接都会占满一行。
+        if self.kind() == BlockKind::HtmlBlock {
+            return match max_width {
+                Length::Definite(DefiniteLength::Absolute(_)) => image.w(max_width).into_any_element(),
+                _ => image.max_w(max_width).into_any_element(),
+            };
+        }
 
         let mut container = div()
             .w_full()

@@ -146,10 +146,16 @@ impl Render for Block {
             };
 
             if showing_rendered_image && let Some(runtime) = self.image_runtime() {
+                // 列宽决定实际显示宽度，小图仍以原宽为上限。
+                let max_width = crate::components::document_image::natural_image_width(
+                    &runtime.resolved_source, cx,
+                )
+                .map(Length::from)
+                .unwrap_or_else(|| relative(1.0).into());
                 return cell_base
                     .child(self.render_image_content(
                         runtime,
-                        Length::Definite(relative(1.0)),
+                        max_width,
                         px(d.image_cell_max_height),
                         px(d.image_cell_placeholder_height),
                         &theme,
@@ -1442,6 +1448,9 @@ impl Render for Block {
                     }
 
                     let measure_block = cx.entity().downgrade();
+                    let image_gallery = body_row_count == 1 && runtime.rows.first().is_some_and(|row| {
+                        !row.is_empty() && row.iter().all(|cell| cell.read(cx).image_runtime().is_some())
+                    });
                     // 顶部留出列轴激活条自己的窄条：条子贴在这里，不再盖住
                     // 表头文字上沿的选择热区。
                     let table_host = div()
@@ -1454,7 +1463,7 @@ impl Render for Block {
                         .pt(activation_band)
                         .child(
                             div().w_full().flex().flex_col()
-                                .shadow_sm()
+                                .when(!image_gallery, |table| table.shadow_sm())
                                 .rounded(px(TABLE_CORNER_RADIUS))
                                 .bg(c.table_cell_bg)
                                 .children(rows),

@@ -321,6 +321,7 @@ pub(crate) struct HtmlComputedStyle {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HtmlNodeVisualStyle {
+    pub(crate) heading_weight: Option<FontWeight>,
     pub(crate) computed: HtmlComputedStyle,
     pub(crate) background: Option<Hsla>,
 }
@@ -377,6 +378,20 @@ pub(crate) fn html_node_visual_style(
         _ => {}
     }
 
+    let heading_weight = crate::components::markdown::html::heading_level(&node.tag_name)
+        .map(|level| {
+            let (size, color, weight) = match level {
+                1 => (t.h1_size, c.text_h1, &t.h1_weight),
+                2 => (t.h2_size, c.text_h2, &t.h2_weight),
+                3 => (t.h3_size, c.text_h3, &t.h3_weight),
+                4 => (t.h4_size, c.text_h4, &t.h4_weight),
+                5 => (t.h5_size, c.text_h5, &t.h5_weight),
+                _ => (t.h6_size, c.text_h6, &t.h6_weight),
+            };
+            computed.font_size = size;
+            computed.color = color;
+            weight.to_font_weight()
+        });
     let inline_style = style_for_node(node);
     if let Some(color) = inline_style.color {
         computed.color = html_css_color_to_hsla(color, computed.color);
@@ -396,6 +411,7 @@ pub(crate) fn html_node_visual_style(
     }
 
     HtmlNodeVisualStyle {
+        heading_weight,
         computed,
         background,
     }

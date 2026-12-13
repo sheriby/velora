@@ -794,7 +794,17 @@ pub(crate) fn void_inline_html_tag(name: &str) -> Option<VoidInlineHtmlKind> {
     }
 }
 
+pub(crate) fn heading_level(name: &str) -> Option<u8> {
+    match name.as_bytes() {
+        [b'h', level @ b'1'..=b'6'] => Some(level - b'0'),
+        _ => None,
+    }
+}
+
 fn is_block_tag(name: &str) -> bool {
+    if heading_level(name).is_some() {
+        return true;
+    }
     matches!(
         name,
         "center"
@@ -826,6 +836,9 @@ fn is_void_tag(name: &str) -> bool {
 /// CommonMark HTML block kind 6 names: a line that starts with one of these
 /// tags opens an HTML block, and the block ends at the next blank line.
 pub(crate) fn is_block_level_html_tag(name: &str) -> bool {
+    if heading_level(name).is_some() {
+        return true;
+    }
     matches!(
         name,
         "address"
@@ -853,12 +866,6 @@ pub(crate) fn is_block_level_html_tag(name: &str) -> bool {
             | "form"
             | "frame"
             | "frameset"
-            | "h1"
-            | "h2"
-            | "h3"
-            | "h4"
-            | "h5"
-            | "h6"
             | "head"
             | "header"
             | "hr"

@@ -295,7 +295,7 @@ impl Theme {
                 image_radius: 12.0,
                 image_root_max_height: 0.0,
                 image_root_max_width: 0.0,
-                image_cell_max_height: 180.0,
+                image_cell_max_height: 720.0,
                 image_root_placeholder_height: 260.0,
                 image_cell_placeholder_height: 120.0,
                 image_caption_gap: 8.0,

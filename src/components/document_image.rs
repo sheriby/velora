@@ -106,7 +106,30 @@ pub(crate) fn invalidate_document_image(resource: &Resource, cx: &mut App) {
     }
 }
 
-#[cfg(test)]
+pub(crate) fn natural_image_width(
+    source: &crate::components::ImageResolvedSource,
+    cx: &App,
+) -> Option<gpui::Pixels> {
+    use crate::components::ImageResolvedSource;
+
+    let (resource, path) = match source {
+        ImageResolvedSource::Local(path) => (Resource::from(path.clone()), path.as_path()),
+        ImageResolvedSource::Remote(uri) => {
+            let url = uri.as_ref();
+            let path = url.split(['?', '#']).next()?;
+            (Resource::from(uri.clone()), std::path::Path::new(path))
+        }
+    };
+    let image = decoded_document_image(&resource, cx)?;
+    // GPUI 的 SVG 缓存是超采样位图，不能把解码宽度当作排版宽度。
+    let scale = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) {
+        gpui::SMOOTH_SVG_SCALE_FACTOR
+    } else {
+        1.0
+    };
+    Some(gpui::px(image.size(0).width.0 as f32 / scale))
+}
+
 pub(crate) fn decoded_document_image(
     resource: &Resource,
     cx: &App,

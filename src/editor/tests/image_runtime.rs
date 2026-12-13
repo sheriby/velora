@@ -2024,3 +2024,121 @@ fn audit_mer01_closed_preview_ignores_the_late_layout(cx: &mut TestAppContext) {
     assert!(view.debug_bounds("mermaid-preview").is_none());
     editor.read_with(view, |editor, _| assert_eq!(editor.buffer.text(), "仍能编辑"));
 }
+
+fn hiyori_image_bounds(
+    cx: &mut TestAppContext,
+    section: &str,
+    width: usize,
+    height: usize,
+) -> (
+    gpui::Bounds<gpui::Pixels>,
+    Option<gpui::Bounds<gpui::Pixels>>,
+) {
+    init_editor_test_app(cx);
+    let directory = image_preview_fixture_root(cx);
+    let path = directory.join("picture.svg");
+    fs::write(&path, format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect width="100%" height="100%" fill="red"/></svg>"#
+    )).unwrap();
+    let markdown = format!("说明\n\n{section}");
+    let (editor, cx) = cx.add_window_view(|_, cx| {
+        Editor::from_markdown(cx, markdown.clone(), Some(directory.join("README.md")))
+    });
+    for _ in 0..4 {
+        redraw(cx);
+    }
+    assert_eq!(
+        editor.read_with(cx, |editor, _| editor.buffer.text()),
+        markdown
+    );
+    (
+        cx.debug_bounds("image-content").expect("应显示图片"),
+        cx.debug_bounds("html-document"),
+    )
+}
+
+const HIYORI: &str = include_str!("../../../fixtures/regressions/hiyori.md");
+
+#[gpui::test]
+fn hiyori_heading_displays_logo_at_declared_width(cx: &mut TestAppContext) {
+    let heading = HIYORI
+        .lines()
+        .next()
+        .unwrap()
+        .replace("assets/mark-cat.svg", "picture.svg");
+    let (logo, _) = hiyori_image_bounds(cx, &heading, 48, 48);
+    assert_eq!(logo.size.width, px(56.0));
+    assert_eq!(logo.size.height, px(56.0));
+}
+
+#[gpui::test]
+fn hiyori_badges_share_a_centered_row(cx: &mut TestAppContext) {
+    let badges = HIYORI.split("\n\n").nth(2).unwrap();
+    let mut local = badges.to_string();
+    for source in badges.split("src=\"").skip(1) {
+        local = local.replace(source.split('"').next().unwrap(), "picture.svg");
+    }
+    let (last, document) = hiyori_image_bounds(cx, &local, 90, 20);
+    // 三个等宽徽章居中时，最后一枚的中心应在正文中线右侧一个徽章宽度处。
+    let center = document.unwrap().center().x;
+    assert!(document.unwrap().size.height <= px(24.0), "{document:?}");
+    assert!(
+        (last.center().x - center - px(94.0)).abs() < px(2.0),
+        "{last:?} {center:?}"
+    );
+}
+
+#[gpui::test]
+fn hiyori_portrait_screenshots_use_table_column_width(cx: &mut TestAppContext) {
+    let table = HIYORI
+        .split("\n\n")
+        .last()
+        .unwrap()
+        .replace("docs/screenshots/android-flash.png", "picture.svg")
+        .replace("docs/screenshots/android-lesson.png", "picture.svg")
+        .replace("docs/screenshots/android-practice.png", "picture.svg");
+    let (phone, _) = hiyori_image_bounds(cx, &table, 1080, 2340);
+    assert!(phone.size.height > px(300.0), "{phone:?}");
+    assert!(
+        (phone.size.height - phone.size.width * (2340.0 / 1080.0)).abs() < px(2.0),
+        "{phone:?}"
+    );
+}
+
+#[gpui::test]
+fn hiyori_desktop_screenshots_keep_their_aspect_ratio(cx: &mut TestAppContext) {
+    let table = HIYORI
+        .split("\n\n")
+        .find(|section| section.starts_with("| Study"))
+        .unwrap()
+        .replace("docs/screenshots/desktop-home.png", "picture.svg")
+        .replace("docs/screenshots/desktop-lesson.png", "picture.svg");
+    let (desktop, _) = hiyori_image_bounds(cx, &table, 1440, 900);
+    assert!(desktop.size.width > px(350.0), "{desktop:?}");
+    assert!(
+        (desktop.size.height - desktop.size.width * 0.625).abs() < px(2.0),
+        "{desktop:?}"
+    );
+}
+
+#[gpui::test]
+fn hiyori_table_does_not_enlarge_small_icons(cx: &mut TestAppContext) {
+    let table = "| 图标 |\n| --- |\n| ![图标](picture.svg) |";
+    let (icon, _) = hiyori_image_bounds(cx, table, 32, 32);
+    assert_eq!(icon.size.width, px(32.0));
+}
+
+#[gpui::test]
+fn hiyori_opens_with_rendered_heading_until_clicked(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = HIYORI.split("<p align=\"center\">\n").next().unwrap().to_string()
+        + "正文";
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source.clone(), None));
+    redraw(cx);
+    redraw(cx);
+    let logo = cx.debug_bounds("image-content").expect("初始焦点不应展开页首标题源码");
+    cx.simulate_click(logo.center(), Modifiers::none());
+    redraw(cx);
+    assert!(cx.debug_bounds("image-content").is_none(), "主动点击标题仍能编辑源码");
+    assert_eq!(editor.read_with(cx, |editor, _| editor.buffer.text()), source);
+}

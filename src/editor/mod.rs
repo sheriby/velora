@@ -1206,7 +1206,7 @@ impl Editor {
             runtime_context_sensitive_blocks: HashSet::new(),
         };
         editor.rebuild_table_runtimes(cx); // Also refreshes image and reference contexts.
-        editor.pending_focus = editor.first_focusable_entity_id(cx);
+        editor.pending_focus = editor.initial_document_focus(cx);
         editor.active_entity_id = editor.pending_focus;
         editor.start_pending_materialization_task(cx);
         if vim_enabled {
