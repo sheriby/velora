@@ -767,6 +767,43 @@ async fn clicking_an_outline_heading_unfolds_it_without_a_document_wide_mapping(
     );
 }
 
+#[gpui::test]
+async fn wheeling_past_document_bottom_keeps_outline_selection(cx: &mut TestAppContext) {
+    init_editor_test_app(cx);
+    let source = (1..=24)
+        .map(|section| format!("## 第{section}节\n\n正文\n\n"))
+        .collect::<String>();
+    let (editor, cx) = cx.add_window_view(|_, cx| Editor::from_markdown(cx, source, None));
+    editor.update(cx, |editor, cx| {
+        editor.workspace.is_open = true;
+        editor.workspace.active_tab = crate::editor::workspace::WorkspaceTab::Outline;
+        cx.notify();
+    });
+    redraw(cx);
+    redraw(cx);
+    editor.update(cx, |editor, cx| {
+        let limit = editor.scroll_handle.max_offset().y;
+        assert!(limit > px(0.0));
+        editor.set_vertical_scroll_offset(-limit, cx);
+    });
+    redraw(cx);
+    redraw(cx);
+    let selected = editor.read_with(cx, |editor, _| editor.workspace.selected.clone());
+    assert!(selected.is_some());
+    // GPUI 在滚轮事件里累加位移，到预绘制才限位。大纲在两者之间取样，不能短暂选中后面的标题。
+    for distance in [60.0, 160.0, 300.0, 450.0, 600.0, 750.0] {
+        editor.update(cx, |editor, cx| {
+            let handle = &editor.scroll_handle;
+            let mut offset = handle.offset();
+            offset.y -= px(distance);
+            handle.set_offset(offset);
+            editor.sync_outline_follow_scroll(handle.bounds().top(), cx);
+            assert_eq!(editor.workspace.selected, selected, "触底后继续下滑 {distance}px");
+        });
+        redraw(cx);
+    }
+}
+
 /// 大纲跟随滚动：选中视口上方那一个标题，而且不为此整篇重拼映射。
 ///
 /// 这条挂在每帧的绘制上（`render/paint.rs`）。块在缓冲区里的起点本来就记在块上，
@@ -781,7 +818,7 @@ async fn scrolling_with_the_outline_open_follows_the_heading_above_the_viewport(
     let (editor, cx) = cx.add_window_view(|_window, cx| {
         Editor::from_markdown(
             cx,
-            "# 章一\n\n正文甲\n\n# 章二\n\n正文乙\n".to_string(),
+            format!("# 章一\n\n正文甲\n\n# 章二\n\n正文乙\n\n{}", "后续段落\n\n".repeat(40)),
             None,
         )
     });

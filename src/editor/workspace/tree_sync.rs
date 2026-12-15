@@ -361,7 +361,9 @@ impl Editor {
         if !self.workspace.is_open || self.workspace.active_tab != WorkspaceTab::Outline {
             return;
         }
-        let offset = f32::from(self.scroll_handle.offset().y);
+        // 滚轮位移到预绘制时才会限位，提前用越界值跟随会让大纲高亮来回跳。
+        let max_offset = self.scroll_handle.max_offset().y.max(px(0.0));
+        let offset = f32::from(self.scroll_handle.offset().y.clamp(-max_offset, px(0.0)));
         if let Some(identity) = self.outline_clicked_document_identity {
             if identity == self.buffer.identity()
                 && matches!(self.workspace.selected, Some(WorkspaceSelection::Outline(_)))
