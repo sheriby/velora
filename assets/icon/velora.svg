@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 789 789">
+  <defs>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="307" y1="332" x2="166" y2="409">
+      <stop stop-color="#968afa"/>
+      <stop offset=".55" stop-color="#6765f7"/>
+      <stop offset="1" stop-color="#5834ea"/>
+    </linearGradient>
+    <linearGradient id="violet" gradientUnits="userSpaceOnUse" x1="94" y1="112" x2="421" y2="640">
+      <stop stop-color="#ce67fa"/>
+      <stop offset=".64" stop-color="#9358ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#324bff" stop-opacity=".42"/>
+    </linearGradient>
+    <linearGradient id="pen" gradientUnits="userSpaceOnUse" x1="657" y1="121" x2="456" y2="652">
+      <stop stop-color="#74e4fb"/>
+      <stop offset=".5" stop-color="#54baff"/>
+      <stop offset="1" stop-color="#3443ed"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="429" y1="590" x2="541" y2="528">
+      <stop stop-color="#171789" stop-opacity=".94"/>
+      <stop offset="1" stop-color="#414aea" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#efffff"/>
+      <stop offset=".08" stop-color="#fff" stop-opacity=".46"/>
+      <stop offset=".88" stop-color="#556aff" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#241897" stop-opacity=".8"/>
+    </linearGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="349" y1="169" x2="442" y2="372">
+      <stop stop-color="#8b80d2"/>
+      <stop offset=".5" stop-color="#717bc7"/>
+      <stop offset="1" stop-color="#5865ac"/>
+    </linearGradient>
+    <path id="nib" fill-rule="evenodd" d="M394 545 645 133Q666 102 694 129L752 194Q771 216 754 241L496 649Q483 669 459 669Z
+      M655 184 528 397Q524 406 534 402L568 390Q573 389 576 384L682 212Q686 206 681 201L663 182Q659 178 655 184Z"/>
+    <path id="front" d="M56 119H153Q180 119 192 144L462 649Q471 667 482 662Q472 670 453 670H347Q307 670 288 631L33 162Q18 120 56 119Z"/>
+  </defs>
+  <g stroke="url(#edge)" stroke-width="2.6" stroke-linejoin="round">
+    <g fill="url(#ink)">
+      <rect x="274" y="192" width="275" height="37" rx="18.5"/>
+      <rect x="308" y="263" width="206" height="37" rx="18.5"/>
+      <rect x="349" y="334" width="121" height="37" rx="18.5"/>
+    </g>
+    <use href="#nib" fill="url(#pen)" stroke="none"/>
+    <use href="#nib" fill="url(#fold)"/>
+    <use href="#front" fill="url(#ribbon)" stroke="none"/>
+    <use href="#front" fill="url(#violet)"/>
+  </g>
+</svg>

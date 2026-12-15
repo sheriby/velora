@@ -31,6 +31,11 @@ cp "$REPO_ROOT/resources/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 render_icon() {
     pixel_size="$1"
     output_name="$2"
+    # 小图的三条横线已对齐像素，直接缩放大图会让它们发虚。
+    if [[ "$pixel_size" == 16 || "$pixel_size" == 32 ]]; then
+        cp "$REPO_ROOT/assets/icon/velora-$pixel_size.png" "$ICONSET_DIR/$output_name"
+        return
+    fi
     sips -s format png -z "$pixel_size" "$pixel_size" \
         "$REPO_ROOT/assets/icon/velora.png" \
         --out "$ICONSET_DIR/$output_name" >/dev/null

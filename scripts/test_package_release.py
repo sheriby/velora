@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -45,6 +46,29 @@ def run_release_step(root, tag):
 
 
 class PackageReleaseTest(unittest.TestCase):
+    def test_macos_icon_source_covers_largest_retina_size(self):
+        source = (ROOT / "assets/icon/velora.png").read_bytes()
+        self.assertEqual(struct.unpack_from(">II", source, 16), (1024, 1024))
+
+    def test_windows_icon_contains_launcher_sizes(self):
+        # 只有 256 像素时，启动器需要自行缩小，细线容易出现锯齿。
+        icon = (ROOT / "assets/icon/velora.ico").read_bytes()
+        reserved, kind, count = struct.unpack_from("<HHH", icon)
+        self.assertEqual((reserved, kind), (0, 1))
+        sizes = set()
+        for index in range(count):
+            width, height, length, offset = struct.unpack_from("<BB6xII", icon, 6 + index * 16)
+            self.assertEqual(width, height)
+            self.assertGreater(length, 0)
+            self.assertLessEqual(offset + length, len(icon))
+            if width in (16, 32):
+                # 两个平台的小图共用逐像素对齐的横线。
+                source = ROOT / f"assets/icon/velora-{width}.png"
+                self.assertTrue(source.is_file(), source)
+                self.assertEqual(icon[offset:offset + length], source.read_bytes())
+            sizes.add(width or 256)
+        self.assertTrue({16, 24, 32, 40, 48, 64, 128, 256} <= sizes, sizes)
+
     def test_windows_packaging_uses_static_crt_and_checks_runtime_imports(self):
         script = (ROOT / "scripts/package-windows.ps1").read_text(encoding="utf-8")
         self.assertIn("target-feature=+crt-static", script)
@@ -80,7 +104,8 @@ class PackageReleaseTest(unittest.TestCase):
             root = Path(directory)
             for name in ("scripts", "assets/icon", "resources/macos/pkg", "target/release", "tools"):
                 (root / name).mkdir(parents=True)
-            for name in ("scripts/package-macos.sh", "assets/icon/velora.png", "resources/macos/Info.plist",
+            for name in ("scripts/package-macos.sh", "assets/icon/velora.png", "assets/icon/velora-16.png",
+                         "assets/icon/velora-32.png", "resources/macos/Info.plist",
                          "resources/macos/pkg/Distribution.xml"):
                 shutil.copy(ROOT / name, root / name)
             (root / "Cargo.toml").write_text('version = "1.2.3"\n', encoding="utf-8")

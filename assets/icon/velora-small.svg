@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <defs>
+    <linearGradient id="pen" x2=".35" y2="1">
+      <stop stop-color="#65f4ff"/>
+      <stop offset=".6" stop-color="#33baff"/>
+      <stop offset="1" stop-color="#394aff"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="21" y1="30" x2="26" y2="27">
+      <stop stop-color="#14148c"/>
+      <stop offset="1" stop-color="#3446fa" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x2=".8" y2="1">
+      <stop stop-color="#db72ff"/>
+      <stop offset=".52" stop-color="#9661ff"/>
+      <stop offset="1" stop-color="#554aff"/>
+    </linearGradient>
+    <path id="nib" fill-rule="evenodd" d="M20 27 33 5.9Q34.2 4 35.8 5.7L39 9.2Q40.2 10.5 39 12.4L25 33.8Q24 35 22.5 35Z
+      M33.7 9 26.2 20.7Q25.9 21.4 26.7 21.1L29.4 20 36.3 10.6 34.4 8.9Q34 8.5 33.7 9Z"/>
+  </defs>
+  <use href="#nib" fill="url(#pen)"/>
+  <use href="#nib" fill="url(#fold)"/>
+  <path fill="url(#ribbon)" d="M2.1 5H7.7Q9.1 5 9.9 6.5L23.3 33.4Q23.8 34.4 24.4 34.4Q23.9 35 22.5 35H17.4Q15.7 35 14.6 33L.8 7.3Q-.2 5 2.1 5Z"/>
+  <!-- 导出时横线左缘、宽度和厚度取整。各档三条线的顶边像素分别为
+       16: 3/5/7，24: 5/8/11，32: 7/10/14，40: 9/13/17，48: 11/16/21。 -->
+  <g fill="#9398ff">
+    <rect x="14" y="9" width="14" height="2" rx="1"/>
+    <rect x="16" y="13" width="10" height="2" rx="1"/>
+    <rect x="18" y="17" width="6" height="2" rx="1"/>
+  </g>
+</svg>
